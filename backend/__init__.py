@@ -1,0 +1,1 @@
+"""Relay Market FastAPI application."""

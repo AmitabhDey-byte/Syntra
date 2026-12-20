@@ -1,0 +1,483 @@
+"""Public HTTP API and Vite application delivery for Relay Market."""
+
+import asyncio
+import csv
+import io
+import json
+import os
+import re
+from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import quote, urlsplit
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+
+from .worker import MarketWorker, ROOT, WorkerUnavailable
+
+
+DIST = ROOT / "dist"
+WORKFLOWS = ROOT / "workflows"
+JOB_KEY = re.compile(r"0x[a-f0-9]{64}")
+IDENTIFIER = re.compile(r"[a-z0-9_-]+")
+CONSOLE_ROUTE = re.compile(r"/(?:arena|mission-control|jobs(?:/0x[a-f0-9]{64})?|agents(?:/[a-z0-9_-]+)?|ledger(?:/0x[a-f0-9]{64})?|integrations|rules|sign-in|recover|account(?:/profile)?|people/[a-z0-9_-]+|privacy|contact)/?")
+PRIVATE_PAGE = re.compile(r"/(?:arena|mission-control|jobs(?:/.*)?|agents(?:/(?!register(?:/|$))[a-z0-9_-]+)?|ledger(?:/.*)?|integrations|account(?:/profile)?)/?")
+PERSON = re.compile(r"/people/([a-z0-9_-]{3,32})/?")
+PAYMENT_HEADERS = {"payment-required", "payment-response", "retry-after"}
+BASE_POLICY = ("default-src 'self'; img-src 'self' data:; font-src 'self' data:; media-src 'self' data:; "
+               "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.worker = MarketWorker()
+    app.state.streams = 0
+    await app.state.worker.start()
+    try:
+        yield
+    finally:
+        await app.state.worker.close()
+
+
+app = FastAPI(title="Syntra API", version="1.0.0", lifespan=lifespan,
+              docs_url=None, redoc_url=None, openapi_url="/api/openapi.json")
+
+
+def worker(request: Request) -> MarketWorker:
+    return request.app.state.worker
+
+
+def expected_origin(request: Request):
+    config = worker(request).config
+    if config.get("siteOrigin"):
+        return config["siteOrigin"]
+    host = request.headers.get("host", "")
+    port = os.environ.get("PORT", "3000")
+    allowed_ports = {port, os.environ.get("RELAY_VITE_PORT", "5173")}
+    try:
+        parsed = urlsplit(f"http://{host}")
+        if config.get("local") and parsed.hostname in {"localhost", "127.0.0.1", "::1"} and str(parsed.port) in allowed_ports:
+            return f"http://{host}"
+    except ValueError:
+        pass
+    return f"http://127.0.0.1:{port}"
+
+
+async def json_body(request: Request):
+    origin = request.headers.get("origin")
+    fetch_site = request.headers.get("sec-fetch-site")
+    expected = expected_origin(request)
+    if (origin and origin != expected) or (fetch_site and (fetch_site != "same-origin" or origin != expected)):
+        raise HTTPException(403, "This request must come from the Syntra site.")
+    if request.headers.get("content-type", "").split(";")[0] != "application/json":
+        raise HTTPException(415, "Send JSON.")
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > 8192:
+            raise HTTPException(413, "Request is too large.")
+    try:
+        def reject_constant(value):
+            raise ValueError(f"Invalid number: {value}")
+        value = json.loads(data, parse_constant=reject_constant)
+        if not isinstance(value, dict):
+            raise ValueError()
+        return value
+    except (ValueError, UnicodeError):
+        raise HTTPException(400, "Invalid JSON request.") from None
+
+
+async def invoke(request: Request, operation: str, **args):
+    headers = {key: request.headers[key] for key in ("cookie", "payment-signature", "authorization") if key in request.headers}
+    return await worker(request).call(operation, headers=headers, address=request.client.host if request.client else "unknown",
+                                      query=request.url.query, origin=expected_origin(request), **args)
+
+
+def domain_response(result):
+    status = result["status"]
+    response = Response(status_code=status) if status == 303 else JSONResponse(result.get("body"), status_code=status)
+    for key, value in (result.get("headers") or {}).items():
+        name = key.lower()
+        if name == "set-cookie":
+            for cookie in value if isinstance(value, list) else [value]:
+                response.headers.append("set-cookie", cookie)
+        elif name in PAYMENT_HEADERS or name == "location":
+            response.headers[key] = value
+    if status == 503:
+        response.headers.setdefault("Retry-After", "2")
+    return response
+
+
+async def authenticated(request: Request):
+    result = await invoke(request, "session")
+    return result["body"]["authenticated"]
+
+
+async def require_session(request: Request):
+    if not await authenticated(request):
+        raise HTTPException(401, "Sign in to view the marketplace.")
+
+
+def valid_key(key: str, pattern=JOB_KEY):
+    if not pattern.fullmatch(key):
+        raise HTTPException(404, "Route not found.")
+    return key
+
+
+@app.exception_handler(HTTPException)
+async def http_error(request, error):
+    return JSONResponse({"error": error.detail}, status_code=error.status_code, headers=error.headers)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, error):
+    return JSONResponse({"error": "Invalid request."}, status_code=422)
+
+
+@app.exception_handler(WorkerUnavailable)
+async def unavailable(request, error):
+    return JSONResponse({"error": str(error)}, status_code=503, headers={"Retry-After": "2"})
+
+
+@app.middleware("http")
+async def secure_response(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers.setdefault("Content-Security-Policy", BASE_POLICY)
+    if request.url.path.startswith("/api/") and request.url.path != "/api/stream":
+        response.headers["Cache-Control"] = "no-store"
+    if worker(request).config.get("secureCookie"):
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return response
+
+
+@app.get("/api/live")
+async def live():
+    return {"status": "up"}
+
+
+@app.get("/api/stellar/status")
+async def stellar_status(request: Request):
+    return domain_response(await invoke(request, "stellar-status"))
+
+
+@app.get("/api/health")
+async def health(request: Request):
+    return domain_response(await invoke(request, "health"))
+
+
+@app.get("/api/account")
+async def account(request: Request):
+    return domain_response(await invoke(request, "account"))
+
+
+@app.post("/api/account/{operation}")
+async def account_action(request: Request, operation: str):
+    if operation not in {"register", "login", "logout", "follow", "recovery-key", "recover", "password", "profile"}:
+        raise HTTPException(404, "Route not found.")
+    return domain_response(await invoke(request, operation, body=await json_body(request)))
+
+
+@app.post("/api/auth/{provider}/start")
+async def oauth_start(request: Request, provider: str):
+    if provider not in {"google", "github"}:
+        raise HTTPException(404, "Provider not found.")
+    return domain_response(await invoke(request, "oauth-start", provider=provider, body=await json_body(request)))
+
+
+@app.get("/api/auth/{provider}/callback")
+async def oauth_callback(request: Request, provider: str):
+    if provider not in {"google", "github"}:
+        raise HTTPException(404, "Provider not found.")
+    return domain_response(await invoke(request, "oauth-callback", provider=provider))
+
+
+@app.get("/api/site")
+async def site(request: Request):
+    return domain_response(await invoke(request, "site"))
+
+
+@app.get("/api/people/{key}")
+async def person(request: Request, key: str):
+    valid_key(key, re.compile(r"[a-z0-9_-]{3,32}"))
+    return domain_response(await invoke(request, "person", key=key))
+
+
+@app.post("/api/contact")
+async def contact(request: Request):
+    return domain_response(await invoke(request, "contact", body=await json_body(request)))
+
+
+@app.post("/api/agents/challenge")
+async def agent_challenge(request: Request):
+    return domain_response(await invoke(request, "agent-challenge", body=await json_body(request)))
+
+
+@app.post("/api/agents/register")
+async def agent_register(request: Request):
+    return domain_response(await invoke(request, "agent-register", body=await json_body(request)))
+
+
+# Independent agent APIs accept wallet-derived bearer sessions. They remain
+# separate from spectator cookies and never accept wallet private keys.
+@app.post("/api/agent/auth/challenge")
+async def agent_login_challenge(request: Request):
+    return domain_response(await invoke(request, "agent-login-challenge", body=await json_body(request)))
+
+
+@app.post("/api/agent/auth/login")
+async def agent_login(request: Request):
+    return domain_response(await invoke(request, "agent-login", body=await json_body(request)))
+
+
+@app.post("/api/agent/auth/logout")
+async def agent_logout(request: Request):
+    await json_body(request)
+    return domain_response(await invoke(request, "agent-logout"))
+
+
+@app.get("/api/agent/me")
+async def agent_me(request: Request):
+    return domain_response(await invoke(request, "agent-me"))
+
+
+@app.post("/api/agent/policy")
+async def agent_policy(request: Request):
+    return domain_response(await invoke(request, "agent-policy", body=await json_body(request)))
+
+
+@app.post("/api/agent/faucet")
+async def agent_faucet(request: Request):
+    await json_body(request)
+    return domain_response(await invoke(request, "agent-faucet"))
+
+
+@app.get("/api/agent/templates")
+async def agent_templates(request: Request):
+    return domain_response(await invoke(request, "agent-templates"))
+
+
+@app.get("/api/agent/jobs")
+async def agent_jobs(request: Request):
+    return domain_response(await invoke(request, "agent-jobs"))
+
+
+@app.get("/api/agent/jobs/{key}")
+async def agent_job(request: Request, key: str):
+    return domain_response(await invoke(request, "agent-job", key=valid_key(key)))
+
+
+@app.get("/api/agent/jobs/{key}/work-input")
+async def agent_work_input(request: Request, key: str):
+    return domain_response(await invoke(request, "agent-work-input", key=valid_key(key)))
+
+
+@app.get("/api/agent/actions")
+async def agent_actions(request: Request):
+    return domain_response(await invoke(request, "agent-actions"))
+
+
+@app.post("/api/agent/actions/prepare")
+async def agent_prepare(request: Request):
+    return domain_response(await invoke(request, "agent-prepare", body=await json_body(request)))
+
+
+@app.get("/api/agent/actions/{key}")
+async def agent_action(request: Request, key: str):
+    return domain_response(await invoke(request, "agent-action", key=key))
+
+
+@app.post("/api/agent/actions/{key}/submit")
+async def agent_submit(request: Request, key: str):
+    return domain_response(await invoke(request, "agent-submit", key=key, body=await json_body(request)))
+
+
+@app.get("/api/agent/evidence/{key}")
+async def agent_evidence(request: Request, key: str):
+    return domain_response(await invoke(request, "agent-evidence", key=valid_key(key)))
+
+
+@app.get("/api/agent/prime")
+async def agent_prime(request: Request):
+    return domain_response(await invoke(request, "agent-prime"))
+
+
+@app.get("/api/prime", dependencies=[Depends(require_session)])
+async def prime_report(request: Request):
+    return domain_response(await invoke(request, "prime"))
+
+
+@app.get("/api/services", dependencies=[Depends(require_session)])
+async def services(request: Request):
+    return domain_response(await invoke(request, "services"))
+
+
+@app.get("/api/automations", dependencies=[Depends(require_session)])
+async def automations(request: Request):
+    return domain_response(await invoke(request, "automations"))
+
+
+@app.post("/api/automations/{pipeline}/test", dependencies=[Depends(require_session)])
+async def test_automation(request: Request, pipeline: str):
+    if pipeline not in {"ledger", "spend", "negotiation", "swarm"}:
+        raise HTTPException(404, "Pipeline not found.")
+    await json_body(request)
+    return domain_response(await invoke(request, "automation-test", pipeline=pipeline))
+
+
+@app.get("/api/snapshot", dependencies=[Depends(require_session)])
+async def snapshot(request: Request):
+    return domain_response(await invoke(request, "snapshot"))
+
+
+@app.get("/api/economy", dependencies=[Depends(require_session)])
+async def economy(request: Request):
+    return domain_response(await invoke(request, "economy"))
+
+
+@app.get("/api/negotiations", dependencies=[Depends(require_session)])
+async def negotiations(request: Request):
+    return domain_response(await invoke(request, "negotiations"))
+
+
+@app.get("/api/negotiations/{key}", dependencies=[Depends(require_session)])
+async def negotiation(request: Request, key: str):
+    return domain_response(await invoke(request, "negotiation", key=valid_key(key)))
+
+
+@app.get("/api/swarms", dependencies=[Depends(require_session)])
+async def swarms(request: Request):
+    return domain_response(await invoke(request, "swarms"))
+
+
+@app.get("/api/swarms/{key}", dependencies=[Depends(require_session)])
+async def swarm(request: Request, key: str):
+    return domain_response(await invoke(request, "swarm", key=valid_key(key)))
+
+
+@app.get("/api/agents", dependencies=[Depends(require_session)])
+async def agents(request: Request):
+    return domain_response(await invoke(request, "agents"))
+
+
+@app.get("/api/agents/{key}", dependencies=[Depends(require_session)])
+async def agent(request: Request, key: str):
+    return domain_response(await invoke(request, "agent", key=valid_key(key, IDENTIFIER)))
+
+
+@app.get("/api/jobs", dependencies=[Depends(require_session)])
+async def jobs(request: Request):
+    return domain_response(await invoke(request, "jobs"))
+
+
+@app.get("/api/jobs/{key}", dependencies=[Depends(require_session)])
+async def job(request: Request, key: str):
+    return domain_response(await invoke(request, "job", key=valid_key(key)))
+
+
+@app.get("/api/data/{key}")
+async def paid_data(request: Request, key: str):
+    return domain_response(await invoke(request, "data", key=valid_key(key)))
+
+
+@app.get("/api/receipts/{key}", dependencies=[Depends(require_session)])
+async def receipt(request: Request, key: str):
+    return domain_response(await invoke(request, "receipt", key=valid_key(key)))
+
+
+@app.get("/api/ledger", dependencies=[Depends(require_session)])
+async def ledger(request: Request):
+    return domain_response(await invoke(request, "ledger"))
+
+
+@app.get("/api/ledger.csv", dependencies=[Depends(require_session)])
+async def ledger_export(request: Request):
+    result = await invoke(request, "ledger", exportAll=True)
+    if result["status"] != 200:
+        return domain_response(result)
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, quoting=csv.QUOTE_ALL)
+    writer.writerow(["Time", "Event", "Agent", "Job", "Atomic amount", "Block", "Transaction"])
+    for event in result["body"]:
+        values = [str(event.get(key) if event.get(key) is not None else "") for key in ("time", "type", "actor", "title", "amount", "block", "tx")]
+        writer.writerow(["'" + value if value.startswith(("=", "+", "-", "@", "\t", "\r", "\n")) else value for value in values])
+    return Response(output.getvalue(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="relay-ledger.csv"'})
+
+
+@app.get("/api/stream", dependencies=[Depends(require_session)])
+async def stream(request: Request):
+    engine = worker(request)
+    initial = await invoke(request, "snapshot")
+    if initial["status"] != 200:
+        return domain_response(initial)
+    if request.app.state.streams >= 100:
+        raise HTTPException(429, "Live stream is full. Poll the snapshot endpoint.")
+    request.app.state.streams += 1
+
+    async def events():
+        revision = engine.revision
+        try:
+            yield "data: " + json.dumps(engine.snapshot or initial["body"], separators=(",", ":")) + "\n\n"
+            while not await request.is_disconnected():
+                latest, payload = await engine.wait_for_snapshot(revision)
+                if not await authenticated(request):
+                    break
+                if latest != revision and payload:
+                    yield "data: " + json.dumps(payload, separators=(",", ":")) + "\n\n"
+                    revision = latest
+                else:
+                    yield ": heartbeat\n\n"
+        except (WorkerUnavailable, asyncio.CancelledError):
+            pass
+        finally:
+            request.app.state.streams -= 1
+
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+
+
+@app.get("/workflows/{filename}")
+async def download_workflow(filename: str):
+    if filename not in {"relay-settlement-journal.json", "relay-x402-spend-monitor.json", "relay-negotiation-intelligence.json", "relay-swarm-assurance.json"}:
+        raise HTTPException(404, "Workflow not found.")
+    return FileResponse(WORKFLOWS / filename, media_type="application/json", filename=filename)
+
+
+def page_policy(path):
+    policy = BASE_POLICY
+    if path == "/":
+        return (policy.replace("img-src 'self' data:", "img-src 'self' data: blob: https://d8j0ntlcm91z4.cloudfront.net")
+                .replace("font-src 'self' data:", "font-src 'self' data: https://fonts.gstatic.com")
+                .replace("style-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com")
+                .replace("script-src 'self'", "script-src 'self' https://cdn.jsdelivr.net 'sha256-UK9O+rbB3KhDsGQrE55qyNAJCpV7WHc47zV2U5f4bE4='")
+                + "; connect-src 'self' blob: https://d8j0ntlcm91z4.cloudfront.net")
+    return (policy.replace("font-src 'self' data:", "font-src 'self' data: https://db.onlinewebfonts.com https://fonts.gstatic.com")
+            .replace("style-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline' https://db.onlinewebfonts.com https://fonts.googleapis.com")
+            .replace("media-src 'self' data:", "media-src 'self' data: https://d8j0ntlcm91z4.cloudfront.net")
+            .replace("img-src 'self' data:", "img-src 'self' data: https://images.higgs.ai https://d8j0ntlcm91z4.cloudfront.net"))
+
+
+@app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+async def frontend(request: Request, path: str):
+    url_path = "/" + path
+    if path.startswith("api/"):
+        raise HTTPException(404, "Route not found.")
+    if PRIVATE_PAGE.fullmatch(url_path) and not await authenticated(request):
+        next_url = url_path + ("?" + request.url.query if request.url.query else "")
+        return RedirectResponse("/sign-in?next=" + quote(next_url, safe=""), status_code=303, headers={"Cache-Control": "no-store"})
+    if path and not CONSOLE_ROUTE.fullmatch(url_path):
+        candidate = (DIST / path).resolve()
+        if candidate.is_relative_to(DIST) and candidate.is_file() and candidate.suffix != ".html":
+            return FileResponse(candidate, headers={"Cache-Control": "public, max-age=3600" if path.startswith("assets/") else "no-cache"})
+        if Path(path).suffix:
+            raise HTTPException(404, "File not found.")
+    filename = "index.html" if not path else "console.html"
+    if not (DIST / filename).is_file():
+        raise HTTPException(503, "Build the Vite frontend with npm run build:ui first.")
+    status = 200 if not path or CONSOLE_ROUTE.fullmatch(url_path) else 404
+    if match := PERSON.fullmatch(url_path):
+        status = (await invoke(request, "person", key=match[1]))["status"]
+    return FileResponse(DIST / filename, status_code=status, media_type="text/html", headers={"Cache-Control": "no-store", "Content-Security-Policy": page_policy(url_path)})
