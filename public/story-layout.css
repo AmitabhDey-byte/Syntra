@@ -1,0 +1,90 @@
+.hero h1{text-shadow:none}
+.hero__scroll{z-index:2}
+.s2 .text{top:clamp(54px,8vh,76px)}
+.s2 .text .num{font-size:clamp(150px,12vw,190px)}
+.s2 .title{margin-top:14px}
+.s2 .copy{margin-top:14px}
+.s2 .text .story-link{margin-top:14px}
+.s3 .flower--passion{width:clamp(360px,42vw,760px);left:-20vw;top:6vh;transform-origin:40% 50%;z-index:1}
+.s3 .num{position:absolute;left:6vw;top:50vh;z-index:2}
+.s3 .text{position:absolute;z-index:2;left:56vw;top:8vh;width:min(590px,38vw)}
+.s3 .title{margin-top:17px}
+.s3 .copy{margin-top:14px}
+.s3 .operator-card{position:absolute;z-index:4;left:56vw;right:6vw;top:53vh}
+.s3 .operator-card>h3{margin:7px 0;color:#191529;font-size:clamp(19px,2vw,27px);line-height:1.2;letter-spacing:-.03em}
+.s3 .operator-intro{margin:0 0 12px;color:#5b536e;font-size:12px;line-height:1.55}
+.s3 .payment-note{position:absolute;left:6vw;right:auto;bottom:7vh;z-index:3}
+.s3 .operator-card .public-draft-fields{grid-template-columns:1fr 1fr 1fr}
+.s3 .operator-card .public-draft-fields label:last-child{grid-column:auto}
+@media(max-width:760px){
+  .s2:not(.s2--operator) .text{top:clamp(54px,9vh,72px)}
+  .s2 .text .num{font-size:clamp(100px,26vw,145px)}
+  .s2 .title{margin-top:14px}
+  .s2 .copy{margin-top:14px}
+  .s2 .text .story-link{margin-top:10px}
+  .settlement-stamp{bottom:15vh}
+  .s3 .flower--passion{width:72vw;left:auto;right:-24vw;top:auto;bottom:-10vh;opacity:.8}
+  .s3 .num{left:auto;right:6vw;top:auto;bottom:18vh;font-size:clamp(90px,24vw,125px)}
+  .s3 .text{left:18px;right:18px;top:7vh;bottom:auto;width:auto;max-width:350px}
+  .s3 .text .title{font-size:clamp(30px,8vw,38px)}
+  .s3 .text .copy{font-size:15px;line-height:1.5;margin-top:12px;max-width:40ch}
+  .s3 .text .story-link{margin-top:12px;font-size:12px}
+  .s3 .operator-card{left:18px;right:18px;top:auto;bottom:5vh}
+  .s3 .operator-card>h3{font-size:17px;margin:4px 0}
+  .s3 .operator-intro{font-size:9px;margin-bottom:7px}
+  .s3 .operator-card .public-prompt-card{padding:9px}
+  .s3 .operator-card .public-prompt-card textarea{min-height:44px;font-size:10px}
+  .s3 .operator-card .public-prompt-actions{align-items:flex-start;flex-direction:column;padding-top:7px}
+  .s3 .operator-card .public-prompt-examples button{font-size:8px;padding:5px 6px}
+  .s3 .operator-card .public-draft-editor{gap:7px;padding:9px}
+  .s3 .operator-card .public-draft-fields{grid-template-columns:1fr 1fr}
+  .s3 .operator-card .public-draft-fields label:last-child{grid-column:1/-1}
+  .s3 .operator-card .public-draft-editor textarea{min-height:38px}
+  .s3 .operator-card .public-ready-card{padding:9px}
+  .s3 .operator-card .public-ready-card p:not(.kicker){font-size:9px}
+  .s3 .payment-note{display:none}
+}
+@media(max-width:420px){.s3 .text{width:auto}.s3 .text .copy{max-width:40ch}.s3 .operator-card{bottom:4vh}}
+@media(max-height:680px) and (max-width:760px){.s3 .operator-card{bottom:3vh}}
+.foot .cta{top:6vh}
+.foot .cta .title{margin-top:8px}
+.foot .foot-intro{max-width:620px;margin:10px auto 0;color:#625c77;font-size:12px;line-height:1.5}
+.foot .operator-card{position:absolute;z-index:4;left:50%;right:auto;top:31vh;width:min(760px,calc(100% - 2 * var(--pad)));transform:translateX(-50%)}
+.foot .operator-safety{margin-top:8px;color:#726b84;font-size:10px}
+.foot .operator-card .operator-safety{color:#726b84!important}
+.foot .brand{bottom:34px}
+.foot .cols{bottom:34px}
+.foot:has(.public-draft-editor) .brand,.foot:has(.public-draft-editor) .cols,.foot:has(.public-ready-card) .brand,.foot:has(.public-ready-card) .cols{display:none}
+@media(max-width:760px){
+  .foot .cta{top:5vh}
+  .foot .cta .title{font-size:clamp(27px,7vw,42px)}
+  .foot .foot-intro{max-width:46ch;font-size:10px;margin-top:6px}
+  .nav__cta{min-height:44px;display:inline-flex;align-items:center}
+  .foot .operator-card{left:18px;right:18px;top:34vh;bottom:auto;width:auto;transform:none}
+  .foot .operator-card .public-prompt-card{padding:10px}
+  .foot .operator-card .public-prompt-card textarea{min-height:50px;font-size:11px}
+  .foot .operator-card .public-prompt-actions{align-items:flex-start;flex-direction:column;padding-top:8px}
+  .foot .operator-card .public-prompt-examples button{font-size:11px;padding:8px 9px;min-height:44px}
+  .foot .operator-card .public-prompt-submit{min-height:44px}
+  .foot .operator-card .public-draft-editor{gap:8px;padding:10px}
+  .foot .operator-card .public-draft-fields{grid-template-columns:1fr 1fr}
+  .foot .operator-card .public-draft-fields label:last-child{grid-column:1/-1}
+  .foot .operator-card .public-draft-editor textarea{min-height:42px}
+  .foot .operator-card .public-ready-card{padding:10px}
+  .foot .operator-card .public-ready-card p:not(.kicker){font-size:10px}
+  .foot .brand{left:18px;right:18px;bottom:188px;text-align:center}
+  .foot .cols{left:50%;right:auto;bottom:62px;transform:translateX(-50%);gap:36px;width:max-content}
+}
+@media(max-height:680px) and (max-width:760px){.foot{overflow-y:auto}.foot .operator-card{top:38vh}.foot:has(.public-draft-editor) .operator-card{position:relative;left:0;right:0;top:0;bottom:auto;transform:none;margin:225px 18px 22px}.foot:has(.public-draft-editor) .brand,.foot:has(.public-draft-editor) .cols{display:flex}}
+@media(max-height:700px) and (min-width:761px){.s2 .text{top:42px}.s2 .text .num{font-size:150px}.s2 .title{font-size:clamp(34px,3vw,44px);margin-top:10px}.s2 .copy{font-size:14px;line-height:1.5;margin-top:10px}.s2 .text .story-link{margin-top:10px}.settlement-stamp{bottom:6vh}}
+
+/* Syntra mascot navigation */
+.nav .logo{width:auto;display:inline-flex;align-items:center;gap:9px}
+.nav .logo img{width:40px;height:40px;object-fit:contain;transition:transform .3s ease}
+.nav .logo:hover img{transform:translateY(-2px)}
+.brand-wordmark{font-size:20px;font-weight:700;letter-spacing:-.045em}
+.console-brand img,.footer-identity img,.page-loading-mark img{object-fit:contain}
+
+.loader img{width:76px;height:76px;object-fit:contain;animation:syntra-breathe 1.2s ease-in-out infinite alternate}
+@keyframes syntra-breathe{to{transform:translateY(-5px) scale(1.04)}}
+@media(prefers-reduced-motion:reduce){.loader img{animation:none}.nav .logo img{transition:none}}
