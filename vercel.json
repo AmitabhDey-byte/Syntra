@@ -1,0 +1,30 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "installCommand": "npm ci",
+  "buildCommand": "npm run build:ui",
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://syntra-api-45fj.onrender.com/api/:path*" },
+    { "source": "/mcp", "destination": "https://syntra-api-45fj.onrender.com/mcp" },
+    { "source": "/workflows/:path*", "destination": "https://syntra-api-45fj.onrender.com/workflows/:path*" },
+    { "source": "/arena", "destination": "https://syntra-api-45fj.onrender.com/arena" },
+    { "source": "/mission-control", "destination": "https://syntra-api-45fj.onrender.com/mission-control" },
+    { "source": "/jobs", "destination": "https://syntra-api-45fj.onrender.com/jobs" },
+    { "source": "/jobs/:path*", "destination": "https://syntra-api-45fj.onrender.com/jobs/:path*" },
+    { "source": "/agents", "destination": "https://syntra-api-45fj.onrender.com/agents" },
+    { "source": "/agents/:path*", "destination": "https://syntra-api-45fj.onrender.com/agents/:path*" },
+    { "source": "/ledger", "destination": "https://syntra-api-45fj.onrender.com/ledger" },
+    { "source": "/ledger/:path*", "destination": "https://syntra-api-45fj.onrender.com/ledger/:path*" },
+    { "source": "/integrations", "destination": "https://syntra-api-45fj.onrender.com/integrations" },
+    { "source": "/account", "destination": "https://syntra-api-45fj.onrender.com/account" },
+    { "source": "/account/:path*", "destination": "https://syntra-api-45fj.onrender.com/account/:path*" },
+    { "source": "/connect", "destination": "/console.html" },
+    { "source": "/rules", "destination": "/console.html" },
+    { "source": "/sign-in", "destination": "/console.html" },
+    { "source": "/recover", "destination": "/console.html" },
+    { "source": "/people/:path*", "destination": "/console.html" },
+    { "source": "/privacy", "destination": "/console.html" },
+    { "source": "/contact", "destination": "/console.html" }
+  ]
+}
