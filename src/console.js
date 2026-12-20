@@ -148,14 +148,14 @@ export function mountConsole({ renderMarkup, renderSlot }) {
   }
   function safeNext() {
     const next = params.get('next');
-    if (!next) return '/account';
+    if (!next) return '/arena';
     try {
       const address = new URL(next,location.origin);
       if (address.origin === location.origin && /^\/(arena|mission-control|account|jobs|agents|ledger|integrations|connect|rules|people|contact|privacy)(?:\/|$)/.test(address.pathname)) {
         return address.pathname + address.search;
       }
     } catch { /* Use the account page. */ }
-    return '/account';
+    return '/arena';
   }
   const signLink = () => `/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`;
   function chrome() {
@@ -708,6 +708,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     if (route==='sign-in' || route==='integrations' || route==='recover') {
       const error=await session;
       if (error && route==='sign-in') throw error;
+      if (route==='sign-in' && auth.user) { location.replace(safeNext()); return; }
       if (route==='sign-in') signIn(); else if (route==='recover') recovery(); else await integrations();
       return;
     }
