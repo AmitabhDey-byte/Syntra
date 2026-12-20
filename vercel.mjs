@@ -1,10 +1,5 @@
-const configuredOrigin = process.env.SYNTRA_BACKEND_ORIGIN;
-
-if (process.env.VERCEL && !configuredOrigin) {
-  throw new Error('Set SYNTRA_BACKEND_ORIGIN to the Render service URL in Vercel project settings.');
-}
-
-const backend = new URL(configuredOrigin || 'http://127.0.0.1:3000').origin;
+const configuredOrigin = process.env.SYNTRA_BACKEND_ORIGIN || 'https://syntra-api-45fj.onrender.com';
+const backend = new URL(configuredOrigin).origin;
 
 export const config = {
   framework: 'vite',
