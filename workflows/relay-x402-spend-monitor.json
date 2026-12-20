@@ -1,0 +1,231 @@
+{
+  "id": "RelaySpendV1",
+  "name": "Relay Market · x402 spend monitor",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "relay-x402-spend",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "responseData": "firstEntryJson",
+        "options": {}
+      },
+      "id": "hook-relay-x402-spend",
+      "name": "Relay webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "relay-x402-spend",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "RelayHeaderAuth01",
+          "name": "Relay Webhook Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json.body;\nconst integer = value => Number.isSafeInteger(value) && value >= 0;\nconst hash = value => typeof value === 'string' && /^0x[a-f0-9]{64}$/i.test(value);\nif (e?.schema !== 'relay.market.v1' || !['live','test'].includes(e.mode) || ![\"x402\"].includes(e.event)) throw new Error('Unsupported Relay event');\nif (typeof e.deliveryId !== 'string' || e.deliveryId.length > 200 || !integer(e.amount) || !integer(e.job?.budget) || !integer(e.chain?.chainId) || !e.chain?.symbol || !Number.isFinite(Date.parse(e.occurredAt))) throw new Error('Invalid event envelope');\nif (e.mode === 'live' && (!hash(e.transaction?.hash) || !integer(e.transaction?.block) || !hash(e.job?.key))) throw new Error('Expected a confirmed transaction and job commitment');\nreturn [{json:{...e,flags:[],metrics:{}}}];"
+      },
+      "id": "RelaySpendV1-code-0-0",
+      "name": "Validate payment envelope",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        250,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json;\nif (!Number.isSafeInteger(e.spent24h) || !Number.isSafeInteger(e.cap) || e.cap <= 0 || e.spent24h < e.amount || (e.purchaseCount24h != null && (!Number.isSafeInteger(e.purchaseCount24h) || e.purchaseCount24h < 1))) throw new Error('Invalid rolling spend window');\nconst utilisation = Math.round(e.spent24h * 100 / e.cap);\nif (utilisation >= 100) e.flags.push('Rolling spend cap reached');\nelse if (utilisation >= 80) e.flags.push('Approaching spend cap');\ne.metrics = {purchaseAmount:e.amount,spent24h:e.spent24h,cap:e.cap,utilisation,purchaseCount:e.purchaseCount24h ?? null,remainingCap:Math.max(0,e.cap-e.spent24h)};\nreturn [{json:e}];"
+      },
+      "id": "RelaySpendV1-code-1-0",
+      "name": "Calculate 24-hour exposure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json;\nconst price = Number.isSafeInteger(e.job.price) && e.job.price > 0 ? e.job.price : e.job.budget;\nconst total = e.dataSpend || e.amount;\nconst partnerFee = e.swarm?.fee || 0;\nconst projectedMargin = price - total - partnerFee;\nif (projectedMargin < 0) e.flags.push('Projected job margin is negative');\nif (total * 100 >= price * 40) e.flags.push('Data costs are at least 40% of job revenue');\nif (e.purchaseCount24h >= 5) e.flags.push('High purchase frequency');\nObject.assign(e.metrics,{jobPrice:price,dataSpend:total,projectedMargin,partnerFee});\nreturn [{json:e}];"
+      },
+      "id": "RelaySpendV1-code-2-0",
+      "name": "Assess job margin and frequency",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        750,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json;\ne.review = e.flags.length > 0;\ne.outcome = e.metrics.utilisation >= 100 ? 'Spend cap reached' : 'Spend within cap';\ne.detail = e.job.worker + ' used ' + e.metrics.utilisation + '% of its rolling limit. Projected margin is ' + e.metrics.projectedMargin + ' atomic units.';\nreturn [{json:e}];"
+      },
+      "id": "RelaySpendV1-code-3-0",
+      "name": "Classify spend exposure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "RelaySpendV1-risk",
+              "leftValue": "={{ $json.review }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "RelaySpendV1-branch",
+      "name": "Needs review?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1250,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json;\nconst summary = (e.mode === 'test' ? 'Connection test. ' : '') + e.flags.join('; ') + '. ' + e.detail;\nreturn [{json:{accepted:true,deliveryId:e.deliveryId,outcome:'Review required: ' + e.outcome,severity:'warning',summary,metrics:e.metrics,receipt:e.transaction,job:e.job?.key ?? null}}];"
+      },
+      "id": "RelaySpendV1-code-5--100",
+      "name": "Return review record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json;\nconst summary = (e.mode === 'test' ? 'Connection test. ' : '') + '' + e.detail;\nreturn [{json:{accepted:true,deliveryId:e.deliveryId,outcome:e.outcome,severity:'normal',summary,metrics:e.metrics,receipt:e.transaction,job:e.job?.key ?? null}}];"
+      },
+      "id": "RelaySpendV1-code-5-100",
+      "name": "Return confirmed report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "Relay webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate payment envelope",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate payment envelope": {
+      "main": [
+        [
+          {
+            "node": "Calculate 24-hour exposure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate 24-hour exposure": {
+      "main": [
+        [
+          {
+            "node": "Assess job margin and frequency",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assess job margin and frequency": {
+      "main": [
+        [
+          {
+            "node": "Classify spend exposure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify spend exposure": {
+      "main": [
+        [
+          {
+            "node": "Needs review?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs review?": {
+      "main": [
+        [
+          {
+            "node": "Return review record",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return confirmed report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {}
+}

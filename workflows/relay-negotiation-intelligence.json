@@ -1,0 +1,231 @@
+{
+  "id": "RelayNegotiationV1",
+  "name": "Relay Market · Negotiation intelligence",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "relay-negotiation",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "responseData": "firstEntryJson",
+        "options": {}
+      },
+      "id": "hook-relay-negotiation",
+      "name": "Relay webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "relay-negotiation",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "RelayHeaderAuth01",
+          "name": "Relay Webhook Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json.body;\nconst integer = value => Number.isSafeInteger(value) && value >= 0;\nconst hash = value => typeof value === 'string' && /^0x[a-f0-9]{64}$/i.test(value);\nif (e?.schema !== 'relay.market.v1' || !['live','test'].includes(e.mode) || ![\"bid\",\"counter\",\"assigned\"].includes(e.event)) throw new Error('Unsupported Relay event');\nif (typeof e.deliveryId !== 'string' || e.deliveryId.length > 200 || !integer(e.amount) || !integer(e.job?.budget) || !integer(e.chain?.chainId) || !e.chain?.symbol || !Number.isFinite(Date.parse(e.occurredAt))) throw new Error('Invalid event envelope');\nif (e.mode === 'live' && (!hash(e.transaction?.hash) || !integer(e.transaction?.block) || !hash(e.job?.key))) throw new Error('Expected a confirmed transaction and job commitment');\nreturn [{json:{...e,flags:[],metrics:{}}}];"
+      },
+      "id": "RelayNegotiationV1-code-0-0",
+      "name": "Validate negotiation event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        250,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json;\nconst c = e.competition;\nif (!c || !Number.isSafeInteger(c.count) || !Number.isSafeInteger(c.unique) || !Number.isSafeInteger(c.counters) || c.count < c.unique || c.counters > c.count || c.unique < 1 || !Number.isSafeInteger(c.best) || !Number.isSafeInteger(c.worst) || c.best > c.worst || c.best <= 0) throw new Error('Invalid offer history');\nif (e.amount > e.job.budget || e.amount <= 0) e.flags.push('Offer violates budget');\nconst improvement = c.openingBest == null ? 0 : Math.max(0,c.openingBest-c.best);\ne.metrics = {offers:c.count,participants:c.unique,counters:c.counters,bestBid:c.best,spread:c.worst-c.best,priceImprovement:improvement,budgetSavings:e.job.budget-c.best};\nreturn [{json:e}];"
+      },
+      "id": "RelayNegotiationV1-code-1-0",
+      "name": "Reconstruct offer curve",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json;\nconst c = e.competition;\nif (e.event === 'counter' && c.decision?.previous != null && e.amount >= c.decision.previous) e.flags.push('Counteroffer did not reduce previous price');\nif (e.event === 'assigned' && c.unique < 2) e.flags.push('Assignment lacks multiple competing specialists');\ne.metrics.compressionPct = c.openingBest ? Math.round(e.metrics.priceImprovement*100/c.openingBest) : 0;\nreturn [{json:e}];"
+      },
+      "id": "RelayNegotiationV1-code-2-0",
+      "name": "Assess competition",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        750,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json;\nif (e.event === 'assigned') {\n  const ranking = e.competition.ranking || [];\n  if (e.competition.externalDecision && e.competition.selectedPrice !== e.amount) e.flags.push('Independent buyer assignment does not match a confirmed offer');\n  if (!e.competition.externalDecision && !ranking.length && e.mode === 'live') e.flags.push('Historical assignment has no recorded decision ranking');\n  const winner = ranking.find(candidate => candidate.agent === e.job.worker);\n  if (ranking.length && (!winner || winner.price !== e.amount || winner.adjustedCost > Math.min(...ranking.map(candidate => candidate.adjustedCost)))) e.flags.push('Assignment does not match ranking');\n  e.metrics.winner = e.job.worker;\n  e.metrics.agreedPrice = e.amount;\n  e.metrics.decisionMode = e.competition.externalDecision ? 'Independent wallet' : 'Engine ranking';\n  if (winner) e.metrics.winnerScore = winner.adjustedCost;\n}\ne.review = e.flags.length > 0;\ne.outcome = e.event === 'assigned' ? 'Buyer decision analyzed' : 'Offer curve updated';\ne.detail = e.metrics.participants + ' competing specialists, ' + e.metrics.counters + ' counteroffers, ' + e.metrics.compressionPct + '% price improvement.';\nreturn [{json:e}];"
+      },
+      "id": "RelayNegotiationV1-code-3-0",
+      "name": "Review buyer ranking",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "RelayNegotiationV1-risk",
+              "leftValue": "={{ $json.review }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "RelayNegotiationV1-branch",
+      "name": "Needs review?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1250,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json;\nconst summary = (e.mode === 'test' ? 'Connection test. ' : '') + e.flags.join('; ') + '. ' + e.detail;\nreturn [{json:{accepted:true,deliveryId:e.deliveryId,outcome:'Review required: ' + e.outcome,severity:'warning',summary,metrics:e.metrics,receipt:e.transaction,job:e.job?.key ?? null}}];"
+      },
+      "id": "RelayNegotiationV1-code-5--100",
+      "name": "Return review record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json;\nconst summary = (e.mode === 'test' ? 'Connection test. ' : '') + '' + e.detail;\nreturn [{json:{accepted:true,deliveryId:e.deliveryId,outcome:e.outcome,severity:'normal',summary,metrics:e.metrics,receipt:e.transaction,job:e.job?.key ?? null}}];"
+      },
+      "id": "RelayNegotiationV1-code-5-100",
+      "name": "Return confirmed report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "Relay webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate negotiation event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate negotiation event": {
+      "main": [
+        [
+          {
+            "node": "Reconstruct offer curve",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reconstruct offer curve": {
+      "main": [
+        [
+          {
+            "node": "Assess competition",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assess competition": {
+      "main": [
+        [
+          {
+            "node": "Review buyer ranking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review buyer ranking": {
+      "main": [
+        [
+          {
+            "node": "Needs review?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs review?": {
+      "main": [
+        [
+          {
+            "node": "Return review record",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return confirmed report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {}
+}

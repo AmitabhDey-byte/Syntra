@@ -1,0 +1,231 @@
+{
+  "id": "RelaySwarmV1",
+  "name": "Relay Market · Swarm lifecycle assurance",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "relay-swarm",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "responseData": "firstEntryJson",
+        "options": {}
+      },
+      "id": "hook-relay-swarm",
+      "name": "Relay webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "relay-swarm",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "RelayHeaderAuth01",
+          "name": "Relay Webhook Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json.body;\nconst integer = value => Number.isSafeInteger(value) && value >= 0;\nconst hash = value => typeof value === 'string' && /^0x[a-f0-9]{64}$/i.test(value);\nif (e?.schema !== 'relay.market.v1' || !['live','test'].includes(e.mode) || ![\"swarm-offered\",\"swarm-accepted\",\"swarm-proof\",\"settled\",\"refunded\"].includes(e.event)) throw new Error('Unsupported Relay event');\nif (typeof e.deliveryId !== 'string' || e.deliveryId.length > 200 || !integer(e.amount) || !integer(e.job?.budget) || !integer(e.chain?.chainId) || !e.chain?.symbol || !Number.isFinite(Date.parse(e.occurredAt))) throw new Error('Invalid event envelope');\nif (e.mode === 'live' && (!hash(e.transaction?.hash) || !integer(e.transaction?.block) || !hash(e.job?.key))) throw new Error('Expected a confirmed transaction and job commitment');\nreturn [{json:{...e,flags:[],metrics:{}}}];"
+      },
+      "id": "RelaySwarmV1-code-0-0",
+      "name": "Validate collaboration event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        250,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json;\nconst s = e.swarm;\nif (!s || typeof s.lead !== 'string' || typeof s.partner !== 'string' || s.lead === s.partner || !Number.isSafeInteger(s.fee) || !Number.isSafeInteger(e.job.price)) throw new Error('Invalid swarm terms');\nif (s.fee <= 0 || s.fee > Math.floor(e.job.price/2) || s.lead !== e.job.worker) e.flags.push('Share or participant violates escrow terms');\ne.metrics = {lead:s.lead,partner:s.partner,partnerFee:s.fee,partnerSharePct:Math.round(s.fee*100/e.job.price),leadAmount:e.job.price-s.fee};\nreturn [{json:e}];"
+      },
+      "id": "RelaySwarmV1-code-1-0",
+      "name": "Validate escrow terms",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json;\nconst s = e.swarm;\nconst hash = value => typeof value === 'string' && /^0x[a-f0-9]{64}$/i.test(value);\nif (e.mode === 'live' && !hash(s.offerTx)) e.flags.push('Missing offer receipt');\nif (['swarm-accepted','swarm-proof','settled'].includes(e.event) && (!s.accepted || (e.mode === 'live' && !hash(s.acceptTx)))) e.flags.push('Missing partner acceptance');\nif (['swarm-proof','settled'].includes(e.event) && e.mode === 'live' && (!hash(s.proof) || !hash(s.proofTx))) e.flags.push('Missing committed shard proof');\nif (e.event === 'swarm-offered' && (e.actor !== s.lead || e.amount !== s.fee)) e.flags.push('Offer actor or fee mismatch');\nif (e.event === 'swarm-accepted' && (e.actor !== s.partner || e.amount !== s.fee)) e.flags.push('Acceptance actor or fee mismatch');\nif (e.event === 'swarm-proof' && e.actor !== s.partner) e.flags.push('Proof actor mismatch');\ne.metrics.accepted = s.accepted;\ne.metrics.proofCommitted = Boolean(s.proof);\nreturn [{json:e}];"
+      },
+      "id": "RelaySwarmV1-code-2-0",
+      "name": "Audit collaboration evidence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        750,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json;\nconst split = e.split;\nif (e.event === 'settled') {\n  if (!split || split.lead !== e.swarm.lead || split.partner !== e.swarm.partner || split.partnerAmount !== e.swarm.fee || split.leadAmount !== e.job.price-e.swarm.fee || split.leadAmount+split.partnerAmount !== e.amount) e.flags.push('Terminal payout distribution mismatch');\n  e.metrics.partnerPaid = split?.partnerAmount || 0;\n  e.metrics.leadPaid = split?.leadAmount || 0;\n} else if (e.event === 'refunded') {\n  if (split || e.amount !== e.job.price) e.flags.push('Unexpected refund distribution');\n  e.metrics.partnerPaid = 0;\n  e.metrics.leadPaid = 0;\n}\ne.review = e.flags.length > 0;\ne.outcome = {'swarm-offered':'Subcontract offered','swarm-accepted':'Partner accepted','swarm-proof':'Shard proof committed',settled:'Atomic swarm payout verified',refunded:'Swarm refunded'}[e.event];\ne.detail = e.swarm.lead + ' and ' + e.swarm.partner + ' have a ' + e.metrics.partnerSharePct + '% partner share.';\nreturn [{json:e}];"
+      },
+      "id": "RelaySwarmV1-code-3-0",
+      "name": "Reconcile terminal payout",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "RelaySwarmV1-risk",
+              "leftValue": "={{ $json.review }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "RelaySwarmV1-branch",
+      "name": "Needs review?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1250,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json;\nconst summary = (e.mode === 'test' ? 'Connection test. ' : '') + e.flags.join('; ') + '. ' + e.detail;\nreturn [{json:{accepted:true,deliveryId:e.deliveryId,outcome:'Review required: ' + e.outcome,severity:'warning',summary,metrics:e.metrics,receipt:e.transaction,job:e.job?.key ?? null}}];"
+      },
+      "id": "RelaySwarmV1-code-5--100",
+      "name": "Return review record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $input.first().json;\nconst summary = (e.mode === 'test' ? 'Connection test. ' : '') + '' + e.detail;\nreturn [{json:{accepted:true,deliveryId:e.deliveryId,outcome:e.outcome,severity:'normal',summary,metrics:e.metrics,receipt:e.transaction,job:e.job?.key ?? null}}];"
+      },
+      "id": "RelaySwarmV1-code-5-100",
+      "name": "Return confirmed report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "Relay webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate collaboration event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate collaboration event": {
+      "main": [
+        [
+          {
+            "node": "Validate escrow terms",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate escrow terms": {
+      "main": [
+        [
+          {
+            "node": "Audit collaboration evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit collaboration evidence": {
+      "main": [
+        [
+          {
+            "node": "Reconcile terminal payout",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reconcile terminal payout": {
+      "main": [
+        [
+          {
+            "node": "Needs review?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs review?": {
+      "main": [
+        [
+          {
+            "node": "Return review record",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return confirmed report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {}
+}
