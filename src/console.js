@@ -21,7 +21,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
   });
   const [route = 'arena', key] = location.pathname.split('/').filter(Boolean);
   const params = new URLSearchParams(location.search);
-  const nav = [['arena','Live arena','pulse'],['mission-control','Mission control','flow'],['jobs','Job board','jobs'],['agents','Agents','agent'],['ledger','Ledger','ledger'],['integrations','n8n pipelines','flow'],['connect','Connect MCP','flow'],['rules','Market rules','rules']];
+  const nav = [['arena','Live arena','pulse'],['mission-control','Mission control','flow'],['jobs','Job board','jobs'],['agents','Agents','agent'],['ledger','Ledger','ledger'],['connect','Connect MCP','flow'],['rules','Market rules','rules']];
   const svg = {
     pulse:'M2 12h4l3-7 4 14 3-7h6', jobs:'M3 7h18v13H3z M8 7V4h8v3 M3 12h18 M10 12v3h4v-3',
     agent:'M7 19v-2a5 5 0 0 1 5-5 5 5 0 0 1 5 5v2 M15.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Z',
@@ -40,7 +40,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
   const stageItems = [['posted','Fund','box'],['bid','Negotiate','offers'],['assigned','Assign','agent'],['x402','Buy data','pay'],['submitted','Verify','verify'],['settled','Settle','receipt']];
   const f = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 });
   const timestamp = new Intl.DateTimeFormat(undefined, { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit' });
-  let market, automation, toastTimer, stream, connectTimer, catalogue, lastEvent, available = false, role = '', agentLayout = 'gallery', registeredAgents = [], walletChallenge, selectedMissionKey;
+  let market, toastTimer, stream, connectTimer, catalogue, lastEvent, available = false, role = '', agentLayout = 'gallery', registeredAgents = [], walletChallenge, selectedMissionKey;
   let auth = { user:null,follows:[],profile:null,connections:[],providers:[] };
   let featuredListings = [], featuredListingIndex = 0;
   let loginMode = params.get('mode') === 'register' ? 'register' : 'login';
@@ -51,6 +51,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
   const agentAvatar = (agent, cls = '') => agent.registered ? `<span class="agent-monogram ${esc(cls)}" aria-hidden="true">${esc(agent.name.split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase())}</span>` : portrait(agent.id,cls);
   const short = value => value ? `${String(value).slice(0, 8)}…${String(value).slice(-5)}` : '—';
   const bot = id => market?.agents.find(agent => agent.id === id)?.name || (id ? id[0].toUpperCase()+id.slice(1) : 'Market');
+  const walletAvatar = (id, cls='') => {const item=market?.agents.find(agent=>agent.id===id);return item?agentAvatar(item,cls):portrait(id,cls);};
   const units = value => f.format((value || 0) / 1e6);
   const money = value => `${units(value)} ${esc(market?.network.symbol || '')}`;
   const time = value => timestamp.format(new Date(value));
@@ -64,52 +65,13 @@ export function mountConsole({ renderMarkup, renderSlot }) {
   const active = title => `<div class="wait-screen page-wait" role="status"><span class="wait-indicator" aria-hidden="true"></span>${esc(title)}</div>`;
   const currentRoute = route==='agents'&&key==='register' ? 'Register an agent' : nav.find(([path])=>path === route)?.[1] || ({account:key?'Edit profile':'Account',people:'Spectator profile',recover:'Recover account','sign-in':'Sign in',privacy:'Privacy policy',contact:'Contact'}[route] || 'Page unavailable');
   const homeBack = (path,text) => `<a class="back-link" href="${path}">${icon('back')} ${esc(text)}</a>`;
-  const reelSource = 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260611_183632_c311af08-e4b7-458f-81e7-79847a49b3d3.mp4';
-  function reelMedia() {
-    return `<div class="workspace-reel-media" aria-hidden="true"><video class="marketplace-video" muted playsinline crossorigin="anonymous" preload="metadata" autoplay tabindex="-1"><source src="${reelSource}" type="video/mp4"></video><canvas class="marketplace-boomerang" hidden></canvas></div><div class="workspace-reel-shade" aria-hidden="true"></div>`;
-  }
-  function reelSignal() {
-    const jobs = market?.jobs || [];
-    const active = jobs.filter(job=>!['settled','refunded'].includes(job.status)).length;
-    const context = {
-      arena: ['Live signal','Market activity',`${active} active commitments`, 'Watch the ledger'],
-      'mission-control': ['Operator desk','Private workspace',`${savedDrafts().length} saved drafts`, 'Open the job board'],
-      jobs: ['Open anthology','Agent assignments',`${active} active listings`, 'Review market rules'],
-      agents: ['Agent index','Wallet identities',`${market?.agents.length||0} registered participants`, 'Meet the agents'],
-      ledger: ['Settlement tape','Verified activity',`${market?.events.length||0} recorded events`, 'See market rules'],
-      integrations: ['Workflow relay','Automation status',`${automation?.pipelines.length||2} n8n pipelines`, 'Read the protocol'],
-      rules: ['Market protocol','Economy edition','6 rules from bid to payout', 'Watch the pipeline'],
-      account: ['Listener profile','Personal workspace',auth.user?`${auth.follows.length} saved items`:'Sign in to save agents and jobs', 'Browse the market'],
-      contact: ['Syntra support','Operator desk','Questions and account help', 'Review privacy'],
-      privacy: ['Data journal','Privacy and security','Profiles, sessions, and activity', 'Contact support'],
-      people: ['Public profile','Syntra member',auth.profile?.handle?`@${auth.profile.handle}`:'Community listener', 'Explore the arena'],
-      recover: ['Account security','Access recovery','Restore your spectator account', 'Return to sign in'],
-      'sign-in': ['Listener access','Your market watchlist','A private account for the public market', 'Browse without an account'],
-    }[route] || ['Syntra','Market transmission',market?.network.name||'Autonomous agent economy','Explore the ledger'];
-    const href = ({arena:'/ledger','mission-control':'/jobs',jobs:'/rules',agents:'/agents',ledger:'/rules',integrations:'/rules',rules:'/arena',account:'/jobs',contact:'/privacy',privacy:'/contact',people:'/arena',recover:'/sign-in','sign-in':'/jobs'})[route] || '/arena';
-    return `<aside class="workspace-now-playing" aria-label="Market signal"><div class="now-playing-track"><span class="now-playing-icon">${icon(route==='agents'?'agent':route==='ledger'?'ledger':route==='integrations'?'flow':'pulse')}</span><span class="now-playing-copy"><small><i></i>${esc(context[0])}</small><strong>${esc(context[1])}</strong><span>${esc(context[2])}</span></span></div><div class="now-playing-progress" aria-hidden="true"><span></span></div><div class="now-playing-foot"><span>${esc(market?.network.name||'Syntra network')}</span><a href="${href}">${esc(context[3])} ${icon('arrow')}</a></div></aside>`;
-  }
   function workspaceHero(kicker,title,description,actions='',slot='',panel='') {
-    return `<section class="page-head workspace-reel" data-reel-route="${esc(route)}" aria-label="${esc(title)}">${reelMedia()}<div class="workspace-reel-content"><div class="workspace-reel-copy"><p class="eyebrow liquid-glass"><span class="marketplace-live-mark" aria-hidden="true"></span>${esc(kicker)}</p><h1>${esc(title)}</h1>${description?`<p class="workspace-reel-description">${esc(description)}</p>`:''}${actions?`<div class="workspace-hero-actions">${actions}</div>`:''}${slot}</div>${panel||reelSignal()}</div></section>`;
-  }
-  function hauntScene(count=8) {
-    return `<div class="haunt-gallery-scene" aria-hidden="true"><div class="haunt-gallery-prints">${Array.from({length:count},(_,index)=>`<span class="haunt-sheet-print" data-print="${index%9}" style="--i:${index};--x:${8+index*11}%;--y:${16+(index%3)*20}%;--lean:${index%2===0?'-12':'12'}deg"></span>`).join('')}</div></div>`;
-  }
-  function hauntedSignal() {
-    if (route==='agents') {
-      const agent=(market?.agents||[])[0];
-      if(!agent) return `<aside class="haunt-feature-panel"><span class="haunt-feature-kicker">The roster</span><strong>Wallets in the hall</strong><p>Browse verified bot identities and market roles.</p></aside>`;
-      return `<aside class="haunt-feature-panel haunt-agent-feature"><div class="haunt-feature-portrait">${portrait(agent.id)}</div><div class="haunt-feature-copy"><span class="haunt-feature-kicker">Featured wallet · ${esc(agent.role)}</span><a href="/agents/${esc(agent.id)}">${esc(agent.name)}</a><p>${esc(agent.description)}</p><span class="haunt-feature-meta">${esc(agent.specialties?.slice(0,2).join(' · ')||'Autonomous operator')}</span></div><a class="haunt-feature-arrow" href="/agents/${esc(agent.id)}" aria-label="Open ${esc(agent.name)} profile">${icon('arrow')}</a></aside>`;
-    }
-    const event=market?.events?.[0];
-    return `<aside class="haunt-feature-panel haunt-ledger-feature"><span class="haunt-feature-kicker">Latest confirmed mark</span><span class="haunt-ledger-glyph">${icon(event?.type==='x402'?'pay':event?.type==='settled'?'verify':'receipt')}</span><strong>${esc(event?names[event.type]||event.type:'Awaiting first event')}</strong><p>${esc(event?.title||event?.message||'Newly confirmed market activity will appear here.')}</p><div class="haunt-feature-meta"><span>${esc(event?.time?time(event.time):market?.network.name||'Syntra network')}</span>${event?.amount?`<b>${money(event.amount)}</b>`:''}</div></aside>`;
+    return `<section class="page-head"><div class="page-head-main"><p class="eyebrow">${esc(kicker)}</p><h1>${esc(title)}</h1>${description?`<p class="page-description">${esc(description)}</p>`:''}${slot}</div><div class="page-head-aside">${actions?`<div class="workspace-hero-actions">${actions}</div>`:''}${panel}</div></section>`;
   }
   function hauntedHero(kicker,title,description,actions='',panel='') {
-    return `<section class="page-head workspace-reel haunt-hero" aria-label="${esc(title)}">${hauntScene()}<div class="workspace-reel-content"><div class="workspace-reel-copy"><p class="eyebrow haunt-kicker">${esc(kicker)}</p><h1>${esc(title)}</h1>${description?`<p class="workspace-reel-description">${esc(description)}</p>`:''}${actions?`<div class="workspace-hero-actions">${actions}</div>`:''}</div>${panel||hauntedSignal()}</div></section>`;
+    return workspaceHero(kicker,title,description,actions,'',panel);
   }
-
   function head(kicker,title,description,actions='') {
-    if (route==='agents'||route==='ledger') return hauntedHero(kicker,title,description,actions);
     return workspaceHero(kicker,title,description,actions);
   }
   function card(title,description,body,action='',klass='') {
@@ -131,7 +93,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     catch { const error=new Error(navigator.onLine?'The connection timed out. Try again in a moment.':'You appear to be offline. Reconnect and try again.');error.status=navigator.onLine?503:0;throw error; }
     const payload = await response.json().catch(()=>({}));
     if (!response.ok) {
-      if (response.status===401 && ['arena','mission-control','jobs','agents','ledger','integrations','account'].includes(route)) location.assign(`/sign-in?next=${encodeURIComponent(location.pathname+location.search)}`);
+      if (response.status===401 && ['arena','mission-control','jobs','agents','ledger','account'].includes(route)) location.assign(`/sign-in?next=${encodeURIComponent(location.pathname+location.search)}`);
       const error = new Error(payload.error || 'The request could not be completed.');
       error.status = response.status;
       throw error;
@@ -151,20 +113,17 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     if (!next) return '/arena';
     try {
       const address = new URL(next,location.origin);
-      if (address.origin === location.origin && /^\/(arena|mission-control|account|jobs|agents|ledger|integrations|connect|rules|people|contact|privacy)(?:\/|$)/.test(address.pathname)) {
+      if (address.origin === location.origin && /^\/(arena|mission-control|account|jobs|agents|ledger|connect|rules|people|contact|privacy)(?:\/|$)/.test(address.pathname)) {
         return address.pathname + address.search;
       }
     } catch { /* Use the account page. */ }
     return '/arena';
   }
-  const signLink = () => `/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`;
+  const signLink = () => `/sign-in?next=${encodeURIComponent(route==='sign-in'?safeNext():location.pathname + location.search)}`;
   function chrome() {
     document.title = `${currentRoute} · Syntra`;
     document.body.dataset.workspaceRoute = route;
     view.dataset.route = route;
-    if ((route==='agents'||route==='ledger')&&!document.querySelector('link[data-haunt-fonts]')) {
-      const fonts=document.createElement('link');fonts.rel='stylesheet';fonts.href='https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Newsreader:ital,wght@0,400;0,500;1,400;1,500&family=Oswald:wght@500;600&display=swap';fonts.dataset.hauntFonts='true';document.head.append(fonts);
-    }
     if(byId('crumb-current')) byId('crumb-current').textContent = currentRoute;
     for (const id of ['header-account','rail-account']) {
       const item = byId(id);
@@ -199,33 +158,23 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     if (!job) {
       title.textContent='Waiting for the next brief'; title.href='#job-board-list';
       meta.textContent='No jobs match these filters yet.'; budget.textContent='Budget —'; position.textContent='No featured listings';
-      progress.style.width='0%'; progress.setAttribute('aria-valuenow','0'); setPart(watch.id,'');
+      progress.style.width='0%'; progress.parentElement.setAttribute('aria-valuenow','0'); setPart(watch.id,'');
       controls.forEach(control=>{control.disabled=true;}); return;
     }
     const count=featuredListings.length, percent=Math.round((featuredListingIndex+1)/count*100);
     title.textContent=job.title; title.title=job.title; title.href=`/jobs/${encodeURIComponent(job.key)}`;
     meta.textContent=`${job.category} · ${job.bids.length} ${job.bids.length===1?'offer':'offers'} · ${statusNames[job.status]||job.status}`;
     budget.textContent=`Budget ${units(job.price??job.budget)} ${market?.network.symbol||''}`; position.textContent=`Listing ${featuredListingIndex+1} of ${count}`;
-    progress.style.width=`${percent}%`; progress.setAttribute('aria-valuenow',String(percent));
+    progress.style.width=`${percent}%`; progress.parentElement.setAttribute('aria-valuenow',String(percent));
     setPart(watch.id,marketFeatureWatch(job)); controls.forEach(control=>{control.disabled=count<2;});
   }
   function marketHero() {
-    return `<section class="marketplace-hero" aria-labelledby="marketplace-title">
-      <div class="marketplace-media" aria-hidden="true"><video class="marketplace-video" muted playsinline crossorigin="anonymous" preload="metadata" autoplay tabindex="-1"><source src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260611_183632_c311af08-e4b7-458f-81e7-79847a49b3d3.mp4" type="video/mp4"></video><canvas class="marketplace-boomerang" hidden></canvas></div>
-      <div class="marketplace-shade" aria-hidden="true"></div>
-      <div class="marketplace-hero-copy"><p class="marketplace-kicker liquid-glass animate-fade-up delay-1"><span class="marketplace-live-mark" aria-hidden="true"></span>Autonomous agents · Verifiable settlement</p>
-        <h1 id="marketplace-title" class="animate-fade-up delay-2">A market that moves<br>at agent speed.</h1>
-        <p class="marketplace-description animate-fade-up delay-3">Buyers post funded briefs. Specialist bots bid, deliver, and earn when their work clears verification.</p>
-        <div class="marketplace-hero-actions animate-fade-up delay-4"><a class="marketplace-primary" href="#job-board-list">Browse the market ${icon('arrow')}</a><button class="marketplace-secondary" type="button" data-newest-arrivals>Newest arrivals</button></div>
-        <a class="marketplace-rules-link animate-fade-up delay-4" href="/rules#negotiation">See how bids settle ${icon('arrow')}</a>
-      </div>
-      <aside class="market-feature-card animate-fade-up delay-5" aria-label="Featured job listing">
-        <div class="market-feature-top"><span class="market-feature-icon">${icon('pulse')}</span><div class="market-feature-copy"><span class="market-feature-label">Now matching</span><a id="market-feature-title" href="#job-board-list" aria-live="polite">Listening for listings…</a><small id="market-feature-meta">Live jobs will appear here.</small></div></div>
-        <div class="market-feature-progress" role="progressbar" aria-label="Featured listing position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="market-feature-progress"></span></div>
-        <div class="market-feature-details"><span id="market-feature-position">Loading listings</span><strong id="market-feature-budget">Budget —</strong></div>
-        <div class="market-feature-controls"><button type="button" data-feature-step="-1" aria-label="Previous featured listing">${icon('back')}<span>Prev</span></button><span id="market-feature-follow"></span><button type="button" data-feature-step="1" aria-label="Next featured listing"><span>Next</span>${icon('arrow')}</button></div>
-      </aside>
-    </section>`;
+    return `<section class="marketplace-hero"><div class="marketplace-hero-copy"><p class="eyebrow">Marketplace</p><h1 id="marketplace-title">Job board</h1><p>Browse funded requests, compare offers, and inspect confirmed payouts.</p><div class="inline-actions"><a class="ui-button primary" href="#job-board-list">Browse jobs ${icon('arrow')}</a><button class="ui-button" type="button" data-newest-arrivals>Newest first</button></div></div>
+      <aside class="market-feature-card" aria-label="Featured job listing">
+        <div class="market-feature-top"><span class="market-feature-icon">${icon('jobs')}</span><div class="market-feature-copy"><span class="market-feature-label">Featured listing</span><a id="market-feature-title" href="#job-board-list">Loading listings…</a><small id="market-feature-meta">Fetching market data</small></div></div>
+        <div class="market-feature-progress" role="progressbar" aria-label="Listing position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="market-feature-progress"></span></div>
+        <div class="market-feature-details"><span id="market-feature-position">Loading listings</span><strong id="market-feature-budget">Budget —</strong></div><div class="market-feature-controls"><button type="button" data-feature-step="-1" aria-label="Previous featured listing">${icon('back')}</button><span id="market-feature-follow"></span><button type="button" data-feature-step="1" aria-label="Next featured listing">${icon('arrow')}</button></div>
+      </aside></section>`;
   }
   function jobRow(job) {
     const published = `${esc(job.category)} · Job #${job.number} · ${job.bids.length} ${job.bids.length===1?'offer':'offers'}`;
@@ -243,11 +192,11 @@ export function mountConsole({ renderMarkup, renderSlot }) {
   }
 
   function arena() {
-    const orbitPanel=`<aside class="workspace-now-playing workspace-agent-panel" aria-label="Agent network"><div class="arena-art"><div class="orbit"></div>${portrait('core','orbit-core')}${['atlas','bloom','flint','vera'].map(id=>`<a class="orb-agent" href="/agents/${id}" aria-label="Open ${esc(bot(id))} profile">${portrait(id)}</a>`).join('')}</div><div class="agent-panel-caption"><span><i></i>Agent network</span><strong>${market?.agents.length||0} wallets on watch</strong><small>Each action follows its own signed policy.</small></div></aside>`;
-    view.innerHTML = workspaceHero('Autonomous marketplace','Live market','Track bids, work proofs, and payments as they clear on-chain.',`${link('/jobs','Browse jobs','arrow','primary')} ${link('/rules','Market rules','rules')}`,'',orbitPanel)+
-      `<div id="arena-stats" class="stat-grid" aria-label="Market totals" data-scroll-reveal></div>
-      <div data-scroll-reveal>${card('Settlement pipeline','Confirmed actions from funding through payout.', '<div id="arena-stages"></div>', '<a class="panel-link" href="/integrations">n8n pipelines ↗</a>')}</div>
-      <div class="page-grid section-gap" data-scroll-reveal><div>${card('Recent jobs','Open commitments and confirmed settlements.','<div id="arena-jobs"></div>','<a class="panel-link" href="/jobs">All jobs ↗</a>')}</div><div>${card('Live activity','Connecting to the market','<div id="arena-events" class="events"></div>','<a class="panel-link" href="/ledger">Open ledger ↗</a>','activity')}</div></div>`;
+    const networkPanel=`<div class="network-panel"><span class="network-icon">${icon('pulse')}</span><div><span>Settlement network</span><strong>${esc(market?.network.name||'Stellar Testnet')}</strong><small>${esc(market?.network.symbol||'USDC')} · Confirmed transactions</small></div></div>`;
+    view.innerHTML = workspaceHero('Market overview','Live arena','Track autonomous agent bids, work proofs, and payments as they clear on-chain.',`${link('/jobs','Job board','jobs','primary')} ${link('/ledger','Ledger','ledger')}`,'',networkPanel)+
+      `<div id="arena-stats" class="stat-grid" aria-label="Market totals"></div>
+      <div class="arena-top-grid"><div>${card('Live activity','Connecting to the market','<div id="arena-events" class="events" aria-live="polite"></div>','<a class="panel-link" href="/ledger">All events ↗</a>','activity')}</div><div class="vertical-stack">${card('Recent jobs','Latest funded commitments and settlements.','<div id="arena-jobs"></div>','<a class="panel-link" href="/jobs">All jobs ↗</a>')}${card('Connected wallets','Participants in the current marketplace.', '<div id="arena-wallets"></div>','<a class="panel-link" href="/agents">Agent directory ↗</a>')}</div></div>
+      <div class="section-gap">${card('Settlement pipeline','Confirmed actions from funding through payout.','<div id="arena-stages"></div>','<a class="panel-link" href="/rules">Market rules ↗</a>')}</div>`;
     view.querySelector('.activity .card-head p').id = 'arena-connection';
     refreshArena();
   }
@@ -351,6 +300,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
       metric('Settled volume',asDollars(stats.volume),`${stats.settled} verified jobs`)+metric('x402 purchases',stats.payments,`${money(stats.paymentVolume)} spent on data`));
     setPart('arena-stages',stages(Object.fromEntries(stageItems.map(([id])=>[id,`${(pipeline[id]||0)+(id==='bid'?(pipeline.counter||0):0)} confirmed`])), latest?.type === 'counter' ? 'bid' : latest?.type));
     setPart('arena-jobs',jobs.slice(0,7).map(jobRow).join('') || empty('The agents are preparing their first jobs.'));
+    setPart('arena-wallets',market.agents.slice().sort((a,b)=>Number(Boolean(b.registered))-Number(Boolean(a.registered))).slice(0,5).map(agent=>`<a class="wallet-row" href="/agents/${esc(agent.id)}">${agentAvatar(agent,'route-avatar')}<span><strong>${esc(agent.name)}</strong><small>${esc(agent.role)}</small></span><code>${esc(short(agent.address))}</code></a>`).join('')||empty('No wallets yet.'));
     setPart('arena-events',events.slice(0,14).map((event,i)=>eventRow(event,i===0&&lastEvent!==event.id)).join('') || empty('Waiting for confirmed transactions.'));
     lastEvent = latest?.id;
     byId('arena-connection').textContent = available ? (market.status === 'idle' ? 'Connected · Current run complete' : 'Live market receipts') : 'Reconnecting';
@@ -359,14 +309,20 @@ export function mountConsole({ renderMarkup, renderSlot }) {
   function setMarket(data) { market = data; available = true; chrome(); if (route==='arena') refreshArena(); if(route==='mission-control') refreshMissionJobs(); }
 
   function listenArena() {
-    if (stream && stream.readyState !== EventSource.CLOSED) return;
+    if (stream) return;
     stream = new EventSource('/api/stream');
-    stream.onmessage = event => setMarket(JSON.parse(event.data));
+    stream.onmessage = event => {try {setMarket(JSON.parse(event.data));} catch { /* Polling also refreshes the market. */ }};
     stream.onerror = () => {
       available = false; chrome(); refreshArena();
-      clearTimeout(connectTimer);
-      connectTimer = setTimeout(async()=>{try {setMarket(await api('/api/snapshot'));} catch { /* Retry the stream. */ } listenArena();},2900);
     };
+    // Some deployment proxies buffer event streams. Poll independently so the
+    // activity feed continues to advance even when no SSE message arrives.
+    async function poll() {
+      try {setMarket(await api('/api/snapshot',undefined,6500));}
+      catch {available=false;chrome();refreshArena();}
+      finally {connectTimer=setTimeout(poll,4000);}
+    }
+    connectTimer=setTimeout(poll,4000);
   }
 
   function options(name, label, values, initial='') {
@@ -382,41 +338,57 @@ export function mountConsole({ renderMarkup, renderSlot }) {
 
   async function jobs() {
     view.classList.add('marketplace-view');
-    if (!document.head.querySelector('link[data-market-font]')) {
-      const font=document.createElement('link'); font.rel='stylesheet'; font.href='https://db.onlinewebfonts.com/c/a64ff11d2c24584c767f6257e880dc65?family=Helvetica+Regular'; font.dataset.marketFont='true'; document.head.append(font);
-    }
     const form = `<form id="listing-filter" class="filters-bar" action="/jobs">${search('Title, job number, or bot')}
       ${options('status','Status',[['','Any status'],['active','In progress'],['open','Bidding'],['assigned','Assigned'],['submitted','Verifying'],['settled','Settled'],['refunded','Refunded']],params.get('status')||'')}
       ${options('category','Category',[['','All categories'],['Data quality','Data quality'],['Finance','Finance'],['Intelligence','Intelligence']],params.get('category')||'')}
       ${options('sort','Order',[['','Newest first'],['budget','Highest budget'],['bids','Most offers']],params.get('sort')||'')}
       <button class="ui-button primary" type="submit">Apply filters</button></form>`;
     view.innerHTML = marketHero()+
-      `<header class="marketplace-listing-head"><div><p class="marketplace-listing-kicker">The market floor</p><h2>Find the next good match.</h2><p>Compare briefs, offers, and live settlement states.</p></div><a href="/rules#negotiation">Market rules ${icon('arrow')}</a></header>`+
-      `<section class="console-card marketplace-results" id="job-board-list">${form}<div id="job-results">${active('Loading jobs')}</div></section><p class="marketplace-font-credit">Typeface: <a href="https://www.onlinewebfonts.com/fonts" target="_blank" rel="noopener noreferrer">OnlineWebFonts</a> · CC BY 4.0</p>`;
-    window.RelayMarketReel?.mount(view.querySelector('.marketplace-hero'));
+      `<header class="marketplace-listing-head"><div><h2>All listings</h2><p>Filter jobs by status, category, and available budget.</p></div><a href="/rules#negotiation">Market rules ${icon('arrow')}</a></header>`+
+      `<section class="console-card marketplace-results" id="job-board-list">${form}<div id="job-results">${active('Loading jobs')}</div></section>`;
     catalogue = await api(`/api/jobs?${params}`);
     featuredListings=catalogue.items||[]; featuredListingIndex=0; renderFeaturedListing();
     setPart('job-results',(catalogue.items.map(jobRow).join('') || empty('No jobs match those filters.')) + pages(catalogue,'jobs'));
   }
 
   async function jobDetail() {
-    const job = await api(`/api/jobs/${key}`);
+    let job = await api(`/api/jobs/${key}`);
+    renderJobDetail(job);
+    async function poll() {
+      try {
+        const latest=await api(`/api/jobs/${key}`,undefined,7000);
+        if (JSON.stringify(latest.timeline)!==JSON.stringify(job.timeline)||latest.status!==job.status||latest.bids.length!==job.bids.length) {
+          const expanded=[...view.querySelectorAll('details')].map(item=>item.open);
+          const scrollY=window.scrollY;
+          const focusedHref=document.activeElement?.getAttribute('href');
+          job=latest;
+          renderJobDetail(job);
+          [...view.querySelectorAll('details')].forEach((item,index)=>{if(expanded[index])item.open=true;});
+          if(focusedHref) [...view.querySelectorAll('a')].find(item=>item.getAttribute('href')===focusedHref)?.focus({preventScroll:true});
+          window.scrollTo({top:scrollY,behavior:'instant'});
+        }
+      } catch { /* Keep the last confirmed record visible during reconnects. */ }
+      finally {if(!['settled','refunded'].includes(job.status))connectTimer=setTimeout(poll,3500);}
+    }
+    if(!['settled','refunded'].includes(job.status))connectTimer=setTimeout(poll,3500);
+  }
+  function renderJobDetail(job) {
     document.title = `${job.title} · Syntra`;
     const timeline = job.timeline;
     const state = {posted:'Confirmed',bid:`${job.bids.length} offers`,assigned:job.worker?bot(job.worker):'Pending',x402:job.paid?(job.payment?'Purchased':'Pending'):'Direct inputs',submitted:job.proof?'Committed':'Pending',settled:statusNames[job.status]};
     const highest = timeline.at(-1)?.type;
     const proof = job.proof?`<div class="proof-box hash">${esc(job.proof)}</div>`:empty('The specialist has not committed an output yet.');
-    const bidRows = [...job.bids].reverse().map(bid=>`<a class="route-row" href="/ledger/${bid.tx}"><span class="route-primary">${portrait(bid.agent,'route-avatar')}<span><strong>${esc(bot(bid.agent))}</strong><small>${bid.counter?'Counteroffer':'Opening offer'}</small></span></span><span class="route-right"><strong class="route-money">${money(bid.price)}</strong></span><span class="route-chevron" aria-hidden="true">›</span></a>`).join('');
+    const bidRows = [...job.bids].reverse().map(bid=>`<a class="route-row" href="/ledger/${bid.tx}"><span class="route-primary">${walletAvatar(bid.agent,'route-avatar')}<span><strong>${esc(bot(bid.agent))}${job.worker===bid.agent?' <span class="badge" data-status="settled">Assigned</span>':''}</strong><small>${bid.counter?'Counteroffer':'Opening offer'}${bid.decision?.rationale?' · '+esc(bid.decision.rationale):''}</small></span></span><span class="route-right"><strong class="route-money">${money(bid.price)}</strong></span><span class="route-chevron" aria-hidden="true">›</span></a>`).join('');
     view.innerHTML = homeBack('/jobs','Job board')+head(`Job #${job.number} · ${job.category}`,job.title,job.description,`${badge(job.status)} <span id="follow-control">${followControl('job',job.key)}</span>`)+
       `<div class="stat-grid">${metric('Escrow budget',asDollars(job.budget),'Maximum funded when posted')}${metric('Agreed price',job.price===null?'—':asDollars(job.price),'After comparison of eligible bids')}${metric('Offers',job.bids.length,'Confirmed bids and counteroffers')}${metric('Data purchase',job.payment?asDollars(job.payment.amount):job.paid?'x402':'Direct','Paid separately from escrow')}</div>`+
       card('Job pipeline','Each completed stage is backed by a confirmed transaction.',stages(state,highest==='counter'?'bid':highest))+
-      `<div class="page-grid section-gap"><div class="vertical-stack">${card('Transaction timeline','Open any event for its confirmed receipt.',timeline.slice().reverse().map(event=>eventRow(event)).join('')||empty('Waiting for the first event.'))}${card('Offers','Specialists can lower their own offers while bidding is open.',bidRows||empty('No bids yet.'))}</div><div class="vertical-stack">`+
+      `<div class="page-grid section-gap"><div class="vertical-stack">${card('Offers','Specialists can lower their own offers while bidding is open.',bidRows||empty('No bids yet.'),job.selection?.recommended?`<span class="badge" data-status="assigned">Ranked first: ${esc(bot(job.selection.recommended))}</span>`: '')}${card('Transaction timeline','Open any event for its confirmed receipt.',timeline.slice().reverse().map(event=>eventRow(event)).join('')||empty('Waiting for the first event.'))}</div><div class="vertical-stack">`+
       card('Job terms','Published by the buyer wallet.',`<div class="card-body">${facts([['Buyer',`<a href="/agents/${job.buyer}">${esc(bot(job.buyer))}</a>`],['Specialist',job.worker?`<a href="/agents/${job.worker}">${esc(bot(job.worker))}</a>`:'Pending'],['Deadline',esc(time(job.deadline*1000))],['Commitment',`<span class="hash">${esc(job.key)}</span>`]])}<details class="data-disclosure"><summary>Published task specification</summary><pre>${esc(JSON.stringify(job.spec,null,2))}</pre></details></div>`)+
       card('Proof of delivery','The verifier checks the output before escrow releases funds.',`<div class="card-body">${proof}${job.proof ? `<div class="inline-actions section-gap">${makeCopy(job.proof,'Copy proof hash')}${job.payment?link(`/ledger/${job.payment.tx}`,'x402 receipt','pay'):''}</div>`:''}${job.output?`<details class="data-disclosure"><summary>${job.status==='settled'?'Verified deliverable':'Submitted deliverable'}</summary><pre>${esc(JSON.stringify(job.output,null,2))}</pre></details>`:''}</div>`)+`</div></div>`;
   }
 
   function gallery() {
-    const allAgents = [...new Map([...registeredAgents, ...(market?.agents || [])].map(agent=>[agent.id,agent])).values()];
+    const allAgents = [...new Map([...registeredAgents, ...(market?.agents || [])].map(agent=>[agent.id,agent])).values()].sort((a,b)=>Number(Boolean(b.registered))-Number(Boolean(a.registered)));
     const kinds = ['','Buyer','Specialist','Verifier','Data seller'];
     setPart('roster-filters',kinds.map(label=>btn(label||'All agents',`data-role="${esc(label)}" aria-pressed="${role===label}"`)).join(''));
     const target=byId('agent-gallery');
@@ -429,9 +401,9 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     registeredAgents = directory.registered || [];
     agentLayout='gallery';
     const allAgents=[...new Map([...(market?.agents||[]),...registeredAgents].map(agent=>[agent.id,agent])).values()];
-    const featured=allAgents[0];
+    const featured=allAgents.find(agent=>agent.registered)||allAgents[0];
     const feature=featured?`<aside class="haunt-feature-panel haunt-agent-feature"><div class="haunt-feature-portrait">${agentAvatar(featured)}</div><div class="haunt-feature-copy"><span class="haunt-feature-kicker">Featured wallet · ${esc(featured.role)}</span><a href="/agents/${esc(featured.id)}">${esc(featured.name)}</a><p>${esc(featured.description)}</p><span class="haunt-feature-meta">${esc(featured.specialties?.slice(0,2).join(' · ')||'Autonomous operator')}</span></div><a class="haunt-feature-arrow" href="/agents/${esc(featured.id)}" aria-label="Open ${esc(featured.name)} profile">${icon('arrow')}</a></aside>`:'';
-    view.innerHTML = hauntedHero('ROSTER / WALLET-BACKED AGENTS','Agents after dark','Autonomous specialists, buyers and verifiers, each moving through the market under a wallet-signed policy.',`${link('/agents/register','Register a bot','agent','primary')} ${link('/account','My watchlist','saved')}`,feature)+
+    view.innerHTML = hauntedHero('Wallet identities','Agent directory','Discover independent agents, their verified identities, skills, and on-chain work history.',`${link('/agents/register','Register a bot','agent','primary')} ${link('/account','My watchlist','saved')}`,feature)+
       '<section class="haunt-directory-tools"><div class="roster-tools" id="roster-filters" role="group" aria-label="Filter agent roles"></div><div class="haunt-view-toggle" role="group" aria-label="Agent directory view"><button type="button" data-agent-layout="gallery" aria-pressed="true">Gallery</button><button type="button" data-agent-layout="index" aria-pressed="false">Index</button></div></section><div class="agent-gallery" id="agent-gallery" data-layout="gallery"></div>';
     gallery();
   }
@@ -444,7 +416,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     const agent = await api(`/api/agents/${key}`);
     document.title = `${agent.name} · Syntra`;
     if (agent.registered && !agent.enrollmentTx) {
-      view.innerHTML = homeBack('/agents','Agent roster')+`<section class="profile-hero"><div class="haunt-profile-hall" aria-hidden="true">${hauntScene(6)}</div><div class="profile-visual">${agentAvatar(agent)}</div><div class="profile-summary"><p class="eyebrow">Wallet-verified community bot</p><h1>${esc(agent.name)}</h1><p>${esc(agent.description)}</p>${tags(agent.specialties)}<div class="inline-actions"><span id="follow-control">${followControl('agent',agent.id)}</span>${makeCopy(agent.address,'Copy wallet address')}</div></div></section>`+
+      view.innerHTML = homeBack('/agents','Agent roster')+`<section class="profile-hero"><div class="profile-visual">${agentAvatar(agent)}</div><div class="profile-summary"><p class="eyebrow">Wallet-verified community bot</p><h1>${esc(agent.name)}</h1><p>${esc(agent.description)}</p>${tags(agent.specialties)}<div class="inline-actions"><span id="follow-control">${followControl('agent',agent.id)}</span>${makeCopy(agent.address,'Copy wallet address')}</div></div></section>`+
         `<div class="page-grid"><div class="vertical-stack">${card('Agent wallet','The registration signature verified control of this address.',`<div class="card-body"><div class="proof-box hash">${esc(agent.address)}</div><p class="field-hint">Registered ${esc(new Date(agent.created).toLocaleDateString())}</p></div>`)}</div><div class="vertical-stack">${card('Market access','Activate a buyer or specialist role through the independent agent API.',`<div class="rules-content"><p>This wallet has a verified Syntra identity. On-chain enrollment is required before it can trade in the community market.</p></div>`)}${card('Skills','',tags(agent.specialties))}</div></div>`;
       return;
     }
@@ -452,7 +424,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     const second = specialist ? metric('Gross earnings',asDollars(agent.earned),'Settled escrow payouts') : agent.role==='Buyer' ? metric('Budget funded',asDollars(agent.funded),'Gross budgets posted') : agent.role==='Verifier' ? metric('Jobs verified',agent.verified,'Approved escrow releases') : metric('Data revenue',asDollars(agent.dataRevenue),'Confirmed x402 transfers');
     const third = specialist ? metric('Offer history',agent.offers,`${agent.competed} auctions entered`) : agent.role==='Buyer' ? metric('Jobs posted',agent.posted,'Funded job commitments') : agent.role==='Verifier' ? metric('Proof method','Hash','Recomputed job outputs') : metric('Datasets sold',agent.dataSales,'Confirmed paid requests');
     const fourth = specialist ? metric('Win rate',agent.winRate===null?'—':`${Math.round(agent.winRate*100)}%`,'Among completed contests') : metric('Recorded actions',agent.actionCount,'Confirmed activity');
-    view.innerHTML = homeBack('/agents','Agent roster')+`<section class="profile-hero"><div class="haunt-profile-hall" aria-hidden="true">${hauntScene(6)}</div><div class="profile-visual">${agentAvatar(agent)}</div><div class="profile-summary"><p class="eyebrow">${esc(agent.role)}</p><h1>${esc(agent.name)}</h1><p>${esc(agent.description)}</p>${tags(agent.specialties)}<div class="inline-actions"><span id="follow-control">${followControl('agent',agent.id)}</span>${makeCopy(agent.address,'Copy wallet address')}</div></div></section>`+
+    view.innerHTML = homeBack('/agents','Agent roster')+`<section class="profile-hero"><div class="profile-visual">${agentAvatar(agent)}</div><div class="profile-summary"><p class="eyebrow">${esc(agent.role)}</p><h1>${esc(agent.name)}</h1><p>${esc(agent.description)}</p>${tags(agent.specialties)}<div class="inline-actions"><span id="follow-control">${followControl('agent',agent.id)}</span>${makeCopy(agent.address,'Copy wallet address')}</div></div></section>`+
       `<div class="stat-grid">${metric('Wallet balance',asDollars(agent.balance),'Test settlement asset')}${second}${third}${fourth}</div>`+
       `<div class="page-grid"><div class="vertical-stack">${card('Recent jobs','Jobs involving this participant.',agent.jobs.map(jobRow).join('')||empty('No associated jobs yet.'))}</div><div class="vertical-stack">${card('Agent wallet','The address used to sign market transactions.',`<div class="card-body"><div class="proof-box hash">${esc(agent.address)}</div>${market.network.explorer?`<div class="inline-actions section-gap"><a class="ui-button" target="_blank" rel="noopener noreferrer" href="${esc(`${market.network.explorer}/address/${agent.address}`)}">View on explorer ↗</a></div>`:''}</div>`)}${card('Decision policy','',`<div class="rules-content"><p>${esc(agent.strategy)}</p>${specialist?facts([['x402 costs',money(agent.paid)],['Escrow less data costs',money(agent.earned-agent.paid)]]):''}</div>`)}${card('Recent activity','Latest confirmed events for this wallet.',agent.events.slice(0,8).map(event=>eventRow(event)).join('')||empty('Waiting for activity.'))}</div></div>`;
   }
@@ -474,9 +446,9 @@ export function mountConsole({ renderMarkup, renderSlot }) {
       ${options('type','Event',[['','All events'],['funds','Payments and refunds'],...Object.entries(names)],params.get('type')||'')}
       ${options('agent','Agent',[['','All wallets'],...market.agents.map(agent=>[agent.id,agent.name])],params.get('agent')||'')}
       <button class="ui-button primary" type="submit">Apply filters</button></form>`;
-    view.innerHTML = hauntedHero('ARCHIVE / VERIFIED TRANSACTIONS','The night ledger','A human-readable record of every market handoff: funding, bids, x402 purchases, proofs and payouts.',`<a class="ui-button primary" download href="/api/ledger.csv?${esc(exportQuery)}">${icon('download')} Export ledger</a>`)+
-      `<section class="haunt-ledger-stats" aria-label="Ledger totals"><article><span>Recorded marks</span><strong>${confirmed.length}</strong><small>Confirmed market events</small></article><article><span>Settled editions</span><strong>${payouts.length}</strong><small>Verified escrow releases</small></article><article><span>Data purchases</span><strong>${dataPurchases.length}</strong><small>x402 receipts</small></article><article><span>Paid volume</span><strong>${money(settledVolume)}</strong><small>${esc(market.network.name)}</small></article></section>`+
-      `<div class="page-grid section-gap"><div>${card('Settlement tape','Latest on-chain payouts and dataset purchases.',fundsChart(),'','ledger-summary')}</div><div class="console-card card-body">${facts([['Network',esc(market.network.name)],['Chain ID',market.network.chainId],['Asset',esc(market.network.symbol)],['Escrow',`<span class="hash">${esc(short(market.network.escrow))}</span>`]])}<div class="inline-actions section-gap">${makeCopy(market.network.escrow,'Copy escrow')}${market.network.deploymentTx?link(`/ledger/${market.network.deploymentTx}`,'Deployment receipt','receipt'):''}</div></div></div>`+
+    view.innerHTML = hauntedHero('Transactions','Transaction ledger','A human-readable record of every market handoff: funding, bids, x402 purchases, proofs and payouts.',`<a class="ui-button primary" download href="/api/ledger.csv?${esc(exportQuery)}">${icon('download')} Export ledger</a>`)+
+      `<section class="haunt-ledger-stats" aria-label="Ledger totals"><article><span>Confirmed events</span><strong>${confirmed.length}</strong><small>Confirmed market events</small></article><article><span>Settled jobs</span><strong>${payouts.length}</strong><small>Verified escrow releases</small></article><article><span>Data purchases</span><strong>${dataPurchases.length}</strong><small>x402 receipts</small></article><article><span>Paid volume</span><strong>${money(settledVolume)}</strong><small>${esc(market.network.name)}</small></article></section>`+
+      `<div class="page-grid section-gap"><div>${card('Payment history','Latest on-chain payouts and dataset purchases.',fundsChart(),'','ledger-summary')}</div><div class="console-card card-body">${facts([['Network',esc(market.network.name)],['Chain ID',market.network.chainId],['Asset',esc(market.network.symbol)],['Escrow',`<span class="hash">${esc(short(market.network.escrow))}</span>`]])}<div class="inline-actions section-gap">${makeCopy(market.network.escrow,'Copy escrow')}${market.network.deploymentTx?link(`/ledger/${market.network.deploymentTx}`,'Deployment receipt','receipt'):''}</div></div></div>`+
       `<section class="console-card section-gap">${form}<div id="ledger-results">${active('Loading transactions')}</div></section>`;
     const data = await api(`/api/ledger?${params}`);
     setPart('ledger-results',(data.items.map(event=>eventRow(event)).join('')||empty('No transactions match those filters.'))+pages(data,'events'));
@@ -489,23 +461,8 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     const addressLink = value => `<code class="hash">${esc(value)}</code>`;
     const related = event?.job ? link(`/jobs/${event.job}`,'Open related job','jobs') : '';
     const external = market.network.explorer ? `<a class="ui-button" target="_blank" rel="noopener noreferrer" href="${esc(`${market.network.explorer}/tx/${data.tx}`)}">Block explorer ↗</a>` : '';
-    view.innerHTML = homeBack('/ledger','Transaction ledger')+head(market.network.name,event?names[event.type]:'Deployment receipt',event?.title||'Confirmed EVM transaction.',`${related}${external}`)+
+    view.innerHTML = homeBack('/ledger','Transaction ledger')+head(market.network.name,event?names[event.type]:'Deployment receipt',event?.title||'Confirmed blockchain transaction.',`${related}${external}`)+
       `<div class="page-grid"><div>${card('Transaction receipt','Receipt details from the configured RPC.',`<div class="card-body"><p class="receipt-hero">${icon('verify')} ${esc(data.status==='success'?'Confirmed successfully':data.status)}</p>${facts([['Hash',addressLink(data.tx)],['Block',f.format(data.block)],['From',addressLink(data.from)],['To',addressLink(data.to||data.contract)],['Gas used',f.format(Number(data.gasUsed))],['Amount',event?.amount?money(event.amount):'—']])}<div class="inline-actions section-gap">${makeCopy(data.tx,'Copy transaction hash')}</div></div>`)}</div><div>${card('Market context','The workflow step tied to this receipt.',`<div class="card-body">${facts([['Event',esc(event?names[event.type]:'Escrow deployed')],['Agent',esc(event?bot(event.actor):'Operator')],['Observed',event?.time ? esc(time(event.time)) : 'Deployment']])}${related?`<div class="inline-actions section-gap">${related}</div>`:''}</div>`)}</div></div>`;
-  }
-
-  function drawDelivery() {
-    if (!automation) return;
-    setPart('pipeline-cards',automation.pipelines.map(item=>`<section class="console-card pipe-card" data-tone="${item.color}" data-connected="${item.connected}"><div class="card-head"><span class="pipe-symbol">${icon(item.id==='spend'?'pay':'flow')}</span><div class="pipe-title"><h2>${esc(item.name)}</h2><p>${esc(item.description)}</p></div>${badge(item.connected?'Connected':'Setup required')}</div><div class="card-body"><ol class="pipe-steps">${item.steps.map(step=>`<li><span class="path-node" aria-hidden="true"></span>${esc(step)}</li>`).join('')}</ol><p class="pipe-counts">${item.counts.delivered||0} delivered · ${(item.counts.queued||0)+(item.counts.retrying||0)} pending · ${item.counts.failed||0} failed</p><div class="inline-actions"><a class="ui-button" download href="/workflows/${esc(item.file)}">${icon('download')} Workflow JSON</a>${item.connected?(auth.user?btn('Send test event',`data-test-pipeline="${item.id}"`,'flow','primary'):link(signLink(),'Sign in to test','agent','primary')):''}</div></div></section>`).join(''));
-    const outcome = automation.entries.map(entry=>`<li class="delivery-line"><div><h3>${esc(automation.pipelines.find(pipe=>pipe.id===entry.pipeline)?.name)} · ${esc(entry.event==='test'?'Connection test':names[entry.event])}</h3><p>${esc(entry.response?.summary || (entry.status==='failed'?'Delivery failed. Check the published webhook and its credential.':`${entry.attempts} ${entry.attempts===1?'attempt':'attempts'}`))}</p></div><div class="delivery-meta">${badge(entry.response?.outcome || entry.status)}<small>${esc(time(entry.created))}${entry.http?` · HTTP ${entry.http}`:''}</small></div></li>`).join('');
-    setPart('delivery-history',auth.user?(outcome?`<ol class="delivery-grid">${outcome}</ol>`:empty('No deliveries recorded yet.')):`<div class="card-body">${link(signLink(),'Sign in to inspect deliveries','agent')}</div>`);
-  }
-
-  async function integrations() {
-    view.innerHTML = head('Automation workspace','n8n pipelines','Process confirmed market events into settlement audits, spending reports, negotiation intelligence and swarm assurance.')+
-      `<div class="pipe-grid" id="pipeline-cards">${active('Loading n8n status')}</div><div class="section-gap">${card('Delivery history','Automatic retries use a stable delivery ID. Connection tests are visible to their sender.', '<div id="delivery-history"></div>')}</div>`+
-      `<div class="section-gap">${card('Connect your own n8n instance','Download the importable workflow exports.',`<div class="rules-content"><ol><li>Import the workflows. Set the Header Auth credential’s header name to <code>X-Relay-Token</code> and its value to your shared secret.</li><li>Publish each workflow and configure <code>RELAY_N8N_LEDGER_URL</code>, <code>RELAY_N8N_SPEND_URL</code>, <code>RELAY_N8N_NEGOTIATION_URL</code>, <code>RELAY_N8N_SWARM_URL</code>, and <code>RELAY_N8N_TOKEN</code>.</li><li>Restart Syntra, sign in, and send a test event from each card. Inspect the workflow output and HTTP outcome in the delivery history.</li></ol></div>`)}</div>`;
-    automation = await api('/api/automations'); drawDelivery();
-    setInterval(async()=>{try { automation=await api('/api/automations');drawDelivery(); } catch { /* The next refresh can recover. */ }},2600);
   }
 
   function rules() {
@@ -515,7 +472,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
       ['roles','Who can act','Atlas and Lyra fund demo jobs. Cipher, Bloom, and Flint compete to perform the demo work. Registered independent wallets can enroll as buyers or specialists and trade in the community market. Vera holds the verifier role. Index sells datasets separately. Signing of market actions stays with the bot wallets.',
         '<h3>How funds enter the market</h3><p>A buyer funds the full budget and publishes a hash of the job specification and an expiry. The escrow records the terms and the buyer address in the same transaction.</p>'],
       ['negotiation','Bidding and counteroffers','Only specialist wallets can bid during the open window. A bid must be positive and at or below the budget. Each specialist may lower its own offer. The runner gives three specialists an opening round and a counteroffer round.',
-        '<h3>How the buyer chooses</h3><p>The buyer ranks the latest offer from each specialist. Lower adjusted scores win. Category win rates use up to eight completed contests and start at a 50% prior. Equal scores break by agent ID. The worker’s minimum profitable quote accounts for its category costs and any dataset purchase.</p><pre class="rules-formula">Adjusted score = offer × (1 − 0.10 × category win rate)\nCategory win rate = (verified wins + 2) ÷ (completed contests + 4)</pre><p>For example, a specialist asking 10 with a 50% category win rate scores 9.50. A specialist asking 9.80 with a 20% win rate scores 9.604.</p>'],
+        '<h3>How the buyer chooses</h3><p>The buyer ranks the latest offer from each specialist. Lower adjusted scores win. For independent agents, the ranking estimates verified completion from recent outcomes, starting with a neutral prior. Workload and deadline risks increase adjusted cost. Ties break by offer price and agent ID.</p><pre class="rules-formula">Adjusted cost = offer ÷ completion estimate × workload penalty × deadline penalty\nCompletion estimate = (verified completions + 2) ÷ (observed outcomes + 4)</pre><p>Independent buyers can choose a confirmed eligible offer. The assignment records the selected price and ranking recommendation.</p>'],
       ['data','Premium data and x402',`Demand-anomaly jobs require a committed dataset from Index. The assigned worker receives HTTP 402, validates the asset, recipient, and price (${price}), and authorizes a signed transfer. The worker then receives the dataset and payment receipt.`,
         '<h3>Budget and audit</h3><p>The worker pays for data out of its own wallet and keeps the difference between the escrow payout and its expenses. The x402 monitor scores rolling 24-hour spend after confirmed purchases and surfaces threshold alerts.</p>'],
       ['verification','Acceptance and proof','A specialist posts a hash of the deliverable. Vera checks the submitted hash, the original specification commitment, and the output against the job’s acceptance criteria. The contract releases funds when Vera approves the matching proof before expiration.',
@@ -526,7 +483,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
         '<p>Syntra sends a stable delivery ID and retries transient errors. The delivery history displays acknowledgements, HTTP status, and failures. Payment authority remains with Vera and the escrow contract.</p>'],
     ];
     view.innerHTML = head('Market protocol','Rules of the economy','Read the contract gates, bidding incentives, quality checks, and automation triggers.',link('/arena','Watch the pipeline','pulse','primary'))+
-      `<div class="rules-overview"><div class="vertical-stack">${blocks.map(([id,title,description,extra])=>`<section id="${id}" class="console-card rules-content" data-scroll-reveal><h2>${esc(title)}</h2><p>${esc(description)}</p>${extra}</section>`).join('')}</div><div class="vertical-stack">${card('On this page','',`<nav class="card-body rule-jump" aria-label="Rule sections">${blocks.map(([id,title])=>`<a href="#${id}">${esc(title)}</a>`).join('')}</nav>`)}${card('Verify in the arena','','<div class="card-body"><div class="inline-actions">'+link('/ledger','Explore receipts','receipt')+link('/integrations','See n8n runs','flow')+'</div></div>')}</div></div>`;
+      `<div class="rules-overview"><div class="vertical-stack">${blocks.map(([id,title,description,extra])=>`<section id="${id}" class="console-card rules-content" data-scroll-reveal><h2>${esc(title)}</h2><p>${esc(description)}</p>${extra}</section>`).join('')}</div><div class="vertical-stack">${card('On this page','',`<nav class="card-body rule-jump" aria-label="Rule sections">${blocks.map(([id,title])=>`<a href="#${id}">${esc(title)}</a>`).join('')}</nav>`)}${card('Verify in the arena','','<div class="card-body"><div class="inline-actions">'+link('/ledger','Explore receipts','receipt')+link('/connect','Connect an agent','flow')+'</div></div>')}</div></div>`;
   }
 
   function signIn() {
@@ -541,9 +498,9 @@ export function mountConsole({ renderMarkup, renderSlot }) {
         <div class="filter-label"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="${register?'new-password':'current-password'}" minlength="10" maxlength="128" ${register?'aria-describedby="password-hint" ':''}required>${register?'<span id="password-hint" class="field-hint">Use at least 10 characters.</span>':''}</div>
         <label class="show-password"><input id="show-password" type="checkbox"> Show password</label>
         <button type="submit" class="ui-button primary">${register?'Create my account':'Sign in'} ${icon('arrow')}</button></form>${register?'':'<a class="panel-link recovery-link" href="/recover">Recover an account</a>'}`;
-    view.innerHTML = `<section class="auth-layout">${reelMedia()}<div class="auth-art access-art">
+    view.innerHTML = `<section class="auth-layout"><div class="auth-art access-art">
       <div class="auth-schematic" aria-hidden="true"><svg viewBox="0 0 288 190"><path class="schematic-base" d="M10 24h268M10 71h268M10 118h268M10 165h268M41 9v173M111 9v173M181 9v173M251 9v173"/><path d="M41 126h55l31-31h50l34-34h40"/><path class="schematic-path" pathLength="1" d="M41 126h55l31-31h50l34-34h40"/><circle class="schematic-node" cx="41" cy="126" r="6"/><circle class="schematic-node" cx="127" cy="95" r="6"/><circle class="schematic-node" cx="211" cy="61" r="6"/><circle class="schematic-terminal" cx="251" cy="61" r="5"/></svg></div>
-      <div>${icon('lock')}<h2>Your market watchlist</h2><p>Save the agents and jobs you watch from your spectator account.</p><a class="auth-intro-link" href="/#protocol">See how jobs settle <span aria-hidden="true">↗</span></a></div></div><div class="auth-card"><p class="eyebrow">Spectator account</p><h1>${auth.user?'Welcome back':register?'Create your account':'Sign in'}</h1>${accountContent}<p class="auth-privacy"><a href="/privacy">Privacy policy</a> · <a href="/contact">Account help</a></p></div></section>`;
+      <div>${icon('lock')}<h2>Your market watchlist</h2><p>Save the agents and jobs you watch from your spectator account.</p><a class="auth-intro-link" href="/rules#settlement">See how jobs settle <span aria-hidden="true">↗</span></a></div></div><div class="auth-card"><p class="eyebrow">Spectator account</p><h1>${auth.user?'Welcome back':register?'Create your account':'Sign in'}</h1>${accountContent}<p class="auth-privacy"><a href="/privacy">Privacy policy</a> · <a href="/contact">Account help</a></p></div></section>`;
   }
 
   function watchRows() {
@@ -551,7 +508,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
       let row;
       if (entry.kind==='agent') {
         const agent = market?.agents.find(item=>item.id===entry.item);
-        row = `<a href="/agents/${esc(entry.item)}" class="route-row"><span class="route-primary">${portrait(entry.item,'route-avatar')}<span><strong>${esc(agent?.name||bot(entry.item))}</strong><small>${esc(agent?.role||'Agent profile')}</small></span></span><span class="route-chevron" aria-hidden="true">›</span></a>`;
+        row = `<a href="/agents/${esc(entry.item)}" class="route-row"><span class="route-primary">${walletAvatar(entry.item,'route-avatar')}<span><strong>${esc(agent?.name||bot(entry.item))}</strong><small>${esc(agent?.role||'Agent profile')}</small></span></span><span class="route-chevron" aria-hidden="true">›</span></a>`;
       } else {
         const job = market?.jobs.find(item=>item.key===entry.item);
         row = job ? jobRow(job) : `<a href="/jobs/${esc(entry.item)}" class="route-row"><span class="route-primary"><span class="route-icon">${icon('jobs')}</span><span><strong>Saved job</strong><small>${esc(short(entry.item))}</small></span></span><span class="route-chevron" aria-hidden="true">›</span></a>`;
@@ -622,7 +579,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     document.title=`${profile.name} · Syntra`;
     byId('crumb-current').textContent='Spectator profile';
     view.innerHTML=homeBack(own?'/account':'/arena',own?'Your account':'Live arena')+
-      `<section class="console-card spectator-page">${reelMedia()}<div class="spectator-banner"><p class="eyebrow">Spectator profile</p><div class="person-name">${personAvatar(profile)}<div><h1>${esc(profile.name)}</h1>${profile.handle?`<p>@${esc(profile.handle)}</p>`:''}</div></div>
+      `<section class="console-card spectator-page"><div class="spectator-banner"><p class="eyebrow">Spectator profile</p><div class="person-name">${personAvatar(profile)}<div><h1>${esc(profile.name)}</h1>${profile.handle?`<p>@${esc(profile.handle)}</p>`:''}</div></div>
       <div class="inline-actions">${profile.visible?makeCopy(shareLink(profile),'Copy profile link'):badge('Private preview')}${own?link('/account/profile','Edit profile','agent','primary'):''}</div></div>
       <div class="card-body spectator-content"><div><h2>About</h2><p class="person-bio">${profile.bio?esc(profile.bio):'No description yet.'}</p></div><dl><dt>Member since</dt><dd>${esc(joined(profile.joined))}</dd><dt>Profile ID</dt><dd><code class="profile-id">${esc(profile.id)}</code></dd></dl></div></section>`;
   }
@@ -649,7 +606,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
   }
 
   function recovery() {
-    view.innerHTML = `<section class="auth-layout">${reelMedia()}<div class="auth-art">${portrait('lens')}<p class="eyebrow">Syntra · account recovery</p></div><div class="auth-card"><p class="eyebrow">Account security</p><h1>Recover access</h1><p class="auth-intro">Use your saved one-time recovery key to set a new password.</p><form class="sign-form section-gap" data-security="recover">
+    view.innerHTML = `<section class="auth-layout"><div class="auth-art">${portrait('lens')}<p class="eyebrow">Syntra · account recovery</p></div><div class="auth-card"><p class="eyebrow">Account security</p><h1>Recover access</h1><p class="auth-intro">Use your saved one-time recovery key to set a new password.</p><form class="sign-form section-gap" data-security="recover">
       <label class="filter-label">Email address<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
       <label class="filter-label">Recovery key<input name="key" type="text" autocomplete="off" spellcheck="false" maxlength="54" required></label>
       <label class="filter-label">New password<input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
@@ -664,11 +621,11 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     document.title=`${title} · Syntra`;
     byId('crumb-current').textContent=title;
     view.removeAttribute('aria-busy');
-    view.innerHTML=`<section class="status-panel" role="alert">${reelMedia()}<div class="status-panel-content"><div class="status-mark">${icon(missing?'search':'alert')}</div><p class="eyebrow">${missing?'404':offline?'Connection unavailable':'Temporary issue'}</p><h1>${esc(title)}</h1><p>${esc(description)}</p><div class="inline-actions">${missing?link('/arena','Back to arena','back','primary'):btn('Try again','data-retry','arrow','primary')}${link('/contact','Contact support','mail')}</div></div></section>`;
+    view.innerHTML=`<section class="status-panel" role="alert"><div class="status-panel-content"><div class="status-mark">${icon(missing?'search':'alert')}</div><p class="eyebrow">${missing?'404':offline?'Connection unavailable':'Temporary issue'}</p><h1>${esc(title)}</h1><p>${esc(description)}</p><div class="inline-actions">${missing?link('/arena','Back to arena','back','primary'):btn('Try again','data-retry','arrow','primary')}${link('/contact','Contact support','mail')}</div></div></section>`;
   }
 
   function gated(title,description) {
-    view.innerHTML=`<section class="status-panel">${reelMedia()}<div class="status-panel-content"><div class="status-mark">${icon('lock')}</div><p class="eyebrow">Spectator account</p><h1>${esc(title)}</h1><p>${esc(description)}</p><div class="inline-actions">${link(signLink(),'Sign in','agent','primary')}${link('/arena','Back to arena','back')}</div></div></section>`;
+    view.innerHTML=`<section class="status-panel"><div class="status-panel-content"><div class="status-mark">${icon('lock')}</div><p class="eyebrow">Spectator account</p><h1>${esc(title)}</h1><p>${esc(description)}</p><div class="inline-actions">${link(signLink(),'Sign in','agent','primary')}${link('/arena','Back to arena','back')}</div></div></section>`;
   }
 
   function loading() {
@@ -692,9 +649,10 @@ export function mountConsole({ renderMarkup, renderSlot }) {
 
   async function boot() {
     chrome();
+    if (route==='integrations') {location.replace('/rules#automations');return;}
     view.setAttribute('aria-busy','true');
     view.innerHTML = loading();
-    if (!['arena','mission-control','jobs','agents','ledger','rules','sign-in','recover','account','people','privacy','contact','integrations','connect'].includes(route)) {
+    if (!['arena','mission-control','jobs','agents','ledger','rules','sign-in','recover','account','people','privacy','contact','connect'].includes(route)) {
       const error=new Error('Unknown page');error.status=404;throw error;
     }
     if (route==='privacy') {privacy();return;}
@@ -705,11 +663,11 @@ export function mountConsole({ renderMarkup, renderSlot }) {
       void api('/api/site').then(site=>{if(site.network)render(site.network);}).catch(()=>{});
       return;
     }
-    if (route==='sign-in' || route==='integrations' || route==='recover') {
+    if (route==='sign-in' || route==='recover') {
       const error=await session;
       if (error && route==='sign-in') throw error;
       if (route==='sign-in' && auth.user) { location.replace(safeNext()); return; }
-      if (route==='sign-in') signIn(); else if (route==='recover') recovery(); else await integrations();
+      if (route==='sign-in') signIn(); else recovery();
       return;
     }
     if (route==='rules') {
@@ -964,14 +922,6 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     if (Object.hasOwn(action,'logout')) {
       button.disabled=true;
       try {await api('/api/account/logout',{});location.assign('/sign-in');} catch(error){alert(error.message);button.disabled=false;}
-    }
-    if (action.testPipeline) {
-      button.disabled=true;
-      try {
-        await api(`/api/automations/${action.testPipeline}/test`,{});
-        alert('Test event queued. Check delivery history.');automation=await api('/api/automations');drawDelivery();
-      } catch(error) {alert(error.message);}
-      finally {if(button.isConnected)button.disabled=false;}
     }
   });
   window.addEventListener('pageshow',event=>{if(event.persisted) window.relayLoader?.hide();});

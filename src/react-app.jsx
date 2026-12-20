@@ -47,18 +47,10 @@ function ConsoleApp() {
   const [slots, setSlots] = useState({});
 
   useEffect(() => {
-    const view = document.getElementById('workspace');
-    const selector = '.workspace-reel,.marketplace-hero,.auth-layout,.profile-hero,.spectator-page,.status-panel';
-    if (!view) return;
-    const roots = [...(view.matches(selector) ? [view] : []), ...view.querySelectorAll(selector)];
-    roots.forEach(root => window.RelayMarketReel?.mount(root));
-  }, [pageDocument, slots]);
-
-  useEffect(() => {
     let cancelled = false;
     queueMicrotask(async () => {
       if (cancelled) return;
-      const effects = Promise.allSettled([loadClientScript('/market-reel.js'), loadClientScript('/route-loader.js')]);
+      const effects = Promise.allSettled([loadClientScript('/route-loader.js')]);
       const mountPromise = mountConsole({
         renderMarkup(nextMarkup) {
           flushSync(() => {
@@ -73,9 +65,6 @@ function ConsoleApp() {
       Promise.resolve(mountPromise).then(() => {
         if (!cancelled) return effects.then(() => {
           void window.relayLoader?.complete();
-          const root = document.getElementById('workspace');
-          root?.querySelectorAll('.workspace-reel,.marketplace-hero,.auth-layout,.profile-hero,.spectator-page,.status-panel')
-            .forEach(element => window.RelayMarketReel?.mount(element));
           return loadClientScript('/scroll.js');
         });
       }).catch(error => console.error('[Syntra] Workspace effects failed to initialize.', error));

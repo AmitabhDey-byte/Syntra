@@ -16,7 +16,7 @@
     { "source": "/agents/:path*", "destination": "https://syntra-api-45fj.onrender.com/agents/:path*" },
     { "source": "/ledger", "destination": "https://syntra-api-45fj.onrender.com/ledger" },
     { "source": "/ledger/:path*", "destination": "https://syntra-api-45fj.onrender.com/ledger/:path*" },
-    { "source": "/integrations", "destination": "https://syntra-api-45fj.onrender.com/integrations" },
+    { "source": "/integrations", "destination": "/console.html" },
     { "source": "/account", "destination": "https://syntra-api-45fj.onrender.com/account" },
     { "source": "/account/:path*", "destination": "https://syntra-api-45fj.onrender.com/account/:path*" },
     { "source": "/connect", "destination": "/console.html" },
