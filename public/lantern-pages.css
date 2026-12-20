@@ -1,0 +1,374 @@
+/* Lanterns: Haunted Hall treatment, scoped to the agent directory and ledger. */
+.console-body[data-workspace-route="agents"],
+.console-body[data-workspace-route="ledger"] {
+  --hall-wall:#2c2933;
+  --hall-page:#231f29;
+  --hall-panel:#34303d;
+  --hall-band:#2a2631;
+  --hall-ink:#f2ece2;
+  --hall-muted:rgba(242,236,226,.66);
+  --hall-faint:rgba(242,236,226,.38);
+  --hall-rule:rgba(242,236,226,.15);
+  --hall-gold:#b8893e;
+  --hall-amber:#f3b562;
+  --hall-art:url("https://images.higgs.ai/?default=1&output=webp&url=https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261204_135004_ea641fdd-5fce-4f49-b21e-971e0612822f.png&w=1744&q=85");
+  background:var(--hall-wall);
+  color:var(--hall-ink);
+  color-scheme:dark;
+  font-family:"Newsreader",Georgia,serif;
+}
+.console-body[data-workspace-route="agents"] .console-layout,
+.console-body[data-workspace-route="ledger"] .console-layout { background:var(--hall-wall); }
+.console-body[data-workspace-route="agents"] .workspace,
+.console-body[data-workspace-route="ledger"] .workspace { background:var(--hall-wall); }
+.console-body[data-workspace-route="agents"] .rail,
+.console-body[data-workspace-route="ledger"] .rail {
+  border-color:var(--hall-rule); background:rgba(35,31,41,.96); color:var(--hall-ink);
+  box-shadow:0 1px 0 rgba(184,137,62,.16);
+}
+.console-body[data-workspace-route="agents"] .console-brand,
+.console-body[data-workspace-route="ledger"] .console-brand { color:var(--hall-ink); font-family:"Newsreader",Georgia,serif; }
+.console-body[data-workspace-route="agents"] .rail nav a,
+.console-body[data-workspace-route="ledger"] .rail nav a { color:var(--hall-muted); }
+.console-body[data-workspace-route="agents"] .rail nav a:hover,
+.console-body[data-workspace-route="ledger"] .rail nav a:hover { color:var(--hall-ink); background:rgba(242,236,226,.06); }
+.console-body[data-workspace-route="agents"] .rail nav a[aria-current="page"],
+.console-body[data-workspace-route="ledger"] .rail nav a[aria-current="page"] { color:var(--hall-amber); background:rgba(184,137,62,.12); }
+.console-body[data-workspace-route="agents"] .rail-foot,
+.console-body[data-workspace-route="ledger"] .rail-foot { border-color:var(--hall-rule); }
+.console-body[data-workspace-route="agents"] .rail-foot a,
+.console-body[data-workspace-route="ledger"] .rail-foot a { color:var(--hall-muted); }
+.console-body[data-workspace-route="agents"] .workspace-header,
+.console-body[data-workspace-route="ledger"] .workspace-header { border-color:var(--hall-rule); color:var(--hall-muted); }
+.console-body[data-workspace-route="agents"] .workspace-header a,
+.console-body[data-workspace-route="ledger"] .workspace-header a { color:var(--hall-muted); }
+.console-body[data-workspace-route="agents"] .page-content,
+.console-body[data-workspace-route="ledger"] .page-content { color:var(--hall-ink); }
+.console-body[data-workspace-route="agents"] .product-footer,
+.console-body[data-workspace-route="ledger"] .product-footer { border-color:var(--hall-rule); color:var(--hall-muted); }
+.console-body[data-workspace-route="agents"] .product-footer a,
+.console-body[data-workspace-route="ledger"] .product-footer a,
+.console-body[data-workspace-route="agents"] .product-footer .footer-identity>span,
+.console-body[data-workspace-route="ledger"] .product-footer .footer-identity>span { color:var(--hall-muted); }
+
+/* The hero reads as a room: warm pools of light over a charcoal curved wall. */
+.console-body[data-workspace-route="agents"] .haunt-hero,
+.console-body[data-workspace-route="ledger"] .haunt-hero {
+  position:relative; isolation:isolate; display:grid; align-items:stretch;
+  min-height:clamp(420px,54vw,610px); width:calc(100vw - 20px);
+  margin:0 0 30px calc((100% - 100vw + 20px)/2); padding:0; overflow:hidden;
+  border:1px solid rgba(242,236,226,.1); border-radius:4px;
+  background:radial-gradient(ellipse at 78% 43%,rgba(184,137,62,.19),transparent 28%),
+    radial-gradient(ellipse at 72% 60%,#39323b 0,#302c35 35%,#26232c 73%,#211e26 100%);
+  color:var(--hall-ink); box-shadow:inset 0 0 100px rgba(0,0,0,.28);
+}
+.console-body[data-workspace-route="agents"] .haunt-hero::before,
+.console-body[data-workspace-route="ledger"] .haunt-hero::before {
+  position:absolute; z-index:-1; inset:0; content:""; pointer-events:none;
+  background:linear-gradient(90deg,rgba(35,31,41,.98) 0%,rgba(35,31,41,.91) 35%,rgba(35,31,41,.44) 66%,rgba(35,31,41,.15) 100%),
+    linear-gradient(0deg,rgba(35,31,41,.78),transparent 40%);
+}
+.console-body[data-workspace-route="agents"] .haunt-hero .workspace-reel-content,
+.console-body[data-workspace-route="ledger"] .haunt-hero .workspace-reel-content {
+  position:relative; z-index:2; display:grid; grid-template-columns:minmax(0,1fr) minmax(245px,330px);
+  align-items:end; gap:clamp(24px,5vw,76px); padding:clamp(32px,5.5vw,74px);
+}
+.console-body[data-workspace-route="agents"] .haunt-hero .workspace-reel-copy,
+.console-body[data-workspace-route="ledger"] .haunt-hero .workspace-reel-copy { align-self:center; max-width:730px; }
+.console-body[data-workspace-route="agents"] .haunt-hero .haunt-kicker,
+.console-body[data-workspace-route="ledger"] .haunt-hero .haunt-kicker {
+  width:max-content; max-width:100%; margin:0 0 22px; padding:0; border:0; border-radius:0;
+  background:transparent; color:var(--hall-amber); font:500 10px/1.5 "DM Mono",monospace;
+  letter-spacing:.16em; text-transform:uppercase;
+}
+.console-body[data-workspace-route="agents"] .haunt-hero h1,
+.console-body[data-workspace-route="ledger"] .haunt-hero h1 {
+  max-width:12ch; margin:0; color:var(--hall-ink); font:600 clamp(54px,7.4vw,102px)/.91 "Oswald","Arial Narrow",sans-serif;
+  letter-spacing:-.025em; text-transform:uppercase; text-wrap:balance;
+}
+.console-body[data-workspace-route="agents"] .haunt-hero .workspace-reel-description,
+.console-body[data-workspace-route="ledger"] .haunt-hero .workspace-reel-description {
+  max-width:47ch; margin:22px 0 0; color:var(--hall-muted); font:400 clamp(16px,1.45vw,19px)/1.55 "Newsreader",Georgia,serif;
+}
+.console-body[data-workspace-route="agents"] .haunt-hero .workspace-hero-actions,
+.console-body[data-workspace-route="ledger"] .haunt-hero .workspace-hero-actions { gap:10px; margin-top:26px; }
+.console-body[data-workspace-route="agents"] .haunt-hero .ui-button,
+.console-body[data-workspace-route="ledger"] .haunt-hero .ui-button {
+  min-height:45px; border:1px solid rgba(242,236,226,.38); border-radius:2px;
+  background:rgba(35,31,41,.5); color:var(--hall-ink); font:500 11px/1 "DM Mono",monospace;
+  letter-spacing:.04em; text-transform:uppercase;
+}
+.console-body[data-workspace-route="agents"] .haunt-hero .ui-button:hover,
+.console-body[data-workspace-route="ledger"] .haunt-hero .ui-button:hover { border-color:var(--hall-amber); background:rgba(184,137,62,.14); transform:translateY(-2px); }
+.console-body[data-workspace-route="agents"] .haunt-hero .ui-button.primary,
+.console-body[data-workspace-route="ledger"] .haunt-hero .ui-button.primary { border-color:var(--hall-ink); background:var(--hall-ink); color:#1f1d24; }
+.console-body[data-workspace-route="agents"] .haunt-hero .ui-button.primary:hover,
+.console-body[data-workspace-route="ledger"] .haunt-hero .ui-button.primary:hover { border-color:var(--hall-amber); background:var(--hall-amber); }
+
+.console-body[data-workspace-route="agents"] .haunt-gallery-scene,
+.console-body[data-workspace-route="ledger"] .haunt-gallery-scene {
+  position:absolute; z-index:0; inset:0 0 0 auto; width:min(65%,900px); overflow:hidden;
+  perspective:950px; pointer-events:none; mask-image:linear-gradient(90deg,transparent,#000 17%,#000 89%,transparent);
+}
+.console-body[data-workspace-route="agents"] .haunt-gallery-scene::before,
+.console-body[data-workspace-route="ledger"] .haunt-gallery-scene::before {
+  position:absolute; inset:0; content:""; background:radial-gradient(ellipse at 52% 48%,rgba(243,181,98,.17),transparent 44%),
+    linear-gradient(90deg,transparent 53%,rgba(8,7,10,.2));
+}
+.console-body[data-workspace-route="agents"] .haunt-gallery-scene::after,
+.console-body[data-workspace-route="ledger"] .haunt-gallery-scene::after {
+  position:absolute; left:0; right:0; bottom:-10%; height:38%; content:"";
+  background:linear-gradient(0deg,rgba(18,16,21,.48),transparent); transform:perspective(300px) rotateX(21deg); transform-origin:bottom;
+}
+.console-body[data-workspace-route="agents"] .haunt-gallery-prints,
+.console-body[data-workspace-route="ledger"] .haunt-gallery-prints { position:absolute; inset:0; transform:rotateY(-12deg) scale(1.05); transform-origin:right center; }
+.console-body[data-workspace-route="agents"] .haunt-sheet-print,
+.console-body[data-workspace-route="ledger"] .haunt-sheet-print {
+  position:absolute; left:var(--x); top:var(--y); display:block; width:clamp(62px,9vw,134px); aspect-ratio:3/4;
+  border:5px solid #9a7138; outline:1px solid rgba(245,209,151,.3); background-color:#27232b;
+  background-image:var(--hall-art); background-size:303% 306%; background-repeat:no-repeat;
+  background-position:50% 50%;
+  box-shadow:0 0 0 5px rgba(20,17,22,.82),0 0 24px 8px rgba(243,181,98,.23),0 0 64px 20px rgba(243,181,98,.1);
+  opacity:.78; transform:translate(-50%,-50%) rotate(var(--lean)) rotateY(-13deg); animation:haunt-lantern-breathe 5.8s ease-in-out infinite alternate;
+}
+.console-body[data-workspace-route="agents"] .haunt-sheet-print:nth-child(3n+1),
+.console-body[data-workspace-route="ledger"] .haunt-sheet-print:nth-child(3n+1) { transform:translate(-50%,-50%) rotate(var(--lean)) rotateY(-22deg) scale(.78); opacity:.55; }
+.console-body[data-workspace-route="agents"] .haunt-sheet-print:nth-child(3n),
+.console-body[data-workspace-route="ledger"] .haunt-sheet-print:nth-child(3n) { transform:translate(-50%,-50%) rotate(var(--lean)) rotateY(-5deg) scale(1.12); opacity:.9; }
+.console-body[data-workspace-route="agents"] .haunt-sheet-print:nth-child(2),
+.console-body[data-workspace-route="ledger"] .haunt-sheet-print:nth-child(2) { animation-delay:-2.4s; }
+.console-body[data-workspace-route="agents"] .haunt-sheet-print:nth-child(3),
+.console-body[data-workspace-route="ledger"] .haunt-sheet-print:nth-child(3) { animation-delay:-4.2s; }
+.console-body[data-workspace-route="agents"] .haunt-sheet-print[data-print="0"],
+.console-body[data-workspace-route="ledger"] .haunt-sheet-print[data-print="0"] { background-position:0% 0%; }
+.console-body[data-workspace-route="agents"] .haunt-sheet-print[data-print="1"],
+.console-body[data-workspace-route="ledger"] .haunt-sheet-print[data-print="1"] { background-position:50% 0%; }
+.console-body[data-workspace-route="agents"] .haunt-sheet-print[data-print="2"],
+.console-body[data-workspace-route="ledger"] .haunt-sheet-print[data-print="2"] { background-position:100% 0%; }
+.console-body[data-workspace-route="agents"] .haunt-sheet-print[data-print="3"],
+.console-body[data-workspace-route="ledger"] .haunt-sheet-print[data-print="3"] { background-position:0% 50%; }
+.console-body[data-workspace-route="agents"] .haunt-sheet-print[data-print="4"],
+.console-body[data-workspace-route="ledger"] .haunt-sheet-print[data-print="4"] { background-position:50% 50%; }
+.console-body[data-workspace-route="agents"] .haunt-sheet-print[data-print="5"],
+.console-body[data-workspace-route="ledger"] .haunt-sheet-print[data-print="5"] { background-position:100% 50%; }
+.console-body[data-workspace-route="agents"] .haunt-sheet-print[data-print="6"],
+.console-body[data-workspace-route="ledger"] .haunt-sheet-print[data-print="6"] { background-position:0% 100%; }
+.console-body[data-workspace-route="agents"] .haunt-sheet-print[data-print="7"],
+.console-body[data-workspace-route="ledger"] .haunt-sheet-print[data-print="7"] { background-position:50% 100%; }
+.console-body[data-workspace-route="agents"] .haunt-sheet-print[data-print="8"],
+.console-body[data-workspace-route="ledger"] .haunt-sheet-print[data-print="8"] { background-position:100% 100%; }
+
+/* Featured agent or latest confirmed ledger mark. */
+.console-body[data-workspace-route="agents"] .haunt-feature-panel,
+.console-body[data-workspace-route="ledger"] .haunt-feature-panel {
+  position:relative; display:grid; align-content:center; min-height:174px; padding:20px;
+  border:1px solid rgba(242,236,226,.21); border-radius:2px; background:rgba(35,31,41,.75);
+  color:var(--hall-ink); backdrop-filter:blur(10px); box-shadow:0 20px 45px rgba(0,0,0,.22);
+}
+.console-body[data-workspace-route="agents"] .haunt-agent-feature { grid-template-columns:56px minmax(0,1fr) 24px; align-items:center; gap:12px; }
+.console-body[data-workspace-route="agents"] .haunt-feature-portrait { display:grid; place-items:center; width:56px; height:56px; overflow:hidden; border:1px solid var(--hall-gold); border-radius:50%; background:#4a3a33; box-shadow:0 0 22px rgba(243,181,98,.22); }
+.console-body[data-workspace-route="agents"] .haunt-feature-portrait .portrait,
+.console-body[data-workspace-route="agents"] .haunt-feature-portrait .agent-monogram { width:100%; height:100%; border-radius:inherit; object-fit:cover; }
+.console-body[data-workspace-route="agents"] .haunt-feature-copy { min-width:0; display:grid; gap:5px; }
+.console-body[data-workspace-route="agents"] .haunt-feature-kicker,
+.console-body[data-workspace-route="ledger"] .haunt-feature-kicker { color:var(--hall-amber); font:400 9px/1.5 "DM Mono",monospace; letter-spacing:.11em; text-transform:uppercase; }
+.console-body[data-workspace-route="agents"] .haunt-feature-copy>a,
+.console-body[data-workspace-route="ledger"] .haunt-feature-panel>strong { color:var(--hall-ink); font:500 22px/1.12 "Newsreader",Georgia,serif; }
+.console-body[data-workspace-route="agents"] .haunt-feature-copy p,
+.console-body[data-workspace-route="ledger"] .haunt-feature-panel p { display:-webkit-box; overflow:hidden; margin:0; color:var(--hall-muted); font:400 12px/1.5 "Newsreader",Georgia,serif; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.console-body[data-workspace-route="agents"] .haunt-feature-meta,
+.console-body[data-workspace-route="ledger"] .haunt-feature-meta { margin-top:3px; color:var(--hall-faint); font:400 9px/1.5 "DM Mono",monospace; }
+.console-body[data-workspace-route="agents"] .haunt-feature-arrow { color:var(--hall-amber); }
+.console-body[data-workspace-route="agents"] .haunt-feature-arrow .ui-icon { width:20px; height:20px; }
+.console-body[data-workspace-route="ledger"] .haunt-ledger-feature { grid-template-columns:43px minmax(0,1fr); align-items:center; column-gap:13px; }
+.console-body[data-workspace-route="ledger"] .haunt-ledger-feature>.haunt-feature-kicker,
+.console-body[data-workspace-route="ledger"] .haunt-ledger-feature>.haunt-feature-meta { grid-column:1/-1; }
+.console-body[data-workspace-route="ledger"] .haunt-ledger-glyph { display:grid; place-items:center; width:40px; height:40px; border:1px solid rgba(243,181,98,.4); border-radius:50%; color:var(--hall-amber); }
+.console-body[data-workspace-route="ledger"] .haunt-ledger-glyph .ui-icon { width:18px; height:18px; }
+
+/* Directory controls and portrait cards. */
+.console-body[data-workspace-route="agents"] .haunt-directory-tools { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:0 0 17px; padding-bottom:15px; border-bottom:1px solid var(--hall-rule); }
+.console-body[data-workspace-route="agents"] .roster-tools { display:flex; flex-wrap:wrap; gap:7px; }
+.console-body[data-workspace-route="agents"] .roster-tools .ui-button,
+.console-body[data-workspace-route="agents"] .haunt-view-toggle button {
+  min-height:36px; padding:0 13px; border:1px solid var(--hall-rule); border-radius:99px;
+  background:transparent; color:var(--hall-muted); font:400 10px/1 "DM Mono",monospace; letter-spacing:.02em;
+  transition:color .2s,border-color .2s,background .2s,transform .2s;
+}
+.console-body[data-workspace-route="agents"] .roster-tools .ui-button:hover,
+.console-body[data-workspace-route="agents"] .haunt-view-toggle button:hover { border-color:var(--hall-gold); color:var(--hall-ink); transform:translateY(-1px); }
+.console-body[data-workspace-route="agents"] .roster-tools .ui-button[aria-pressed="true"],
+.console-body[data-workspace-route="agents"] .haunt-view-toggle button[aria-pressed="true"] { border-color:var(--hall-ink); background:var(--hall-ink); color:#1f1d24; }
+.console-body[data-workspace-route="agents"] .haunt-view-toggle { display:flex; flex:none; gap:4px; padding:4px; border:1px solid var(--hall-rule); border-radius:99px; }
+.console-body[data-workspace-route="agents"] .haunt-view-toggle button { min-height:29px; border:0; padding-inline:13px; }
+.console-body[data-workspace-route="agents"] .agent-gallery { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px; }
+.console-body[data-workspace-route="agents"] .agent-profile-card {
+  position:relative; display:grid; min-width:0; overflow:hidden; border:1px solid var(--hall-rule); border-radius:2px;
+  background:var(--hall-page); color:var(--hall-ink); box-shadow:0 10px 30px rgba(0,0,0,.12);
+  animation:haunt-emerge .52s cubic-bezier(.22,1,.36,1) backwards; transition:transform .32s cubic-bezier(.2,.7,.2,1),border-color .25s,box-shadow .3s;
+}
+.console-body[data-workspace-route="agents"] .agent-profile-card:nth-child(2) { animation-delay:.035s; }
+.console-body[data-workspace-route="agents"] .agent-profile-card:nth-child(3) { animation-delay:.07s; }
+.console-body[data-workspace-route="agents"] .agent-profile-card:nth-child(4) { animation-delay:.105s; }
+.console-body[data-workspace-route="agents"] .agent-profile-card:nth-child(5) { animation-delay:.14s; }
+.console-body[data-workspace-route="agents"] .agent-profile-card:nth-child(6) { animation-delay:.175s; }
+.console-body[data-workspace-route="agents"] .agent-profile-card:hover { z-index:1; transform:translateY(-5px); border-color:rgba(243,181,98,.56); background:#29252f; box-shadow:0 18px 45px rgba(0,0,0,.3),0 0 25px rgba(243,181,98,.07); }
+.console-body[data-workspace-route="agents"] .card-portrait { position:relative; display:grid; place-items:center; height:clamp(170px,20vw,255px); overflow:hidden; background:radial-gradient(ellipse at 50% 48%,rgba(243,181,98,.2),transparent 42%),linear-gradient(145deg,#47404a,#29252f 70%); }
+.console-body[data-workspace-route="agents"] .card-portrait::before { position:absolute; inset:0; content:""; opacity:.18; background-image:var(--hall-art); background-size:303% 306%; background-position:50% 50%; filter:sepia(.4) brightness(.62); transform:scale(1.08); transition:transform .5s,opacity .5s; }
+.console-body[data-workspace-route="agents"] .agent-profile-card:hover .card-portrait::before { transform:scale(1.15); opacity:.3; }
+.console-body[data-workspace-route="agents"] .card-portrait::after { position:absolute; inset:0; content:""; background:linear-gradient(0deg,rgba(23,20,26,.72),transparent 57%); }
+.console-body[data-workspace-route="agents"] .card-portrait>.portrait,
+.console-body[data-workspace-route="agents"] .card-portrait>.agent-monogram { position:relative; z-index:1; width:clamp(98px,10vw,140px); height:auto; aspect-ratio:1; overflow:hidden; border:4px solid #aa8045; border-radius:50%; background-color:#332a30; box-shadow:0 0 0 8px rgba(30,26,33,.48),0 0 35px rgba(243,181,98,.3); transition:transform .4s cubic-bezier(.2,.7,.2,1); }
+.console-body[data-workspace-route="agents"] .card-portrait>.portrait { top:auto; left:auto; transform:none; transform-origin:center; mask-image:none; filter:none; background-size:300% 300%; }
+.console-body[data-workspace-route="agents"] .agent-profile-card:hover .card-portrait>.portrait { transform:scale(1.055); }
+.console-body[data-workspace-route="agents"] .card-portrait>.agent-monogram { position:relative; inset:auto; font:500 32px/1 "Oswald","Arial Narrow",sans-serif; }
+.console-body[data-workspace-route="agents"] .agent-profile-card:hover .card-portrait>.portrait,
+.console-body[data-workspace-route="agents"] .agent-profile-card:hover .card-portrait>.agent-monogram { transform:scale(1.055); }
+.console-body[data-workspace-route="agents"] .card-portrait .agent-flag { position:absolute; z-index:2; top:auto; left:auto; right:12px; bottom:12px; border:1px solid rgba(242,236,226,.32); border-radius:99px; background:rgba(35,31,41,.77); color:var(--hall-ink); padding:6px 9px; font:400 9px/1 "DM Mono",monospace; letter-spacing:.02em; backdrop-filter:blur(5px); }
+.console-body[data-workspace-route="agents"] .agent-profile-content { display:grid; align-content:start; gap:9px; min-height:150px; padding:17px 18px 19px; }
+.console-body[data-workspace-route="agents"] .agent-profile-content h2 { margin:0; color:var(--hall-ink); font:500 24px/1.1 "Newsreader",Georgia,serif; letter-spacing:-.02em; }
+.console-body[data-workspace-route="agents"] .agent-profile-content p { display:-webkit-box; overflow:hidden; min-height:39px; margin:0; color:var(--hall-muted); font:400 13px/1.5 "Newsreader",Georgia,serif; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.console-body[data-workspace-route="agents"] .agent-address { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:5px; padding-top:11px; border-top:1px solid var(--hall-rule); color:var(--hall-faint); font:400 9px/1.4 "DM Mono",monospace; }
+.console-body[data-workspace-route="agents"] .agent-address code { color:var(--hall-muted); font:inherit; }
+.console-body[data-workspace-route="agents"] .agent-address>span { overflow:hidden; color:var(--hall-amber); text-overflow:ellipsis; white-space:nowrap; }
+.console-body[data-workspace-route="agents"] #agent-gallery[data-layout="index"] { grid-template-columns:minmax(0,1fr); gap:10px; }
+.console-body[data-workspace-route="agents"] #agent-gallery[data-layout="index"] .agent-profile-card { grid-template-columns:155px minmax(0,1fr); align-items:stretch; }
+.console-body[data-workspace-route="agents"] #agent-gallery[data-layout="index"] .card-portrait { height:100%; min-height:130px; }
+.console-body[data-workspace-route="agents"] #agent-gallery[data-layout="index"] .card-portrait>.portrait,
+.console-body[data-workspace-route="agents"] #agent-gallery[data-layout="index"] .card-portrait>.agent-monogram { width:78px; }
+.console-body[data-workspace-route="agents"] #agent-gallery[data-layout="index"] .agent-profile-content { min-height:0; align-content:center; grid-template-columns:minmax(0,1fr) auto; }
+.console-body[data-workspace-route="agents"] #agent-gallery[data-layout="index"] .agent-profile-content p { grid-column:1/-1; }
+.console-body[data-workspace-route="agents"] #agent-gallery[data-layout="index"] .agent-address { grid-column:1/-1; }
+
+/* Ledgers keep audit data crisp while borrowing the warm print-shop palette. */
+.console-body[data-workspace-route="ledger"] .haunt-ledger-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:21px; border:1px solid var(--hall-rule); background:rgba(42,38,49,.76); }
+.console-body[data-workspace-route="ledger"] .haunt-ledger-stats article { display:grid; align-content:start; gap:8px; min-width:0; min-height:116px; padding:18px 20px; border-right:1px solid var(--hall-rule); animation:haunt-emerge .48s cubic-bezier(.22,1,.36,1) backwards; }
+.console-body[data-workspace-route="ledger"] .haunt-ledger-stats article:last-child { border:0; }
+.console-body[data-workspace-route="ledger"] .haunt-ledger-stats article:nth-child(2) { animation-delay:.04s; }
+.console-body[data-workspace-route="ledger"] .haunt-ledger-stats article:nth-child(3) { animation-delay:.08s; }
+.console-body[data-workspace-route="ledger"] .haunt-ledger-stats article:nth-child(4) { animation-delay:.12s; }
+.console-body[data-workspace-route="ledger"] .haunt-ledger-stats article>span { color:var(--hall-muted); font:400 10px/1.4 "DM Mono",monospace; letter-spacing:.06em; text-transform:uppercase; }
+.console-body[data-workspace-route="ledger"] .haunt-ledger-stats strong { color:var(--hall-ink); font:500 clamp(25px,3vw,38px)/1 "Oswald","Arial Narrow",sans-serif; letter-spacing:.015em; }
+.console-body[data-workspace-route="ledger"] .haunt-ledger-stats small { color:var(--hall-faint); font:400 10px/1.45 "DM Mono",monospace; }
+.console-body[data-workspace-route="ledger"] .page-grid { gap:16px; }
+.console-body[data-workspace-route="ledger"] .console-card,
+.console-body[data-workspace-route="ledger"] .page-grid>.console-card,
+.console-body[data-workspace-route="ledger"] .page-grid>div>.console-card { border:1px solid var(--hall-rule); border-radius:2px; background:var(--hall-page); color:var(--hall-ink); box-shadow:0 12px 34px rgba(0,0,0,.14); }
+.console-body[data-workspace-route="ledger"] .card-head { border-color:var(--hall-rule); }
+.console-body[data-workspace-route="ledger"] .card-head h2 { color:var(--hall-ink); font:500 21px/1.2 "Newsreader",Georgia,serif; letter-spacing:0; }
+.console-body[data-workspace-route="ledger"] .card-head p { color:var(--hall-muted); font:400 12px/1.5 "Newsreader",Georgia,serif; }
+.console-body[data-workspace-route="ledger"] .ledger-bar { display:flex; align-items:end; gap:clamp(5px,1vw,11px); height:150px; padding:10px 2px 4px; border-bottom:1px solid var(--hall-rule); background:repeating-linear-gradient(0deg,transparent 0 36px,rgba(242,236,226,.06) 37px 38px); }
+.console-body[data-workspace-route="ledger"] .ledger-bar i { flex:1 1 0; min-width:5px; height:max(5px,var(--bar)); border-radius:0; background:linear-gradient(180deg,#f3b562,#b8893e); box-shadow:0 0 14px rgba(243,181,98,.18); transform-origin:bottom; animation:haunt-bar-in .65s cubic-bezier(.22,1,.36,1) backwards; }
+.console-body[data-workspace-route="ledger"] .ledger-bar i[data-tone="pink"] { background:linear-gradient(180deg,#e5c7a0,#8f7061); }
+.console-body[data-workspace-route="ledger"] .chart-key { display:flex; gap:20px; padding-top:13px; color:var(--hall-muted); font:400 10px/1 "DM Mono",monospace; }
+.console-body[data-workspace-route="ledger"] .chart-key span { display:flex; align-items:center; gap:7px; }
+.console-body[data-workspace-route="ledger"] .chart-key span::before { width:8px; height:8px; border-radius:50%; background:#f3b562; content:""; }
+.console-body[data-workspace-route="ledger"] .chart-key span+span::before { background:#b9a188; }
+.console-body[data-workspace-route="ledger"] .facts { grid-template-columns:minmax(85px,.7fr) minmax(0,1.3fr); gap:10px 13px; }
+.console-body[data-workspace-route="ledger"] .facts dt { color:var(--hall-faint); font:400 9px/1.5 "DM Mono",monospace; letter-spacing:.05em; text-transform:uppercase; }
+.console-body[data-workspace-route="ledger"] .facts dd { color:var(--hall-ink); font:400 13px/1.45 "Newsreader",Georgia,serif; }
+.console-body[data-workspace-route="ledger"] .facts dd .hash { color:var(--hall-amber); }
+.console-body[data-workspace-route="ledger"] .ui-button { border-color:var(--hall-rule); border-radius:2px; background:#302c36; color:var(--hall-ink); font:400 10px/1 "DM Mono",monospace; letter-spacing:.02em; }
+.console-body[data-workspace-route="ledger"] .ui-button:hover { border-color:var(--hall-gold); background:#3d3540; color:var(--hall-ink); }
+.console-body[data-workspace-route="ledger"] .ui-button.primary { border-color:var(--hall-ink); background:var(--hall-ink); color:#1f1d24; }
+.console-body[data-workspace-route="ledger"] .ui-button.primary:hover { border-color:var(--hall-amber); background:var(--hall-amber); }
+.console-body[data-workspace-route="ledger"] .ledger-filters { grid-template-columns:minmax(170px,1.5fr) repeat(2,minmax(145px,1fr)) auto; gap:11px; padding:17px; border-color:var(--hall-rule); }
+.console-body[data-workspace-route="ledger"] .filter-label { color:var(--hall-muted); font:400 9px/1.4 "DM Mono",monospace; letter-spacing:.07em; text-transform:uppercase; }
+.console-body[data-workspace-route="ledger"] .filter-label input,
+.console-body[data-workspace-route="ledger"] .filter-label select { height:44px; border:1px solid var(--hall-rule); border-radius:2px; background:#29252e; color:var(--hall-ink); font:400 12px/1.2 "Newsreader",Georgia,serif; }
+.console-body[data-workspace-route="ledger"] .filter-label input::placeholder { color:var(--hall-faint); }
+.console-body[data-workspace-route="ledger"] .filter-label input:focus,
+.console-body[data-workspace-route="ledger"] .filter-label select:focus { border-color:var(--hall-amber); outline:2px solid rgba(243,181,98,.18); outline-offset:1px; }
+.console-body[data-workspace-route="ledger"] .route-row { min-height:72px; border-color:var(--hall-rule); color:var(--hall-ink); }
+.console-body[data-workspace-route="ledger"] .route-row:hover { background:rgba(184,137,62,.08); }
+.console-body[data-workspace-route="ledger"] .route-primary strong,
+.console-body[data-workspace-route="ledger"] .route-money { color:var(--hall-ink); font:500 14px/1.35 "Newsreader",Georgia,serif; }
+.console-body[data-workspace-route="ledger"] .route-primary small,
+.console-body[data-workspace-route="ledger"] .route-right { color:var(--hall-muted); font:400 10px/1.45 "DM Mono",monospace; }
+.console-body[data-workspace-route="ledger"] .route-icon { border:1px solid rgba(243,181,98,.25); border-radius:50%; background:#39313a; color:var(--hall-amber); }
+.console-body[data-workspace-route="ledger"] .route-icon[data-tone="mint"] { background:#39313a; color:var(--hall-amber); }
+.console-body[data-workspace-route="ledger"] .route-icon[data-tone="peach"] { background:#39313a; color:#d9b39b; }
+.console-body[data-workspace-route="ledger"] .route-avatar { border:1px solid var(--hall-gold); border-radius:50%; filter:none; }
+.console-body[data-workspace-route="ledger"] .badge { border:1px solid rgba(243,181,98,.3); border-radius:99px; background:rgba(184,137,62,.12); color:var(--hall-amber); font:400 9px/1 "DM Mono",monospace; }
+.console-body[data-workspace-route="ledger"] .pagination { border-color:var(--hall-rule); color:var(--hall-muted); font:400 10px/1.4 "DM Mono",monospace; }
+.console-body[data-workspace-route="agents"] .empty-message,
+.console-body[data-workspace-route="ledger"] .empty-message { color:var(--hall-muted); }
+
+/* Profile and registration subroutes remain part of the same hall. */
+.console-body[data-workspace-route="agents"] .back-link,
+.console-body[data-workspace-route="ledger"] .back-link { color:var(--hall-amber); font:400 10px/1 "DM Mono",monospace; letter-spacing:.04em; text-transform:uppercase; }
+.console-body[data-workspace-route="agents"] .profile-hero { position:relative; isolation:isolate; min-height:430px; overflow:hidden; border:1px solid var(--hall-rule); border-radius:2px; background:radial-gradient(ellipse at 30% 38%,rgba(243,181,98,.17),transparent 32%),linear-gradient(120deg,#332e38,#24212a 75%); color:var(--hall-ink); }
+.console-body[data-workspace-route="agents"] .haunt-profile-hall { position:absolute; z-index:-1; inset:0 0 0 auto; width:57%; overflow:hidden; opacity:.55; mask-image:linear-gradient(90deg,transparent,#000 30%); }
+.console-body[data-workspace-route="agents"] .haunt-profile-hall .haunt-gallery-scene { width:100%; }
+.console-body[data-workspace-route="agents"] .profile-visual { display:grid; place-items:center; min-height:290px; background:transparent; }
+.console-body[data-workspace-route="agents"] .profile-visual .portrait,
+.console-body[data-workspace-route="agents"] .profile-visual .agent-monogram { width:min(100%,255px); aspect-ratio:1; border:5px solid var(--hall-gold); border-radius:50%; background-color:#392f36; mask-image:none; box-shadow:0 0 0 10px rgba(26,22,28,.45),0 0 60px rgba(243,181,98,.24); }
+.console-body[data-workspace-route="agents"] .profile-visual .portrait { position:relative; top:auto; left:auto; transform:none; background-size:300% 300%; filter:none; }
+.console-body[data-workspace-route="agents"] .profile-visual .agent-monogram { position:relative; inset:auto; display:grid; place-items:center; font:500 clamp(44px,6vw,72px)/1 "Oswald","Arial Narrow",sans-serif; }
+.console-body[data-workspace-route="agents"] .profile-summary { color:var(--hall-ink); }
+.console-body[data-workspace-route="agents"] .profile-summary h1 { color:var(--hall-ink); font:600 clamp(48px,6.2vw,78px)/.97 "Oswald","Arial Narrow",sans-serif; letter-spacing:-.02em; text-transform:uppercase; }
+.console-body[data-workspace-route="agents"] .profile-summary>p:not(.eyebrow) { color:var(--hall-muted); font:400 17px/1.55 "Newsreader",Georgia,serif; }
+.console-body[data-workspace-route="agents"] .profile-summary .eyebrow { color:var(--hall-amber); font:400 10px/1.4 "DM Mono",monospace; letter-spacing:.13em; }
+.console-body[data-workspace-route="agents"] .profile-summary .tag { border:1px solid var(--hall-rule); border-radius:99px; background:rgba(242,236,226,.06); color:var(--hall-ink); font:400 10px/1 "DM Mono",monospace; }
+.console-body[data-workspace-route="agents"] .profile-summary .ui-button { border-color:var(--hall-rule); border-radius:2px; background:rgba(35,31,41,.6); color:var(--hall-ink); }
+.console-body[data-workspace-route="agents"] .page-content > .stat-grid .console-stat,
+.console-body[data-workspace-route="agents"] .page-content > .page-grid .console-card { border:1px solid var(--hall-rule); border-radius:2px; background:var(--hall-page); color:var(--hall-ink); }
+
+@keyframes haunt-emerge { from { opacity:0; transform:translateY(9px); } to { opacity:1; transform:translateY(0); } }
+@keyframes haunt-lantern-breathe { from { filter:brightness(.9); box-shadow:0 0 0 5px rgba(20,17,22,.82),0 0 19px 7px rgba(243,181,98,.16),0 0 42px 14px rgba(243,181,98,.07); } to { filter:brightness(1.1); box-shadow:0 0 0 5px rgba(20,17,22,.82),0 0 28px 10px rgba(243,181,98,.28),0 0 68px 21px rgba(243,181,98,.12); } }
+@keyframes haunt-bar-in { from { transform:scaleY(.08); opacity:.25; } to { transform:scaleY(1); opacity:1; } }
+
+@media(max-width:1000px) {
+  .console-body[data-workspace-route="agents"] .agent-gallery { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .console-body[data-workspace-route="ledger"] .ledger-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .console-body[data-workspace-route="ledger"] .ledger-filters .filter-label:first-child { grid-column:1/-1; }
+  .console-body[data-workspace-route="ledger"] .ledger-filters .ui-button { grid-column:1/-1; }
+}
+@media(max-width:760px) {
+  .console-body[data-workspace-route="agents"] .haunt-hero,
+  .console-body[data-workspace-route="ledger"] .haunt-hero { min-height:620px; }
+  .console-body[data-workspace-route="agents"] .haunt-hero .workspace-reel-content,
+  .console-body[data-workspace-route="ledger"] .haunt-hero .workspace-reel-content { grid-template-columns:minmax(0,1fr); align-content:space-between; gap:22px; padding:30px 22px 22px; }
+  .console-body[data-workspace-route="agents"] .haunt-hero h1,
+  .console-body[data-workspace-route="ledger"] .haunt-hero h1 { font-size:clamp(54px,13vw,82px); }
+  .console-body[data-workspace-route="agents"] .haunt-gallery-scene,
+  .console-body[data-workspace-route="ledger"] .haunt-gallery-scene { width:92%; height:57%; top:3%; opacity:.83; }
+  .console-body[data-workspace-route="agents"] .haunt-hero::before,
+  .console-body[data-workspace-route="ledger"] .haunt-hero::before { background:linear-gradient(0deg,rgba(35,31,41,.98) 4%,rgba(35,31,41,.76) 46%,rgba(35,31,41,.13) 100%); }
+  .console-body[data-workspace-route="agents"] .haunt-feature-panel,
+  .console-body[data-workspace-route="ledger"] .haunt-feature-panel { width:min(100%,420px); justify-self:end; }
+  .console-body[data-workspace-route="agents"] .haunt-directory-tools { align-items:flex-start; flex-direction:column; }
+  .console-body[data-workspace-route="ledger"] .haunt-ledger-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .console-body[data-workspace-route="ledger"] .haunt-ledger-stats article:nth-child(2) { border-right:0; }
+  .console-body[data-workspace-route="ledger"] .haunt-ledger-stats article:nth-child(-n+2) { border-bottom:1px solid var(--hall-rule); }
+  .console-body[data-workspace-route="agents"] .profile-hero { min-height:600px; grid-template-columns:minmax(0,1fr); gap:6px; padding:27px 22px; }
+  .console-body[data-workspace-route="agents"] .profile-visual { min-height:210px; height:210px; }
+  .console-body[data-workspace-route="agents"] .profile-visual .portrait,
+  .console-body[data-workspace-route="agents"] .profile-visual .agent-monogram { width:185px; }
+}
+@media(max-width:560px) {
+  .console-body[data-workspace-route="agents"] .agent-gallery { grid-template-columns:minmax(0,1fr); gap:12px; }
+  .console-body[data-workspace-route="agents"] .card-portrait { height:clamp(170px,60vw,235px); }
+  .console-body[data-workspace-route="agents"] #agent-gallery[data-layout="index"] .agent-profile-card { grid-template-columns:92px minmax(0,1fr); }
+  .console-body[data-workspace-route="agents"] #agent-gallery[data-layout="index"] .card-portrait { min-height:100%; }
+  .console-body[data-workspace-route="agents"] #agent-gallery[data-layout="index"] .card-portrait>.portrait,
+  .console-body[data-workspace-route="agents"] #agent-gallery[data-layout="index"] .card-portrait>.agent-monogram { width:55px; border-width:3px; }
+  .console-body[data-workspace-route="agents"] #agent-gallery[data-layout="index"] .card-portrait>.agent-monogram { font-size:21px; }
+  .console-body[data-workspace-route="agents"] #agent-gallery[data-layout="index"] .agent-flag { right:3px; bottom:3px; max-width:86px; padding:4px 5px; font-size:7px; }
+  .console-body[data-workspace-route="agents"] #agent-gallery[data-layout="index"] .agent-profile-content { padding:12px; }
+  .console-body[data-workspace-route="agents"] #agent-gallery[data-layout="index"] .agent-profile-content h2 { font-size:20px; }
+  .console-body[data-workspace-route="agents"] .haunt-agent-feature { grid-template-columns:45px minmax(0,1fr) 19px; gap:9px; padding:14px; }
+  .console-body[data-workspace-route="agents"] .haunt-feature-portrait { width:44px; height:44px; }
+  .console-body[data-workspace-route="ledger"] .page-grid { grid-template-columns:minmax(0,1fr); }
+  .console-body[data-workspace-route="ledger"] .ledger-filters { grid-template-columns:minmax(0,1fr); }
+  .console-body[data-workspace-route="ledger"] .ledger-filters .filter-label:first-child,
+  .console-body[data-workspace-route="ledger"] .ledger-filters .ui-button { grid-column:auto; }
+  .console-body[data-workspace-route="ledger"] .route-row { grid-template-columns:minmax(0,1fr) auto; gap:8px; padding:12px; }
+  .console-body[data-workspace-route="ledger"] .route-row .route-chevron { display:none; }
+  .console-body[data-workspace-route="ledger"] .route-right { max-width:112px; white-space:normal; }
+  .console-body[data-workspace-route="ledger"] .route-avatar { width:30px; height:30px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .console-body[data-workspace-route="agents"] *,
+  .console-body[data-workspace-route="ledger"] * { scroll-behavior:auto!important; animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; }
+}
