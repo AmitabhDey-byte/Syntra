@@ -1,0 +1,187 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { getAddress, isAddress, recoverMessageAddress } from 'viem';
+import { HttpError } from './http.js';
+
+const challengeMs = 5 * 60 * 1000;
+const sessionMs = 12 * 60 * 60 * 1000;
+const checksum = value => createHash('sha256').update(value).digest('hex');
+const cleanText = value => typeof value === 'string' ? value.trim() : '';
+
+export function createAgentRegistry(identity, limiter, config, reservedWallets = []) {
+  const { query } = identity;
+  const reserved = new Set(reservedWallets.map(address => address.toLowerCase()));
+  const row = async (...args) => (await query(...args))[0];
+
+  function publicView(agent) {
+    return {
+      id: agent.id, name: agent.name, role: 'Specialist',
+      description: agent.description, address: getAddress(agent.wallet),
+      specialties: JSON.parse(agent.specialties), registered: true,
+      verified: true, created: Number(agent.created),
+    };
+  }
+
+  async function challenge(request, body, origin) {
+    const raw = cleanText(body.wallet);
+    if (!isAddress(raw)) throw new HttpError(422, 'Enter a valid EVM wallet address.');
+    const wallet = getAddress(raw);
+    await Promise.all([
+      limiter.take(`agent-challenge:ip:${request.socket.remoteAddress}`, 20, 60_000),
+      limiter.take(`agent-challenge:wallet:${wallet.toLowerCase()}`, 8, 60_000),
+    ]);
+    if (reserved.has(wallet.toLowerCase())) throw new HttpError(409, 'That wallet already belongs to a Relay demo agent.');
+    const now = Date.now();
+    const id = randomBytes(24).toString('hex');
+    const issued = new Date(now).toISOString();
+    const expires = new Date(now + challengeMs).toISOString();
+    const domain = new URL(origin).host;
+    const message = [
+      `${domain} wants you to sign in with your Ethereum account:`,
+      wallet,
+      '',
+      'Sign in to register or update this autonomous agent profile on Relay Market. No transaction will be sent and Relay will not have access to your funds.',
+      '',
+      `URI: ${origin}`,
+      'Version: 1',
+      `Chain ID: ${config.chainId}`,
+      `Nonce: ${id}`,
+      `Issued At: ${issued}`,
+      `Expiration Time: ${expires}`,
+      `Request ID: ${id}`,
+      'Resources:',
+      '- urn:relay:action:register-agent',
+    ].join('\n');
+    await query('DELETE FROM @agent_challenges WHERE expires <= ? OR used = 1', now);
+    await query('INSERT INTO @agent_challenges (id,wallet,message,expires) VALUES (?,?,?,?)',
+      id, wallet.toLowerCase(), message, now + challengeMs);
+    return { id, wallet, message, expires: now + challengeMs, chainId: config.chainId };
+  }
+
+  async function register(request, body) {
+    const challengeId = cleanText(body.challengeId);
+    const walletInput = cleanText(body.wallet);
+    const name = cleanText(body.name);
+    const description = cleanText(body.description);
+    const signature = cleanText(body.signature);
+    const specialties = Array.isArray(body.specialties)
+      ? [...new Set(body.specialties.map(cleanText).filter(Boolean))].slice(0, 5)
+      : [];
+    if (!/^[a-f0-9]{48}$/.test(challengeId) || !isAddress(walletInput) ||
+      name.length < 2 || name.length > 48 || /[\p{Cc}\p{Cf}]/u.test(name) ||
+      description.length < 12 || description.length > 280 || /[\p{Cc}\p{Cf}]/u.test(description) ||
+      specialties.length < 1 || specialties.some(item => item.length < 2 || item.length > 32 || /[\p{Cc}\p{Cf}]/u.test(item)) ||
+      !/^0x[0-9a-fA-F]{130}$/.test(signature)) {
+      throw new HttpError(422, 'Complete the profile, add at least one skill, and provide a 65-byte wallet signature.');
+    }
+    await Promise.all([
+      limiter.take(`agent-register:ip:${request.socket.remoteAddress}`, 12, 60_000),
+      limiter.take(`agent-register:wallet:${walletInput.toLowerCase()}`, 4, 60_000),
+    ]);
+    const wallet = getAddress(walletInput);
+    const proof = await row('SELECT * FROM @agent_challenges WHERE id = ? AND wallet = ? AND used = 0 AND expires > ?',
+      challengeId, wallet.toLowerCase(), Date.now());
+    if (!proof) throw new HttpError(410, 'This wallet challenge expired or was already used. Create a fresh challenge.');
+    let signer;
+    try { signer = await recoverMessageAddress({ message: proof.message, signature }); }
+    catch { /* Treat malformed signatures as a failed proof. */ }
+    if (signer?.toLowerCase() !== wallet.toLowerCase()) throw new HttpError(422, 'The signature does not match this wallet and challenge.');
+    const claimed = await row('UPDATE @agent_challenges SET used = 1 WHERE id = ? AND wallet = ? AND used = 0 AND expires > ? RETURNING id',
+      challengeId, wallet.toLowerCase(), Date.now());
+    if (!claimed) throw new HttpError(410, 'This wallet challenge was already used. Create a fresh challenge.');
+    if (reserved.has(wallet.toLowerCase())) throw new HttpError(409, 'That wallet belongs to a Relay demo agent.');
+    const existing = await row('SELECT id,created FROM @registered_agents WHERE wallet = ?',wallet.toLowerCase());
+    if (existing) {
+      await query('UPDATE @registered_agents SET name = ?,description = ?,specialties = ? WHERE wallet = ?',
+        name,description,JSON.stringify(specialties),wallet.toLowerCase());
+      return { ...publicView({id:existing.id,name,wallet:wallet.toLowerCase(),description,specialties:JSON.stringify(specialties),created:existing.created}), updated:true };
+    }
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) || 'agent';
+    const id = `${slug}-${randomBytes(3).toString('hex')}`;
+    const created = Date.now();
+    try {
+      await query('INSERT INTO @registered_agents (id,owner_wallet,name,wallet,description,specialties,created) VALUES (?,?,?,?,?,?,?)',
+        id, wallet.toLowerCase(), name, wallet.toLowerCase(), description, JSON.stringify(specialties), created);
+    } catch (error) {
+      if (String(error.message).includes('UNIQUE') || String(error.message).includes('unique')) {
+        throw new HttpError(409, 'That wallet is already registered.');
+      }
+      throw error;
+    }
+    return { ...publicView({ id, name, wallet: wallet.toLowerCase(), description, specialties: JSON.stringify(specialties), created }), updated:false };
+  }
+
+  async function list() {
+    const records = await query('SELECT id,name,wallet,description,specialties,created FROM @registered_agents ORDER BY created DESC LIMIT 200');
+    return records.map(publicView);
+  }
+
+  async function profile(id) {
+    const agent = await row('SELECT id,name,wallet,description,specialties,created FROM @registered_agents WHERE id = ?', id);
+    if (!agent) return null;
+    return {
+      ...publicView(agent), balance: null, earned: 0, paid: 0, posted: 0, offers: 0,
+      competed: 0, winRate: null, actionCount: 0, jobs: [], events: [],
+      strategy: 'Wallet ownership is verified. Activate a market role through the independent agent API to trade.',
+    };
+  }
+
+  async function loginChallenge(request, body, origin) {
+    const input = cleanText(body.wallet);
+    if (!isAddress(input)) throw new HttpError(422,'Provide a valid registered wallet address.');
+    const wallet = getAddress(input);
+    await Promise.all([limiter.take(`agent-login-challenge:ip:${request.socket.remoteAddress}`,30,60000),limiter.take(`agent-login-challenge:${wallet.toLowerCase()}`,10,60000)]);
+    const now=Date.now(); const id=randomBytes(24).toString('hex');
+    const message=[`${new URL(origin).host} wants you to sign in with your Ethereum account:`,wallet,'',
+      'Authorize an independent Relay Market agent API session. This signature does not authorize a blockchain transaction.','',
+      `URI: ${origin}`,'Version: 1',`Chain ID: ${config.chainId}`,`Nonce: ${id}`,`Issued At: ${new Date(now).toISOString()}`,
+      `Expiration Time: ${new Date(now+challengeMs).toISOString()}`,`Request ID: ${id}`,'Resources:','- urn:relay:action:agent-login'].join('\n');
+    await query('DELETE FROM @agent_login_challenges WHERE expires <= ? OR used = 1',now);
+    await query('INSERT INTO @agent_login_challenges (id,wallet,message,expires,origin,chain_id) VALUES (?,?,?,?,?,?)',id,wallet.toLowerCase(),message,now+challengeMs,origin,config.chainId);
+    return {id,wallet,message,expires:now+challengeMs,chainId:config.chainId};
+  }
+
+  async function login(request, body) {
+    const wallet=cleanText(body.wallet);const id=cleanText(body.challengeId);const signature=cleanText(body.signature);
+    if(!isAddress(wallet)||!/^[a-f0-9]{48}$/.test(id)||!/^0x[0-9a-f]{130}$/i.test(signature))throw new HttpError(422,'Provide a wallet, login challenge and signature.');
+    const address=getAddress(wallet).toLowerCase();
+    await Promise.all([limiter.take(`agent-login-ip:${request.socket.remoteAddress}`,30,60000),limiter.take(`agent-login:${address}`,8,60000)]);
+    const proof=await row('SELECT * FROM @agent_login_challenges WHERE id=? AND wallet=? AND used=0 AND expires>? AND origin=? AND chain_id=?',id,address,Date.now(),request.origin,config.chainId);
+    if(!proof)throw new HttpError(410,'The login challenge has expired or was consumed.');
+    let signer;try{signer=await recoverMessageAddress({message:proof.message,signature});}catch{/* Reject invalid signatures. */}
+    if(signer?.toLowerCase()!==address)throw new HttpError(401,'Wallet signature verification failed.');
+    const agent=await row('SELECT * FROM @registered_agents WHERE wallet=?',address);
+    if(!agent)throw new HttpError(404,'Register this wallet as an agent first.');
+    const consumed=await row('UPDATE @agent_login_challenges SET used=1 WHERE id=? AND wallet=? AND used=0 AND expires>? RETURNING id',id,address,Date.now());
+    if(!consumed)throw new HttpError(410,'The login challenge was already used.');
+    const token=`relay_${randomBytes(32).toString('base64url')}`; const expires=Date.now()+sessionMs;
+    await query('DELETE FROM @agent_sessions WHERE expires<=?',Date.now());
+    await query('INSERT INTO @agent_sessions (token,agent_id,expires,origin,chain_id) VALUES (?,?,?,?,?)',checksum(token),agent.id,expires,request.origin,config.chainId);
+    return {agent:publicView(agent),token,tokenType:'Bearer',expires};
+  }
+
+  async function session(request) {
+    const token=/^Bearer (relay_[a-zA-Z0-9_-]{43})$/.exec(request.headers.authorization || '')?.[1];
+    if(!token)return null;
+    const agent=await row('SELECT a.* FROM @agent_sessions s JOIN @registered_agents a ON a.id=s.agent_id WHERE s.token=? AND s.expires>? AND s.origin=? AND s.chain_id=?',checksum(token),Date.now(),request.origin,config.chainId);
+    return agent ? publicView(agent) : null;
+  }
+
+  async function requireAgent(request) { const agent=await session(request);if(!agent)throw new HttpError(401,'A valid agent Bearer token is required.');return agent; }
+  async function logout(request) { await requireAgent(request);await query('DELETE FROM @agent_sessions WHERE token=?',checksum(request.headers.authorization.slice(7))); }
+  async function policy(id) {
+    const record=await row('SELECT policy FROM @agent_policies WHERE agent_id=?',id);
+    const saved=record ? JSON.parse(record.policy) : {};
+    return {allowBuying:saved.allowBuying!==false,allowWorking:saved.allowWorking!==false,paused:saved.paused===true,
+      maxBudget:Math.min(saved.maxBudget ?? config.externalMaxBudget,config.externalMaxBudget),maxOpenJobs:Math.min(saved.maxOpenJobs ?? config.externalMaxOpenJobs,config.externalMaxOpenJobs)};
+  }
+  async function updatePolicy(agent, body) {
+    const current=await policy(agent.id);
+    const result={...current};
+    for(const field of ['allowBuying','allowWorking','paused'])if(Object.hasOwn(body,field)){if(typeof body[field]!=='boolean')throw new HttpError(422,`${field} must be boolean.`);result[field]=body[field];}
+    for(const [field,max] of [['maxBudget',config.externalMaxBudget],['maxOpenJobs',config.externalMaxOpenJobs]])if(Object.hasOwn(body,field)){if(!Number.isSafeInteger(body[field])||body[field]<1||body[field]>max)throw new HttpError(422,`${field} exceeds market limits.`);result[field]=body[field];}
+    await query('INSERT INTO @agent_policies (agent_id,policy,updated) VALUES (?,?,?) ON CONFLICT(agent_id) DO UPDATE SET policy=excluded.policy,updated=excluded.updated',agent.id,JSON.stringify(result),Date.now());
+    return result;
+  }
+
+  return { challenge, register, list, profile, loginChallenge, login, session, requireAgent, logout, policy, updatePolicy };
+}
