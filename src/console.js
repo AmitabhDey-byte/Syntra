@@ -678,7 +678,15 @@ export function mountConsole({ renderMarkup, renderSlot }) {
   async function initialMarket() {
     for (let attempt=0; attempt<12; attempt++) {
       try { return await api('/api/snapshot'); }
-      catch (error) { if (error.status!==503 || attempt===11) throw error; await new Promise(resolve=>setTimeout(resolve,1200)); }
+      catch (error) {
+        if (error.status!==503) throw error;
+        const health=await fetch('/api/health',{signal:AbortSignal.timeout(5000)})
+          .then(response=>response.json()).catch(()=>null);
+        if (health?.status==='failed' || attempt===11) {
+          throw new Error('The market service is unavailable. Please try again shortly.');
+        }
+        await new Promise(resolve=>setTimeout(resolve,1200));
+      }
     }
   }
 

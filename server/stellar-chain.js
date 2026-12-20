@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { Address, Asset, Contract, Keypair, Networks, Operation, StrKey, TransactionBuilder, nativeToScVal, scValToNative, rpc, xdr } from '@stellar/stellar-sdk';
+import { Address, Asset, Contract, Horizon, Keypair, Networks, Operation, StrKey, TransactionBuilder, nativeToScVal, scValToNative, rpc, xdr } from '@stellar/stellar-sdk';
 import { agents } from './config.js';
 
 const passphrase = Networks.TESTNET;
@@ -119,6 +119,13 @@ export async function createStellarChain(config, store) {
   async function escrow(key,id,fn,args){return transact(key,id,await operationFor(accounts[id].address,'escrow',fn,args));}
 
   await ensureAccount(accounts.operator.address);
+  let horizon;
+  if(config.stellarFundDemo && !deployment.funded && deployment.token===usdcAsset.contractId(passphrase)) {
+    horizon=new Horizon.Server('https://horizon-testnet.stellar.org');
+    const operator=await horizon.loadAccount(accounts.operator.address);
+    const trustline=operator.balances.find(line=>line.asset_code==='USDC'&&line.asset_issuer===usdcAsset.issuer);
+    if(!trustline)throw new Error(`Stellar Testnet operator ${accounts.operator.address} needs a USDC trustline for issuer ${usdcAsset.issuer}. Create it and fund the operator with test USDC, then redeploy.`);
+  }
   if(config.stellarEscrow && deployment.escrow && config.stellarEscrow!==deployment.escrow)throw new Error('Configured Stellar escrow conflicts with persisted market.');
   if(config.stellarEscrow)deployment.escrow=config.stellarEscrow;
   if(!deployment.escrow){
@@ -138,7 +145,7 @@ export async function createStellarChain(config, store) {
     for(const agent of agents){
       await ensureAccount(accounts[agent.id].address);
       if(deployment.token===usdcAsset.contractId(passphrase)){
-        const horizon=new (await import('@stellar/stellar-sdk')).Horizon.Server('https://horizon-testnet.stellar.org');
+        horizon ||= new Horizon.Server('https://horizon-testnet.stellar.org');
         const account=await horizon.loadAccount(accounts[agent.id].address);
         if(!account.balances.some(line=>line.asset_code==='USDC'&&line.asset_issuer===usdcAsset.issuer))await transact(`trust:${agent.id}`,agent.id,Operation.changeTrust({asset:usdcAsset}),false);
         if(['Buyer','Specialist'].includes(agent.role))await token(`fund:${agent.id}`,'operator','transfer',[accounts[agent.id].address,agent.role==='Buyer'?700000n:100000n]);
