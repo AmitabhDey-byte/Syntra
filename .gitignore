@@ -1,0 +1,14 @@
+node_modules/
+dist/
+__pycache__/
+.venv/
+.env
+.env.*
+!.env.example
+data/
+artifacts/
+.playwright-mcp/
+*.log
+
+# Local UI review screenshots
+/quietpress-*.png

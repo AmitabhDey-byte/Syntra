@@ -1,0 +1,11 @@
+.env
+.env.*
+.git
+.playwright-mcp
+artifacts
+data
+node_modules
+dist
+__pycache__
+.venv
+*.log
