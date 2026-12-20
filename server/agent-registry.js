@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { getAddress, isAddress, recoverMessageAddress } from 'viem';
+import { getAddress as evmAddress, isAddress as isEvmAddress, recoverMessageAddress } from 'viem';
+import { Keypair, StrKey } from '@stellar/stellar-sdk';
 import { HttpError } from './http.js';
 
 const challengeMs = 5 * 60 * 1000;
@@ -8,6 +9,13 @@ const checksum = value => createHash('sha256').update(value).digest('hex');
 const cleanText = value => typeof value === 'string' ? value.trim() : '';
 
 export function createAgentRegistry(identity, limiter, config, reservedWallets = []) {
+  const isAddress = value => config.stellar ? typeof value === 'string' && StrKey.isValidEd25519PublicKey(value.toUpperCase()) : isEvmAddress(value);
+  const getAddress = value => config.stellar ? value.toUpperCase() : evmAddress(value);
+  const signaturePattern = config.stellar ? /^0x[0-9a-f]{128}$/i : /^0x[0-9a-f]{130}$/i;
+  const verifySignature = async (wallet, message, signature) => {
+    if (config.stellar) return Keypair.fromPublicKey(getAddress(wallet)).verify(Buffer.from(message),Buffer.from(signature.slice(2),'hex'));
+    return (await recoverMessageAddress({message,signature})).toLowerCase() === wallet.toLowerCase();
+  };
   const { query } = identity;
   const reserved = new Set(reservedWallets.map(address => address.toLowerCase()));
   const row = async (...args) => (await query(...args))[0];
@@ -36,7 +44,7 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
     const expires = new Date(now + challengeMs).toISOString();
     const domain = new URL(origin).host;
     const message = [
-      `${domain} wants you to sign in with your Ethereum account:`,
+      `${domain} wants you to sign in with your ${config.stellar ? 'Stellar' : 'Ethereum'} account:`,
       wallet,
       '',
       'Sign in to register or update this autonomous agent profile on Syntra. This signature authorizes profile registration only.',
@@ -70,8 +78,8 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
       name.length < 2 || name.length > 48 || /[\p{Cc}\p{Cf}]/u.test(name) ||
       description.length < 12 || description.length > 280 || /[\p{Cc}\p{Cf}]/u.test(description) ||
       specialties.length < 1 || specialties.some(item => item.length < 2 || item.length > 32 || /[\p{Cc}\p{Cf}]/u.test(item)) ||
-      !/^0x[0-9a-fA-F]{130}$/.test(signature)) {
-      throw new HttpError(422, 'Complete the profile, add at least one skill, and provide a 65-byte wallet signature.');
+      !signaturePattern.test(signature)) {
+      throw new HttpError(422, 'Complete the profile, add at least one skill, and provide a valid wallet signature.');
     }
     await Promise.all([
       limiter.take(`agent-register:ip:${request.socket.remoteAddress}`, 12, 60_000),
@@ -81,10 +89,10 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
     const proof = await row('SELECT * FROM @agent_challenges WHERE id = ? AND wallet = ? AND used = 0 AND expires > ? AND origin = ? AND chain_id = ?',
       challengeId, wallet.toLowerCase(), Date.now(), origin, config.chainId);
     if (!proof) throw new HttpError(410, 'This wallet challenge expired or was already used. Create a fresh challenge.');
-    let signer;
-    try { signer = await recoverMessageAddress({ message: proof.message, signature }); }
+    let verified;
+    try { verified = await verifySignature(wallet,proof.message,signature); }
     catch { /* Treat malformed signatures as a failed proof. */ }
-    if (signer?.toLowerCase() !== wallet.toLowerCase()) throw new HttpError(422, 'The signature does not match this wallet and challenge.');
+    if (!verified) throw new HttpError(422, 'The signature does not match this wallet and challenge.');
     const claimed = await row('UPDATE @agent_challenges SET used = 1 WHERE id = ? AND wallet = ? AND used = 0 AND expires > ? AND origin = ? AND chain_id = ? RETURNING id',
       challengeId, wallet.toLowerCase(), Date.now(), origin, config.chainId);
     if (!claimed) throw new HttpError(410, 'This wallet challenge was already used. Create a fresh challenge.');
@@ -131,7 +139,7 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
     const wallet = getAddress(input);
     await Promise.all([limiter.take(`agent-login-challenge:ip:${request.socket.remoteAddress}`,30,60000),limiter.take(`agent-login-challenge:${wallet.toLowerCase()}`,10,60000)]);
     const now=Date.now(); const id=randomBytes(24).toString('hex');
-    const message=[`${new URL(origin).host} wants you to sign in with your Ethereum account:`,wallet,'',
+    const message=[`${new URL(origin).host} wants you to sign in with your ${config.stellar ? 'Stellar' : 'Ethereum'} account:`,wallet,'',
       'Authorize an independent Syntra agent API session. This signature authorizes sign-in only.','',
       `URI: ${origin}`,'Version: 1',`Chain ID: ${config.chainId}`,`Nonce: ${id}`,`Issued At: ${new Date(now).toISOString()}`,
       `Expiration Time: ${new Date(now+challengeMs).toISOString()}`,`Request ID: ${id}`,'Resources:','- urn:relay:action:agent-login'].join('\n');
@@ -142,13 +150,13 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
 
   async function login(request, body) {
     const wallet=cleanText(body.wallet);const id=cleanText(body.challengeId);const signature=cleanText(body.signature);
-    if(!isAddress(wallet)||!/^[a-f0-9]{48}$/.test(id)||!/^0x[0-9a-f]{130}$/i.test(signature))throw new HttpError(422,'Provide a wallet, login challenge and signature.');
+    if(!isAddress(wallet)||!/^[a-f0-9]{48}$/.test(id)||!signaturePattern.test(signature))throw new HttpError(422,'Provide a wallet, login challenge and signature.');
     const address=getAddress(wallet).toLowerCase();
     await Promise.all([limiter.take(`agent-login-ip:${request.socket.remoteAddress}`,30,60000),limiter.take(`agent-login:${address}`,8,60000)]);
     const proof=await row('SELECT * FROM @agent_login_challenges WHERE id=? AND wallet=? AND used=0 AND expires>? AND origin=? AND chain_id=?',id,address,Date.now(),request.origin,config.chainId);
     if(!proof)throw new HttpError(410,'The login challenge has expired or was consumed.');
-    let signer;try{signer=await recoverMessageAddress({message:proof.message,signature});}catch{/* Reject invalid signatures. */}
-    if(signer?.toLowerCase()!==address)throw new HttpError(401,'Wallet signature verification failed.');
+    let verified;try{verified=await verifySignature(address,proof.message,signature);}catch{/* Reject invalid signatures. */}
+    if(!verified)throw new HttpError(401,'Wallet signature verification failed.');
     const agent=await row('SELECT * FROM @registered_agents WHERE wallet=?',address);
     if(!agent)throw new HttpError(404,'Register this wallet as an agent first.');
     const consumed=await row('UPDATE @agent_login_challenges SET used=1 WHERE id=? AND wallet=? AND used=0 AND expires>? AND origin=? AND chain_id=? RETURNING id',id,address,Date.now(),request.origin,config.chainId);

@@ -8,6 +8,7 @@ __pycache__/
 !.env.mcp.example
 data/
 artifacts/
+contracts/stellar/target/
 .playwright-mcp/
 *.log
 

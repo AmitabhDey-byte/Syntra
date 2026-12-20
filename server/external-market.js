@@ -172,7 +172,7 @@ export function createExternalMarket(chain, store, market, registry, limiter) {
       try { transaction = await chain.prepareExternal(agent.address, contract, fn, args); }
       catch { fail(409, 'The wallet or contract cannot execute this action. Check funds, allowance and current job state.'); }
       const intent = {id,requestId:input.requestId,agent:agent.id,address:agent.address,agentProfile:agent,action,job:job?.key,payload,
-        fingerprint,transaction,status:'prepared',created:Date.now(),expiresAt:Math.min(Date.now()+120_000,job ? job.deadline*1000 : Infinity),attempts:0};
+        fingerprint,transaction,status:'prepared',created:Date.now(),expiresAt:Math.min(Date.now()+120_000,transaction.expiresAt||Infinity,job ? job.deadline*1000 : Infinity),attempts:0};
       if (draft) state.jobs.push(draft);
       state.agentIntents[id] = intent;
       store.save();
@@ -204,7 +204,7 @@ export function createExternalMarket(chain, store, market, registry, limiter) {
         if (policy.paused || !policy.allowWorking || !role.specialist || role.suspended) fail(409, 'The selected specialist is unavailable.');
       }
       const raw = input.rawTransaction;
-      if (typeof raw !== 'string' || !/^0x[0-9a-fA-F]+$/.test(raw) || raw.length > 12000) fail(422, 'Provide a signed serialized EVM transaction.');
+      if (typeof raw !== 'string' || !(config.stellar ? /^[a-zA-Z0-9+/]+={0,2}$/.test(raw) : /^0x[0-9a-fA-F]+$/.test(raw)) || raw.length > 12000) fail(422, 'Provide a signed serialized transaction for the configured network.');
       let hash;
       try { hash = await chain.validateExternal(raw, intent.transaction, agent.address); }
       catch { fail(422, 'The signed transaction does not match this wallet and prepared action.'); }
@@ -278,7 +278,10 @@ export function createExternalMarket(chain, store, market, registry, limiter) {
     } catch (error) {
       intent.status = 'retrying'; intent.error = 'Awaiting transaction confirmation or RPC recovery.';
       const nonce = await chain.publicClient.getTransactionCount({address:intent.address}).catch(()=>null);
-      if (nonce !== null && nonce > intent.transaction.nonce) { intent.status='failed'; intent.error='The wallet nonce was consumed by another transaction.'; }
+      if (nonce !== null && nonce > BigInt(intent.transaction.nonce)) { intent.status='failed'; intent.error='The wallet transaction sequence was consumed by another transaction.'; }
+      if (config.stellar && nonce !== null && nonce < BigInt(intent.transaction.nonce) && Date.now() > intent.transaction.expiresAt + 30000) {
+        intent.status='failed'; intent.error='The signed Stellar transaction expired before consuming its sequence.';
+      }
       if (intent.status==='failed' && intent.action==='post') { const job=state.jobs.find(item=>item.key===intent.job); if(job?.status==='preparing')job.status='skipped'; }
     }
     intent.nextAttempt=Date.now()+Math.min(30_000,1000*2**Math.min(intent.attempts,5)); store.save();

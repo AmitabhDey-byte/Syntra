@@ -1,7 +1,7 @@
 /** Syntra Prime is a supervisor. It observes the market and resumes authorized
  * engine work, but has no wallet or authority to select winners or release funds. */
-export function createRelayPrime(market, engine, store, services, config) {
-  let timer, running;
+export function createRelayPrime(market, engine, store, services, config, payments) {
+  let timer, running, reconciliation;
   const monitor = async () => {
     const now=Date.now();
     const snapshot=market.snapshot();
@@ -9,6 +9,11 @@ export function createRelayPrime(market, engine, store, services, config) {
     const ranker=market.rankings();
     const incidents=[];
     const recommendations=[];
+    const paymentBudget=payments?.budgetSummary?.()||{};
+    if(paymentBudget.pending){
+      incidents.push({level:'warning',kind:'payment-reconciliation',count:paymentBudget.pending,message:'Signed Stellar payments await a definitive ledger result; their funds remain reserved.'});
+      if(!reconciliation)reconciliation=payments.reconcilePending().catch(error=>console.error(`[prime payment] ${error.message}`)).finally(()=>{reconciliation=null;});
+    }
     const active=store.state.jobs.filter(job=>!['settled','refunded','skipped','preparing'].includes(job.status));
     for(const job of active){
       const secondsLeft=Math.floor(job.deadline-now/1000);
@@ -36,7 +41,7 @@ export function createRelayPrime(market, engine, store, services, config) {
     const recovery=health.staleActions.some(action=>['queued','broadcast','retrying'].includes(action.status)) || incidents.some(incident=>incident.kind==='expired-job');
     if(recovery)void engine.pump();
     const report={id:'relay-prime',name:'Syntra Prime',role:'Orchestrator / supervisor',revision:store.state.seq,checkedAt:new Date(now).toISOString(),
-      status:incidents.length?'attention':'healthy',engine:health,market:{active:active.length,settled:snapshot.stats.settled,swarms:snapshot.stats.swarms,network:snapshot.network.name},
+      status:incidents.length?'attention':'healthy',engine:{...health,payments:paymentBudget},market:{active:active.length,settled:snapshot.stats.settled,swarms:snapshot.stats.swarms,network:snapshot.network.name},
       incidents:incidents.slice(0,50),recommendations:recommendations.slice(0,50),
       recovery:recovery?'Authorized action reconciliation requested.':'Monitoring normally.',
       permissions:['observe','recommend','reconcile-authorized-actions']};
@@ -47,7 +52,7 @@ export function createRelayPrime(market, engine, store, services, config) {
   function tick(){if(!running)running=monitor().catch(error=>console.error(`[prime] ${error.message}`)).finally(()=>{running=null;});return running;}
   return {
     start(){if(timer)return;void tick();timer=setInterval(tick,10000).unref();},
-    async stop(){clearInterval(timer);timer=undefined;await running;},
+    async stop(){clearInterval(timer);timer=undefined;await running;await reconciliation;},
     async report(){
       const previous=store.state.prime;
       if(previous?.revision===store.state.seq && Date.now()-Date.parse(previous.checkedAt)<10000) return previous;

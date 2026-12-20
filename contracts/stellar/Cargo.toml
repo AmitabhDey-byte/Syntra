@@ -1,0 +1,17 @@
+[package]
+name = "syntra-escrow"
+version = "0.1.0"
+edition = "2021"
+[lib]
+crate-type = ["cdylib", "rlib"]
+[dependencies]
+soroban-sdk = "=25.3.2"
+[dev-dependencies]
+soroban-sdk = { version = "=25.3.2", features = ["testutils"] }
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

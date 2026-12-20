@@ -3,6 +3,7 @@
 .git
 .playwright-mcp
 artifacts
+contracts/stellar/target
 data
 node_modules
 dist

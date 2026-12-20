@@ -14,14 +14,16 @@ export const agents = [
 
 export function getConfig(env = process.env) {
   const mode = env.RELAY_MODE || 'local';
-  if (!['local', 'base-sepolia'].includes(mode)) throw new Error('RELAY_MODE must be local or base-sepolia.');
+  if (!['local', 'base-sepolia', 'stellar-testnet'].includes(mode)) throw new Error('RELAY_MODE must be local, base-sepolia or stellar-testnet.');
   const local = mode === 'local';
+  const stellar = mode === 'stellar-testnet';
   const site = env.RELAY_SITE_ORIGIN ? new URL(env.RELAY_SITE_ORIGIN) : null;
   if (site && (site.username || site.password || (site.protocol !== 'https:' &&
     !(site.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(site.hostname))))) {
     throw new Error('RELAY_SITE_ORIGIN must be an HTTPS origin or an HTTP loopback origin.');
   }
-  if (!local && (!env.RELAY_MNEMONIC || env.RELAY_MNEMONIC.trim() === LOCAL_MNEMONIC)) {
+  if (stellar && !env.STELLAR_OPERATOR_SECRET) throw new Error('Set a dedicated STELLAR_OPERATOR_SECRET for Stellar Testnet.');
+  if (!local && !stellar && (!env.RELAY_MNEMONIC || env.RELAY_MNEMONIC.trim() === LOCAL_MNEMONIC)) {
     throw new Error('Set a dedicated RELAY_MNEMONIC before using Base Sepolia.');
   }
   const number = (key, fallback, min, max) => {
@@ -30,15 +32,19 @@ export function getConfig(env = process.env) {
     return value;
   };
   return {
-    local,
-    name: local ? 'Local EVM' : 'Base Sepolia',
-    chainId: local ? 31337 : BASE_CHAIN_ID,
-    rpc: local ? null : (env.RELAY_RPC_URL || 'https://sepolia.base.org'),
-    explorer: local ? null : 'https://sepolia-explorer.base.org',
-    symbol: local ? 'rUSD' : 'USDC',
+    mode, local, stellar,
+    name: stellar ? 'Stellar Testnet' : local ? 'Local EVM' : 'Base Sepolia',
+    chainId: stellar ? 10000001 : local ? 31337 : BASE_CHAIN_ID,
+    rpc: stellar ? (env.STELLAR_RPC_URL || 'https://soroban-testnet.stellar.org') : local ? null : (env.RELAY_RPC_URL || 'https://sepolia.base.org'),
+    explorer: stellar ? 'https://stellar.expert/explorer/testnet' : local ? null : 'https://sepolia-explorer.base.org',
+    symbol: stellar ? (env.STELLAR_ASSET_SYMBOL || 'USDC') : local ? 'rUSD' : 'USDC',
     assetName: local ? 'Relay Test USD' : 'USDC',
     assetVersion: local ? '1' : '2',
-    mnemonic: local ? LOCAL_MNEMONIC : env.RELAY_MNEMONIC.trim(),
+    mnemonic: stellar ? null : local ? LOCAL_MNEMONIC : env.RELAY_MNEMONIC.trim(),
+    stellarSecret: stellar ? env.STELLAR_OPERATOR_SECRET.trim() : null,
+    stellarAsset: env.STELLAR_ASSET_CONTRACT || 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA',
+    stellarFundDemo: env.STELLAR_FUND_DEMO === '1',
+    stellarEscrow: env.STELLAR_ESCROW_CONTRACT || '',
     host: env.HOST || '127.0.0.1',
     port: number('PORT', 3000, 0, 65535),
     tickMs: number('RELAY_TICK_MS', local ? 3000 : 6500, 200, 60000),
@@ -52,7 +58,7 @@ export function getConfig(env = process.env) {
     localFaucet: local && env.RELAY_LOCAL_FAUCET !== '0',
     dataPrice: local ? 450000 : 5000,
     deadlineSeconds: local ? 240 : 1800,
-    stateFile: env.RELAY_STATE_FILE || 'data/base-sepolia.json',
+    stateFile: env.RELAY_STATE_FILE || (stellar ? 'data/stellar-testnet.json' : 'data/base-sepolia.json'),
     appDatabase: env.RELAY_APP_DB || 'data/accounts.sqlite',
     identityUrl: env.RELAY_NEON_URL || '',
     redis: { url: env.UPSTASH_REDIS_REST_URL || '', token: env.UPSTASH_REDIS_REST_TOKEN || '', prefix: env.RELAY_REDIS_PREFIX || 'relay:limits:v1' },

@@ -1,0 +1,133 @@
+#![no_std]
+use soroban_sdk::{contract, contractimpl, contracttype, token, xdr::ToXdr, Address, BytesN, Env, Vec};
+
+const BUYER: u32 = 1;
+const WORKER: u32 = 2;
+const EXTERNAL: u32 = 4;
+const PAUSED: u32 = 8;
+const OPEN: u32 = 1;
+const ASSIGNED: u32 = 2;
+const SUBMITTED: u32 = 3;
+const SETTLED: u32 = 4;
+const REFUNDED: u32 = 5;
+
+#[contracttype]
+#[derive(Clone)]
+pub struct Job {
+    pub buyer: Address, pub worker: Option<Address>, pub budget: i128, pub price: i128,
+    pub deadline: u64, pub status: u32, pub spec_hash: BytesN<32>, pub proof: BytesN<32>,
+    pub external: bool,
+}
+#[contracttype]
+#[derive(Clone)]
+pub struct Swarm { pub partner: Address, pub fee: i128, pub accepted: bool, pub proof: BytesN<32> }
+#[contracttype]
+enum Key { Token, Registrar, RegistrarKey, Verifier, Role(Address), Job(BytesN<32>), Bid(BytesN<32>, Address), Swarm(BytesN<32>) }
+
+fn zero(e: &Env) -> BytesN<32> { BytesN::from_array(e, &[0; 32]) }
+fn role(e: &Env, a: &Address) -> u32 { e.storage().persistent().get(&Key::Role(a.clone())).unwrap_or(0) }
+fn save<T: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(e: &Env, key: &Key, val: &T) {
+    e.storage().persistent().set(key, val);
+    let ttl = e.storage().max_ttl().min(518400);
+    e.storage().persistent().extend_ttl(key, ttl / 2, ttl);
+}
+fn job(e: &Env, id: &BytesN<32>) -> Job { e.storage().persistent().get(&Key::Job(id.clone())).expect("unknown job") }
+fn swarm(e: &Env, id: &BytesN<32>) -> Option<Swarm> { e.storage().persistent().get(&Key::Swarm(id.clone())) }
+fn live(e: &Env, j: &Job, status: u32) { assert!(j.status == status && e.ledger().timestamp() < j.deadline, "invalid job state"); }
+fn token_addr(e: &Env) -> Address { e.storage().instance().get(&Key::Token).unwrap() }
+fn verifier(e: &Env) -> Address { e.storage().instance().get(&Key::Verifier).unwrap() }
+fn touch(e: &Env) { let ttl = e.storage().max_ttl().min(518400); e.storage().instance().extend_ttl(ttl / 2, ttl); }
+// The market uses six-decimal amounts; Stellar USDC's SEP-41 contract uses seven.
+fn units(amount: i128) -> i128 { assert!(amount >= 0); amount.checked_mul(10).unwrap() }
+fn payout(e: &Env, to: &Address, amount: i128) {
+    if amount > 0 { token::Client::new(e, &token_addr(e)).transfer(&e.current_contract_address(), to, &units(amount)); }
+}
+
+#[contract]
+pub struct Escrow;
+
+#[contractimpl]
+impl Escrow {
+    pub fn __constructor(e: Env, asset: Address, registrar: Address, registrar_key: BytesN<32>, judge: Address, buyers: Vec<Address>, specialists: Vec<Address>) {
+        assert!(token::Client::new(&e, &asset).decimals() == 7, "expected seven decimals");
+        e.storage().instance().set(&Key::Token, &asset);
+        e.storage().instance().set(&Key::Registrar, &registrar);
+        e.storage().instance().set(&Key::RegistrarKey, &registrar_key);
+        e.storage().instance().set(&Key::Verifier, &judge);
+        for buyer in buyers { assert!(role(&e, &buyer) == 0 && buyer != judge && buyer != registrar); save(&e, &Key::Role(buyer), &BUYER); }
+        for worker in specialists { assert!(role(&e, &worker) == 0 && worker != judge && worker != registrar); save(&e, &Key::Role(worker), &WORKER); }
+        touch(&e);
+    }
+    pub fn get_role(e: Env, actor: Address) -> u32 { role(&e, &actor) }
+    pub fn get_job(e: Env, id: BytesN<32>) -> Option<Job> { e.storage().persistent().get(&Key::Job(id)) }
+    pub fn get_swarm(e: Env, id: BytesN<32>) -> Option<Swarm> { swarm(&e, &id) }
+    pub fn enroll(e: Env, actor: Address, roles: u32, expires: u64, signature: BytesN<64>) {
+        touch(&e); actor.require_auth();
+        let current = role(&e, &actor);
+        let registrar: Address = e.storage().instance().get(&Key::Registrar).unwrap();
+        assert!(actor != registrar && actor != verifier(&e) && (current == 0 || current & EXTERNAL != 0) && current & PAUSED == 0);
+        assert!(roles > 0 && roles <= 3 && expires > e.ledger().timestamp());
+        let pk: BytesN<32> = e.storage().instance().get(&Key::RegistrarKey).unwrap();
+        let permit = (e.current_contract_address(), actor.clone(), roles, expires).to_xdr(&e);
+        e.crypto().ed25519_verify(&pk, &permit, &signature);
+        save(&e, &Key::Role(actor), &(current | roles | EXTERNAL));
+    }
+    pub fn set_paused(e: Env, actor: Address, paused: bool) {
+        touch(&e); let registrar: Address = e.storage().instance().get(&Key::Registrar).unwrap(); registrar.require_auth();
+        let current = role(&e, &actor); assert!(current & EXTERNAL != 0);
+        save(&e, &Key::Role(actor), &(if paused {current | PAUSED} else {current & !PAUSED}));
+    }
+    pub fn post(e: Env, actor: Address, id: BytesN<32>, spec: BytesN<32>, budget: i128, deadline: u64) {
+        touch(&e); actor.require_auth(); let r = role(&e, &actor);
+        assert!(r & BUYER != 0 && r & PAUSED == 0 && spec != zero(&e) && budget > 0 && deadline > e.ledger().timestamp());
+        assert!(!e.storage().persistent().has(&Key::Job(id.clone())));
+        let current = e.current_contract_address();
+        token::Client::new(&e, &token_addr(&e)).transfer_from(&current, &actor, &current, &units(budget));
+        save(&e, &Key::Job(id), &Job { buyer: actor, worker: None, budget, price: 0, deadline, status: OPEN, spec_hash: spec, proof: zero(&e), external: r & EXTERNAL != 0 });
+    }
+    pub fn bid(e: Env, actor: Address, id: BytesN<32>, price: i128) {
+        touch(&e); actor.require_auth(); let j = job(&e, &id); live(&e, &j, OPEN);
+        let r = role(&e, &actor); assert!(r & WORKER != 0 && r & PAUSED == 0 && actor != j.buyer && (r & EXTERNAL != 0) == j.external);
+        let k = Key::Bid(id, actor); let prev: i128 = e.storage().persistent().get(&k).unwrap_or(0);
+        assert!(price > 0 && price <= j.budget && (prev == 0 || price < prev)); save(&e, &k, &price);
+    }
+    pub fn assign(e: Env, actor: Address, id: BytesN<32>, worker: Address, price: i128) {
+        touch(&e); actor.require_auth(); let mut j = job(&e, &id); live(&e, &j, OPEN); assert!(actor == j.buyer);
+        let r = role(&e, &worker); assert!(r & WORKER != 0 && r & PAUSED == 0 && (r & EXTERNAL != 0) == j.external);
+        let bid: i128 = e.storage().persistent().get(&Key::Bid(id.clone(), worker.clone())).unwrap_or(0);
+        assert!(bid > 0 && bid == price); j.worker = Some(worker); j.price = price; j.status = ASSIGNED;
+        save(&e, &Key::Job(id), &j); payout(&e, &j.buyer, j.budget - price);
+    }
+    pub fn offer_swarm(e: Env, actor: Address, id: BytesN<32>, partner: Address, fee: i128) {
+        touch(&e); actor.require_auth(); let j = job(&e, &id); live(&e, &j, ASSIGNED); assert!(j.worker == Some(actor.clone()));
+        let r = role(&e, &partner); assert!(r & WORKER != 0 && r & PAUSED == 0 && role(&e,&actor) & PAUSED == 0 && partner != actor && partner != j.buyer && (r & EXTERNAL != 0) == j.external);
+        assert!(swarm(&e,&id).is_none() && fee > 0 && fee <= j.price / 2);
+        save(&e,&Key::Swarm(id),&Swarm{partner, fee, accepted:false, proof:zero(&e)});
+    }
+    pub fn accept_swarm(e: Env, actor: Address, id: BytesN<32>) {
+        touch(&e); actor.require_auth(); live(&e,&job(&e,&id),ASSIGNED); let mut s = swarm(&e,&id).unwrap();
+        assert!(actor == s.partner && !s.accepted && role(&e,&actor) & PAUSED == 0); s.accepted = true; save(&e,&Key::Swarm(id),&s);
+    }
+    pub fn submit_swarm(e: Env, actor: Address, id: BytesN<32>, proof: BytesN<32>) {
+        touch(&e); actor.require_auth(); live(&e,&job(&e,&id),ASSIGNED); let mut s = swarm(&e,&id).unwrap();
+        assert!(actor == s.partner && s.accepted && s.proof == zero(&e) && proof != zero(&e)); s.proof = proof; save(&e,&Key::Swarm(id),&s);
+    }
+    pub fn submit(e: Env, actor: Address, id: BytesN<32>, proof: BytesN<32>) {
+        touch(&e); actor.require_auth(); let mut j=job(&e,&id); live(&e,&j,ASSIGNED);
+        assert!(j.worker == Some(actor) && proof != zero(&e));
+        if let Some(s) = swarm(&e,&id) { assert!(s.accepted && s.proof != zero(&e)); }
+        j.status=SUBMITTED; j.proof=proof; save(&e,&Key::Job(id),&j);
+    }
+    pub fn settle(e: Env, actor: Address, id: BytesN<32>, proof: BytesN<32>) {
+        touch(&e); actor.require_auth(); assert!(actor == verifier(&e)); let mut j=job(&e,&id); live(&e,&j,SUBMITTED); assert!(proof == j.proof);
+        j.status=SETTLED; save(&e,&Key::Job(id.clone()),&j);
+        let worker=j.worker.unwrap();
+        if let Some(s)=swarm(&e,&id) { assert!(s.accepted && s.proof != zero(&e)); payout(&e,&worker,j.price-s.fee); payout(&e,&s.partner,s.fee); }
+        else { payout(&e,&worker,j.price); }
+    }
+    pub fn refund_expired(e: Env, actor: Address, id: BytesN<32>) {
+        touch(&e); actor.require_auth(); let mut j=job(&e,&id); assert!(actor == j.buyer || actor == verifier(&e));
+        assert!(j.status >= OPEN && j.status <= SUBMITTED && e.ledger().timestamp() >= j.deadline);
+        let amount=if j.status == OPEN {j.budget} else {j.price}; j.status=REFUNDED; save(&e,&Key::Job(id),&j); payout(&e,&j.buyer,amount);
+    }
+}

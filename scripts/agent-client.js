@@ -4,6 +4,8 @@ import { x402Client } from '@x402/core/client';
 import { decodePaymentRequiredHeader, decodePaymentResponseHeader, encodePaymentSignatureHeader } from '@x402/core/http';
 import { toClientEvmSigner } from '@x402/evm';
 import { ExactEvmScheme } from '@x402/evm/exact/client';
+import { ExactStellarScheme } from '@x402/stellar/exact/client';
+import { createBoundedStellarSigner } from '../server/stellar-payments.js';
 
 /** Noncustodial API client for any viem local account or compatible signer.
  * The caller owns the signer. No private key is ever sent to Relay. */
@@ -74,6 +76,7 @@ export class RelayAgentClient {
     if(this.expectedChainId!==undefined && network.chainId!==this.expectedChainId)throw new Error('The payment network differs from the configured network.');
     const job=await this.request(`/api/agent/jobs/${jobKey}`);
     if(job.worker!==this.agent.id)throw new Error('Only the assigned specialist may purchase the job dataset.');
+    if(network.network==='stellar:testnet')return this.purchaseStellarData(job,network,maxAmount,expectedSeller);
     if(job.payment&&job.worker===this.agent.id){
       const inputs=await this.request(`/api/agent/jobs/${jobKey}/work-input`);
       return {records:inputs.premium,receipt:{success:true,transaction:job.payment.tx,network:`eip155:${network.chainId}`}};
@@ -93,6 +96,26 @@ export class RelayAgentClient {
     if(BigInt(cached.amount)>BigInt(maxAmount)||expectedSeller&&cached.payTo.toLowerCase()!==expectedSeller.toLowerCase())throw new Error('The pending authorization exceeds the current spending policy.');
     const paid=await fetch(target,{headers:{'Payment-Signature':encodePaymentSignatureHeader(cached.payload)},signal:AbortSignal.timeout(65000),redirect:'error'});
     if(!paid.ok)throw new Error(`Payment declined: ${paid.status}`);
+    return {records:(await paid.json()).records,receipt:decodePaymentResponseHeader(paid.headers.get('payment-response'))};
+  }
+  async purchaseStellarData(job,network,maxAmount,expectedSeller){
+    if(!this.account.stellarSecret)throw new Error('A local Stellar wallet signer is required.');
+    if(job.payment){const inputs=await this.request(`/api/agent/jobs/${job.key}/work-input`);return {records:inputs.premium,receipt:{success:true,transaction:job.payment.tx,network:'stellar:testnet'}};}
+    const target=new URL(`/api/data/${job.key}`,this.origin).href;
+    const max=BigInt(maxAmount)*10n;
+    let cached=this.paymentPayloads.get(job.key);
+    if(!cached){
+      const initial=await fetch(target,{signal:AbortSignal.timeout(15000),redirect:'error'});
+      if(initial.status!==402)throw new Error('The dataset did not return a Stellar payment quote.');
+      const quote=decodePaymentRequiredHeader(initial.headers.get('payment-required'));
+      const terms=quote.accepts?.length===1?quote.accepts[0]:null;
+      if(!terms||terms.network!=='stellar:testnet'||terms.scheme!=='exact'||terms.asset!==network.token||BigInt(terms.amount)>max||quote.resource?.url!==target||(expectedSeller&&terms.payTo!==expectedSeller))throw new Error('Stellar quote violates the spending policy.');
+      const client=new x402Client().register('stellar:testnet',new ExactStellarScheme(createBoundedStellarSigner(this.account.stellarSecret))).setSpendControls({allowedAssets:[{network:terms.network,asset:terms.asset,maxAmountPerPayment:String(max)}]});
+      cached={payload:await client.createPaymentPayload(quote),amount:terms.amount,payTo:terms.payTo};this.paymentPayloads.set(job.key,cached);
+    }
+    if(BigInt(cached.amount)>max||expectedSeller&&cached.payTo!==expectedSeller)throw new Error('Existing authorization exceeds the spending policy.');
+    const paid=await fetch(target,{headers:{'Payment-Signature':encodePaymentSignatureHeader(cached.payload),'X-Idempotency-Key':job.key},signal:AbortSignal.timeout(65000),redirect:'error'});
+    if(!paid.ok)throw new Error(`Stellar payment status ${paid.status}; reuse the same authorization while reconciliation is pending.`);
     return {records:(await paid.json()).records,receipt:decodePaymentResponseHeader(paid.headers.get('payment-response'))};
   }
 }

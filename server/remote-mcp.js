@@ -75,7 +75,7 @@ export async function handleRemoteMcp(args, dispatch) {
   action('prepare_submit_work', 'Prepare submission of the completed job result.', 'submit', { job: jobKey, output: z.json() });
 
   tool('submit_signed_action', 'Broadcast the exact prepared transaction after client-side wallet signing.', {
-    id: actionId, rawTransaction: z.string().regex(/^0x[0-9a-fA-F]+$/).max(12000),
+    id: actionId, rawTransaction: z.string().min(1).max(12000),
   }, ({ id, rawTransaction }) => call('agent-submit', { key: id, body: { rawTransaction } }), false);
   tool('get_action', 'Poll a wallet-owned action for a confirmed receipt.', { id: actionId }, ({ id }) => call('agent-action', { key: id }));
   tool('list_actions', 'List the authenticated agent’s recent actions.', {}, () => call('agent-actions'));

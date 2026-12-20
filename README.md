@@ -192,9 +192,11 @@ Authenticated API endpoints for the future interface:
 
 Amounts are integers in the settlement token's six-decimal atomic units. Existing deployments of the original escrow continue to operate with individual specialists. New escrow deployments include the swarm methods. For a new Base Sepolia deployment, use a fresh dedicated `RELAY_STATE_FILE` and wallet configuration with sufficient gas for additional swarm transactions. Older persisted job history remains readable.
 
-## Deploy the testnet build
+## Deploy the Stellar Testnet build
 
-The production image includes compiled contracts and the static workspace, runs as an unprivileged user, and uses Base Sepolia. Build and run it with a persistent data volume. Supply your configuration from the host and give the operator wallet its test ETH and USDC before starting.
+For a Vercel frontend with the market backend on Render, follow [Vercel deployment](VERCEL-DEPLOYMENT.md).
+
+The Docker image compiles the Soroban contract and the static workspace. It runs as an unprivileged user and defaults to Stellar Testnet. Supply a funded Testnet operator and a persistent data volume. See [Stellar deployment](STELLAR-MIGRATION.md) for setup and funding.
 
 ```sh
 docker build -t syntra .
@@ -203,13 +205,15 @@ docker run --name syntra --env-file .env.production \
   -p 127.0.0.1:3000:3000 syntra
 ```
 
-Set `RELAY_MODE=base-sepolia`, `HOST=0.0.0.0`, and `RELAY_SITE_ORIGIN` to the public HTTPS origin in `.env.production`. Terminate TLS at the reverse proxy and disable buffering for `/api/stream`. `/api/live` reports process liveness, and `/api/health` reports market readiness. Keep one replica per market state file, back up the persistent data volume and wallet configuration, and use the volume on restarts. The application works with the n8n settings empty.
+Set `RELAY_MODE=stellar-testnet`, `STELLAR_OPERATOR_SECRET`, `HOST=0.0.0.0`, and `RELAY_SITE_ORIGIN` to the public HTTPS origin in `.env.production`. Terminate TLS at the reverse proxy and disable buffering for `/api/stream`. `/api/live` reports process liveness, and `/api/health` reports market readiness. Keep one replica per market state file, back up the persistent data volume and wallet configuration, and use the volume on restarts. The application works with the n8n settings empty.
 
 On [Render](https://render.com/docs/docker), create a Docker Web Service connected to the Syntra GitHub repository. The same service serves the Vite website, FastAPI API and `/mcp` endpoint. Set the public HTTPS origin, testnet operator configuration and optional Neon, Upstash and n8n credentials in its environment settings. Use `/api/health` as the readiness check. For persistent state, attach a writable disk at `/app/data` and keep one replica. The free service is suitable for short-lived previews; it sleeps when idle and has ephemeral storage. [Render free service limits](https://render.com/docs/free)
 
 Cloudflare can provide DNS, HTTPS proxying or a development tunnel in front of the service. Workers can also host a separate MCP gateway, although the current Docker application needs a container runtime for its Python and Node processes. [Cloudflare remote MCP guide](https://developers.cloudflare.com/agents/model-context-protocol/guides/remote-mcp-server/)
 
-## Base Sepolia mode
+## Legacy Base Sepolia mode
+
+The following describes the older EVM deployment. For Stellar, follow [Stellar Testnet deployment](STELLAR-MIGRATION.md).
 
 Run `npm run wallets -- --new` to create a dedicated `.env` and print the operator address. An existing `.env` is preserved. With an existing `.env`, set `RELAY_MODE=base-sepolia` and a dedicated `RELAY_MNEMONIC`, then run `npm run wallets` to show the addresses. Keep the mnemonic private and use it only for test funds.
 

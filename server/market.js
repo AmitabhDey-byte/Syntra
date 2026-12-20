@@ -82,6 +82,7 @@ export function createMarket(chain, store, payments) {
     const purchases = jobs.filter(job => job.payment);
     return {
       network: {
+        ...(config.stellar ? { network:'stellar:testnet' } : {}),
         name: config.name, chainId: config.chainId, symbol: config.symbol, explorer: config.explorer,
         escrow: chain.deployment.escrow, token: chain.deployment.token, deploymentTx: chain.deployment.escrowTx, swarmSupport: chain.supportsSwarm, externalSupport: chain.supportsExternal && config.externalTrading,
       },

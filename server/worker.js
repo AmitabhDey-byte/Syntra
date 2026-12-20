@@ -1,5 +1,5 @@
 // Private domain worker. FastAPI owns the public HTTP interface; the worker
-// retains the EVM and x402 SDKs, durable identity services and automation outbox.
+// retains the blockchain and x402 SDKs, durable identity services and automation outbox.
 import { createInterface } from 'node:readline';
 import { agents, getConfig } from './config.js';
 import { accountsFor, createChain } from './chain.js';
@@ -18,6 +18,8 @@ import { createExternalMarket } from './external-market.js';
 import { createRelayPrime } from './prime.js';
 import { createMarketServices } from './market-services.js';
 import { stellarStatus } from './stellar-network.js';
+import { createStellarChain, stellarAccounts } from './stellar-chain.js';
+import { makeStellarPayments } from './stellar-payments.js';
 import { handleRemoteMcp } from './remote-mcp.js';
 
 // stdout is reserved for newline-delimited JSON messages.
@@ -30,7 +32,7 @@ const identity = await createIdentityStore(db, config.identityUrl);
 const profiles = await createProfiles(db, identity);
 const limiter = createLimiter(identity, config.redis);
 const accounts = createAccounts(identity, limiter, config);
-const registry = createAgentRegistry(identity, limiter, config, Object.values(accountsFor(config.mnemonic)).map(account => account.address));
+const registry = createAgentRegistry(identity, limiter, config, Object.values(config.stellar ? stellarAccounts(config.stellarSecret) : accountsFor(config.mnemonic)).map(account => account.address));
 const oauth = createOAuth(identity, accounts, limiter, config);
 const support = createSupport(identity, limiter);
 const automations = createAutomations(db, config);
@@ -176,15 +178,15 @@ async function dispatch(operation, args) {
 
 const ready = (async () => {
   try {
-    chain = await createChain(config, store);
+    chain = await (config.stellar ? createStellarChain(config,store) : createChain(config, store));
     if (stopping) return;
-    payments = makePayments(chain, store, origin, key => store.state.jobs.find(job => job.key === key), async(job,payment)=>{
+    payments = (config.stellar ? makeStellarPayments : makePayments)(chain, store, origin, key => store.state.jobs.find(job => job.key === key), async(job,payment)=>{
       market.recordExternal(job,'x402',job.worker,'Independent specialist purchased the committed Index dataset.',payment);
       await market.updateBalances([job.worker,'index']);store.save();market.notify();
     });
     market = createMarket(chain, store, payments);
     external = createExternalMarket(chain,store,market,registry,limiter);
-    prime = createRelayPrime(market,external,store,services,config);
+    prime = createRelayPrime(market,external,store,services,config,payments);
     services.attach(market);
     external.start();prime.start();
     const capture = (event, job) => {

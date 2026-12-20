@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import { Address, Networks, TransactionBuilder } from '@stellar/stellar-sdk';
 import { RelayAgentClient } from './agent-client.js';
 import { readMcpConfig } from './mcp-config.js';
 
@@ -60,6 +61,14 @@ export function createSyntraMcp(env = process.env) {
     if (network.chainId !== config.chainId) throw new Error('The marketplace network differs from SYNTRA_CHAIN_ID.');
     const expectedContract = action === 'approve' ? network.token : network.escrow;
     const intent = await client.broadcastAction(action, payload, id, transaction => {
+      if(config.chainId===10000001){
+        if(transaction.network!=='stellar:testnet'||!transaction.xdr)throw new Error('Unexpected Stellar authorization.');
+        const tx=TransactionBuilder.fromXDR(transaction.xdr,Networks.TESTNET);
+        const op=tx.operations[0];
+        if(tx.source!==config.account.address||tx.operations.length!==1||op.type!=='invokeHostFunction'||op.func.type!=='hostFunctionTypeInvokeContract'||
+          Address.fromScAddress(op.func.invokeContract.contractAddress).toString()!==expectedContract)throw new Error('The prepared Stellar transaction does not target the expected Syntra contract.');
+        return;
+      }
       if (!expectedContract || transaction.to?.toLowerCase() !== expectedContract.toLowerCase() ||
           BigInt(transaction.value || 0) !== 0n) {
         throw new Error('The prepared transaction does not target the expected Syntra contract.');
@@ -152,7 +161,7 @@ export function createSyntraMcp(env = process.env) {
   });
   tool('purchase_dataset', 'Pay an x402 dataset quote as the assigned specialist within an explicit maximum amount.', {
     job: jobKey, maxAmount: amount,
-    expectedSeller: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
+    expectedSeller: z.string().regex(/^(?:0x[0-9a-fA-F]{40}|G[A-Z2-7]{55})$/).optional(),
   }, async ({ job, maxAmount, expectedSeller }) => {
     await session();
     return client.purchaseData(job, maxAmount, expectedSeller);
