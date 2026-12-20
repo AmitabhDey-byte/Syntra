@@ -1,0 +1,236 @@
+// Private domain worker. FastAPI owns the public HTTP interface; the worker
+// retains the EVM and x402 SDKs, durable identity services and automation outbox.
+import { createInterface } from 'node:readline';
+import { agents, getConfig } from './config.js';
+import { accountsFor, createChain } from './chain.js';
+import { openStore } from './storage.js';
+import { createMarket } from './market.js';
+import { makePayments } from './payments.js';
+import { createAccounts, normalizeEmail, openAppDatabase, validEmail } from './accounts.js';
+import { createIdentityStore } from './identity.js';
+import { HttpError } from './http.js';
+import { createLimiter } from './limits.js';
+import { createOAuth } from './oauth.js';
+import { createProfiles, createSupport } from './people.js';
+import { createAutomations } from './automations.js';
+import { createAgentRegistry } from './agent-registry.js';
+import { createExternalMarket } from './external-market.js';
+import { createRelayPrime } from './prime.js';
+import { createMarketServices } from './market-services.js';
+import { stellarStatus } from './stellar-network.js';
+
+// stdout is reserved for newline-delimited JSON messages.
+console.log = (...args) => console.error(...args);
+const send = message => process.stdout.write(`${JSON.stringify(message)}\n`);
+const config = getConfig();
+const store = openStore(config.local ? null : config.stateFile);
+const db = openAppDatabase(config.appDatabase);
+const identity = await createIdentityStore(db, config.identityUrl);
+const profiles = await createProfiles(db, identity);
+const limiter = createLimiter(identity, config.redis);
+const accounts = createAccounts(identity, limiter, config);
+const registry = createAgentRegistry(identity, limiter, config, Object.values(accountsFor(config.mnemonic)).map(account => account.address));
+const oauth = createOAuth(identity, accounts, limiter, config);
+const support = createSupport(identity, limiter);
+const automations = createAutomations(db, config);
+const services = await createMarketServices(config,store);
+const email = normalizeEmail(config.supportEmail);
+let chain, market, payments, external, prime, startupError, stopping = false;
+const origin = process.env.RELAY_INTERNAL_ORIGIN || `http://127.0.0.1:${config.port}`;
+
+function requireMarket() {
+  if (!market) throw new HttpError(503, 'The chain is starting.');
+  return market;
+}
+function requireEngine() { if(!external)throw new HttpError(503,'The independent agent engine is starting.');return external; }
+
+const result = (body, status = 200, headers = {}) => ({ body, status, headers });
+const found = (value, message) => value ? result(value) : result({ error: message }, 404);
+const requireUser = request => accounts.requireUser(request);
+
+async function dispatch(operation, args) {
+  const request = { headers: args.headers || {}, origin:args.origin, socket: { remoteAddress: args.address || 'unknown' } };
+  const body = args.body || {};
+  const query = new URLSearchParams(args.query || '');
+  switch (operation) {
+    case 'health': return result({ status: startupError ? 'failed' : market ? 'ready' : 'starting' }, market && !startupError ? 200 : 503);
+    case 'session': return result({ authenticated: Boolean(await accounts.session(request)) });
+    case 'account': {
+      const user = await accounts.session(request);
+      if (!user) return result({ user: null, follows: [], profile: null, connections: [], providers: oauth.options() });
+      const [follows, profile, connections] = await Promise.all([accounts.following(user.id), profiles.own(user), accounts.connections(user.id)]);
+      const { sessionKey, ...display } = user;
+      return result({ user: display, follows, profile, connections, providers: oauth.options() });
+    }
+    case 'login':
+    case 'register': {
+      const auth = await accounts.authenticate(request, operation, body);
+      return result({ user: auth.user }, operation === 'register' ? 201 : 200, { 'Set-Cookie': auth.cookie });
+    }
+    case 'logout': return result({ user: null }, 200, { 'Set-Cookie': await accounts.signOut(request) });
+    case 'recover': await accounts.recover(request, body); return result({ recovered: true });
+    case 'profile': return result({ profile: await profiles.update(await requireUser(request), body) });
+    case 'password': {
+      await accounts.changePassword(await requireUser(request), body.current, body.password);
+      return result({ user: null }, 200, { 'Set-Cookie': await accounts.signOut(request) });
+    }
+    case 'recovery-key': return result({ key: await accounts.issueRecovery(await requireUser(request), body.current) }, 201);
+    case 'follow': {
+      const user = await requireUser(request);
+      const { kind, item, enabled } = body;
+      const validAgent = kind === 'agent' && typeof item === 'string' && (agents.some(agent => agent.id === item) || await registry.profile(item));
+      const validJob = kind === 'job' && typeof item === 'string' && /^0x[a-f0-9]{64}$/.test(item);
+      if ((!validAgent && !validJob) || typeof enabled !== 'boolean' || (enabled && validJob && !market?.detail(item))) throw new HttpError(422, 'Unknown watchlist item.');
+      return result({ follows: await accounts.follow(user.id, kind, item, enabled) });
+    }
+    case 'oauth-start': {
+      const auth = await oauth.start(request, args.provider, args.origin, body, body.link === true ? await accounts.session(request) : null);
+      return result({ location: auth.location }, 200, { 'Set-Cookie': auth.cookie });
+    }
+    case 'oauth-callback': {
+      try {
+        const auth = await oauth.complete(request, args.provider, args.origin, query);
+        return result(null, 303, { Location: auth.location, 'Set-Cookie': auth.cookies });
+      } catch (error) {
+        const detail = error instanceof HttpError ? error.message : 'Sign-in could not be completed. Try again.';
+        return result(null, 303, { Location: `/sign-in?providerError=${encodeURIComponent(detail)}`, 'Set-Cookie': [oauth.clear()] });
+      }
+    }
+    case 'site': return result({ supportEmail: validEmail(email) ? email : null });
+    case 'contact': return result({ reference: await support.submit(request, body, await accounts.session(request)) }, 201);
+    case 'person': return found(await profiles.visible(args.key, await accounts.session(request)), 'This profile is private or unavailable.');
+    case 'agent-challenge': return result(await registry.challenge(request, body, args.origin));
+    case 'agent-register': return result({ agent: await registry.register(request, body) }, 201);
+    case 'agent-login-challenge': return result(await registry.loginChallenge(request,body,args.origin));
+    case 'agent-login': {
+      const session=await registry.login(request,body);const active=store.state.participants?.[session.agent.id];
+      if(active){Object.assign(active,{name:session.agent.name,description:session.agent.description,specialties:session.agent.specialties});store.save();market?.notify();}
+      return result(session);
+    }
+    case 'agent-logout': await registry.logout(request);return result({revoked:true});
+    case 'agent-me': {
+      const agent=await registry.requireAgent(request);const current=requireMarket().profile(agent.id) || agent;
+      return result({agent:current,policy:await registry.policy(agent.id),network:requireMarket().snapshot().network,engine:requireEngine().summary(),services:services.status()});
+    }
+    case 'agent-policy': {
+      const agent=await registry.requireAgent(request);const policy=await registry.updatePolicy(agent,body);const active=store.state.participants?.[agent.id];
+      if(active){Object.assign(active,{paused:policy.paused,allowWorking:policy.allowWorking});store.save();market?.notify();}return result(policy);
+    }
+    case 'agent-faucet': return result(await requireEngine().faucet(await registry.requireAgent(request)));
+    case 'agent-templates': await registry.requireAgent(request);return result({items:requireEngine().templates()});
+    case 'agent-jobs': await registry.requireAgent(request);query.set('lane','external');return result(requireMarket().browseJobs(query));
+    case 'agent-job': {
+      await registry.requireAgent(request);const job=requireMarket().detail(args.key);
+      return found(job?.external?job:null,'External job not found.');
+    }
+    case 'agent-work-input': return result(requireEngine().workInput(await registry.requireAgent(request),args.key));
+    case 'agent-prepare': return result(await requireEngine().prepare(await registry.requireAgent(request),body),201);
+    case 'agent-submit': return result(await requireEngine().submit(await registry.requireAgent(request),args.key,body),202);
+    case 'agent-action': return result(requireEngine().action(await registry.requireAgent(request),args.key));
+    case 'agent-actions': return result({items:requireEngine().actions(await registry.requireAgent(request))});
+    case 'agent-evidence': await registry.requireAgent(request);return found(await services.evidence(args.key),'Market evidence not found.');
+    case 'agent-prime': await registry.requireAgent(request);return result(await prime?.report() || {status:'starting'});
+    case 'prime': return result(await prime?.report() || {status:'starting'});
+    case 'stellar-status': {
+      try { return result(await stellarStatus()); }
+      catch { return result({error:'Stellar Testnet RPC is unavailable.'},503); }
+    }
+    case 'services': return result(services.status());
+    case 'automations': return result(automations.list(await requireUser(request)));
+    case 'automation-test': {
+      const user = await requireUser(request);
+      await Promise.all([limiter.take(`n8n-test:${user.id}:${args.pipeline}`, 1, 10000), limiter.take('n8n-test:global', 12, 60000)]);
+      return result({ id: automations.test(args.pipeline, user) }, 202);
+    }
+    case 'snapshot': return result(await services.cached('snapshot',store.state.seq,()=>requireMarket().snapshot()));
+    case 'economy': return result(await services.cached('economy',store.state.seq,()=>requireMarket().economy()));
+    case 'negotiations': return result(await services.cached('negotiations',store.state.seq,()=>({ items: requireMarket().negotiations() })));
+    case 'negotiation': return found(requireMarket().negotiation(args.key), 'Negotiation not found.');
+    case 'swarms': return result(await services.cached('swarms',store.state.seq,()=>({ items: requireMarket().swarms() })));
+    case 'swarm': return found(requireMarket().swarm(args.key), 'Swarm not found.');
+    case 'agents': return result({ demo: requireMarket().snapshot().agents.filter(agent=>!agent.registered), registered: (await registry.list()).map(agent=>requireMarket().profile(agent.id)||agent) });
+    case 'agent': return found(requireMarket().profile(args.key) || await registry.profile(args.key), 'Agent not found.');
+    case 'jobs': return result(requireMarket().browseJobs(query));
+    case 'job': return found(requireMarket().detail(args.key), 'Job not found.');
+    case 'ledger': return result(requireMarket().ledger(query, Boolean(args.exportAll)));
+    case 'data': requireMarket(); return await payments.serve(args.key, request.headers['payment-signature']);
+    case 'receipt': {
+      requireMarket();
+      const { key } = args;
+      if (store.state.deployment.escrowTx !== key && !store.state.events.some(event => event.tx === key)) return found(null, 'Receipt not found.');
+      const receipt = await chain.receiptFor(key);
+      return found(receipt && { tx: receipt.transactionHash, block: Number(receipt.blockNumber), status: receipt.status,
+        from: receipt.from, to: receipt.to, contract: receipt.contractAddress, gasUsed: receipt.gasUsed.toString() }, 'Receipt not found.');
+    }
+    default: throw new HttpError(404, 'Route not found.');
+  }
+}
+
+const ready = (async () => {
+  try {
+    chain = await createChain(config, store);
+    if (stopping) return;
+    payments = makePayments(chain, store, origin, key => store.state.jobs.find(job => job.key === key), async(job,payment)=>{
+      market.recordExternal(job,'x402',job.worker,'Independent specialist purchased the committed Index dataset.',payment);
+      await market.updateBalances([job.worker,'index']);store.save();market.notify();
+    });
+    market = createMarket(chain, store, payments);
+    external = createExternalMarket(chain,store,market,registry,limiter);
+    prime = createRelayPrime(market,external,store,services,config);
+    services.attach(market);
+    external.start();prime.start();
+    const capture = (event, job) => {
+      try { automations.capture(event, job, config, store.state); }
+      catch (error) { console.error(`[n8n queue] ${error.message}`); }
+    };
+    market.updates.on('confirmed', capture);
+    market.updates.on('change', () => send({ event: 'snapshot', data: market.snapshot() }));
+    const indexed = new Map(store.state.jobs.map(job => [job.key, job]));
+    for (const event of store.state.events) capture(event, indexed.get(event.job));
+    await market.start();
+    if (stopping) market.stop();
+    send({ event: 'snapshot', data: market.snapshot() });
+  } catch (error) {
+    startupError = error;
+    console.error(`[market startup] ${error.shortMessage || error.message}`);
+  }
+})();
+
+let closing;
+function close() {
+  return closing ||= (async () => {
+    stopping = true;
+    market?.stop();
+    await prime?.stop();
+    await external?.stop();
+    await market?.drained();
+    await ready;
+    await automations.stop();
+    await services.close();
+    db.close();
+    chain?.close();
+  })();
+}
+
+const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+input.on('line', async line => {
+  let message;
+  try {
+    message = JSON.parse(line);
+    if (message.operation === 'shutdown') {
+      await close();
+      send({ id: message.id, ...result(null) });
+      input.close();
+      process.stdin.pause();
+      return;
+    }
+    send({ id: message.id, ...await dispatch(message.operation, message.args || {}) });
+  } catch (error) {
+    const status = error instanceof HttpError ? error.status : 502;
+    if (status === 502) console.error(`[worker] ${error.shortMessage || error.message}`);
+    send({ id: message?.id, ...result({ error: status === 502 ? 'The request could not be completed. Try again shortly.' : error.message }, status) });
+  }
+});
+input.on('close', () => { void close(); });
+for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => { void close().finally(() => process.exit()); });
+send({ event: 'ready', secureCookie: Boolean(config.secureCookie), local: config.local, siteOrigin: config.siteOrigin });
