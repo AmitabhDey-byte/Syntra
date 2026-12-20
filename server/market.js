@@ -3,6 +3,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { agents } from './config.js';
 import { deliver, digest, makeTask, mergeSwarm, swarmTask, verify } from './work.js';
 import { economyGraph, negotiationView } from './intelligence.js';
+import { createMarketRanker } from './matching.js';
 
 const terminal = new Set(['settled', 'refunded', 'skipped']);
 const specialists = agents.filter(agent => agent.role === 'Specialist');
@@ -54,6 +55,9 @@ export function createMarket(chain, store, payments) {
   }
 
   const allAgents = () => [...agents.map(agent => ({ ...agent, address: chain.accounts[agent.id].address })), ...Object.values(state.participants)];
+  const rankings = () => createMarketRanker(state, allAgents().map(agent => ({
+    ...agent, specialties: specialties[agent.id] || agent.specialties || [],
+  })), { dataPrice: config.dataPrice });
   const allocateNumber = () => { state.jobSequence++; store.save(); return state.jobSequence; };
 
   function jobView(job, detailed = false) {
@@ -64,6 +68,7 @@ export function createMarket(chain, store, payments) {
     }
     return detailed ? {
       ...view, output, timeline: state.events.filter(event => job.timeline.includes(event.id)),
+      ...(job.status === 'open' ? { selection: rankings().rank(job) } : {}),
     } : { ...view, spec: undefined, timeline: undefined };
   }
 
@@ -268,9 +273,8 @@ export function createMarket(chain, store, payments) {
         record(job, counter ? 'counter' : 'bid', agent.id, counter ? 'Countered the leading bid.' : 'Offered to complete the job.', { from: agent.id, to: job.buyer, amount: price, decision, ...placed });
         return;
       }
-      const unique = new Map(job.bids.map(bid => [bid.agent, bid]));
-      const score = bid => bid.price * (1 - recent(bid.agent, job.categoryIndex).winRate * 0.1);
-      const winner = [...unique.values()].sort((a, b) => score(a) - score(b) || a.agent.localeCompare(b.agent))[0];
+      const selection = rankings().rank(job);
+      const winner = selection.ranking[0];
       if (!winner) return;
       const assigned = await chain.escrow(`${key}:assign`, job.buyer, 'assign', [key, chain.accounts[winner.agent].address, BigInt(winner.price)]);
       job.status = 'assigned';
@@ -278,8 +282,7 @@ export function createMarket(chain, store, payments) {
       job.price = winner.price;
       job.transactions.assign = assigned.tx;
       await updateBalances([job.buyer]);
-      const ranking = [...unique.values()].map(bid => ({ agent: bid.agent, price: bid.price, winRate: Math.round(recent(bid.agent, job.categoryIndex).winRate * 100), adjustedCost: Math.round(score(bid)) })).sort((a, b) => a.adjustedCost - b.adjustedCost);
-      record(job, 'assigned', job.buyer, `Hired ${specialists.find(agent => agent.id === job.worker).name} after comparing price and track record.`, { from: job.buyer, to: job.worker, amount: job.price, ranking, ...assigned });
+      record(job, 'assigned', job.buyer, `Hired ${specialists.find(agent => agent.id === job.worker).name} after comparing price, verified completion history and availability.`, { from: job.buyer, to: job.worker, amount: job.price, ranking: selection.ranking, selectionPolicy: selection.policy, ...assigned });
       return;
     }
 
@@ -413,7 +416,7 @@ export function createMarket(chain, store, payments) {
     };
   }
 
-  return { start, stop, step, snapshot, updates, profile, browseJobs, ledger, recordExternal: record, updateBalances, finishExternal: finish, allocateNumber, notify: () => updates.emit('change'),
+  return { start, stop, step, snapshot, updates, profile, browseJobs, ledger, rankings, recordExternal: record, updateBalances, finishExternal: finish, allocateNumber, notify: () => updates.emit('change'),
     negotiations: () => state.jobs.filter(job => !['preparing','skipped'].includes(job.status)).slice(-90).reverse().map(job => negotiationView(job, state.events)),
     negotiation: key => { const job = state.jobs.find(item => item.key === key && !['preparing','skipped'].includes(item.status)); return job ? negotiationView(job, state.events) : null; },
     swarms: () => state.jobs.filter(job => job.swarm && job.swarm.status !== 'planning').slice(-90).reverse().map(job => jobView(job)),

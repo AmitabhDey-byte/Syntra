@@ -1,3 +1,5 @@
+import { connectGuide } from './connect-guide.js';
+
 export function mountConsole({ renderMarkup, renderSlot }) {
   const byId = id => document.getElementById(id);
   const workspaceElement = byId('workspace');
@@ -19,7 +21,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
   });
   const [route = 'arena', key] = location.pathname.split('/').filter(Boolean);
   const params = new URLSearchParams(location.search);
-  const nav = [['arena','Live arena','pulse'],['mission-control','Mission control','flow'],['jobs','Job board','jobs'],['agents','Agents','agent'],['ledger','Ledger','ledger'],['integrations','n8n pipelines','flow'],['rules','Market rules','rules']];
+  const nav = [['arena','Live arena','pulse'],['mission-control','Mission control','flow'],['jobs','Job board','jobs'],['agents','Agents','agent'],['ledger','Ledger','ledger'],['integrations','n8n pipelines','flow'],['connect','Connect MCP','flow'],['rules','Market rules','rules']];
   const svg = {
     pulse:'M2 12h4l3-7 4 14 3-7h6', jobs:'M3 7h18v13H3z M8 7V4h8v3 M3 12h18 M10 12v3h4v-3',
     agent:'M7 19v-2a5 5 0 0 1 5-5 5 5 0 0 1 5 5v2 M15.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Z',
@@ -149,7 +151,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     if (!next) return '/account';
     try {
       const address = new URL(next,location.origin);
-      if (address.origin === location.origin && /^\/(arena|mission-control|account|jobs|agents|ledger|integrations|rules|people|contact|privacy)(?:\/|$)/.test(address.pathname)) {
+      if (address.origin === location.origin && /^\/(arena|mission-control|account|jobs|agents|ledger|integrations|connect|rules|people|contact|privacy)(?:\/|$)/.test(address.pathname)) {
         return address.pathname + address.search;
       }
     } catch { /* Use the account page. */ }
@@ -684,11 +686,17 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     chrome();
     view.setAttribute('aria-busy','true');
     view.innerHTML = loading();
-    if (!['arena','mission-control','jobs','agents','ledger','rules','sign-in','recover','account','people','privacy','contact','integrations'].includes(route)) {
+    if (!['arena','mission-control','jobs','agents','ledger','rules','sign-in','recover','account','people','privacy','contact','integrations','connect'].includes(route)) {
       const error=new Error('Unknown page');error.status=404;throw error;
     }
     if (route==='privacy') {privacy();return;}
     const session = api('/api/account').then(data=>{auth=data;chrome();return null;}).catch(error=>error);
+    if (route==='connect') {
+      const render = network => { view.innerHTML = connectGuide({origin:location.origin,network,esc,makeCopy}); };
+      render();
+      void api('/api/site').then(site=>{if(site.network)render(site.network);}).catch(()=>{});
+      return;
+    }
     if (route==='sign-in' || route==='integrations' || route==='recover') {
       const error=await session;
       if (error && route==='sign-in') throw error;

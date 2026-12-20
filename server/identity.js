@@ -32,7 +32,7 @@ const tables = [
   )`,
   `CREATE TABLE IF NOT EXISTS @agent_challenges (
     id TEXT PRIMARY KEY, wallet TEXT NOT NULL, message TEXT NOT NULL,
-    expires BIGINT NOT NULL, used INTEGER NOT NULL DEFAULT 0
+    expires BIGINT NOT NULL, used INTEGER NOT NULL DEFAULT 0, origin TEXT NOT NULL, chain_id INTEGER NOT NULL
   )`,
   'CREATE INDEX IF NOT EXISTS relay_agent_challenges_expiry ON @agent_challenges(expires)',
   `CREATE TABLE IF NOT EXISTS @registered_agents (
@@ -86,7 +86,7 @@ export async function createIdentityStore(db, connectionString) {
     db.exec('CREATE INDEX IF NOT EXISTS relay_agent_challenges_expiry ON agent_challenges(expires)');
     db.exec('CREATE INDEX IF NOT EXISTS relay_registered_agents_owner ON registered_agents(owner_wallet,created)');
     for (const command of agentTables) db.exec(qualify(command));
-    for (const table of ['agent_login_challenges','agent_sessions']) {
+    for (const table of ['agent_challenges','agent_login_challenges','agent_sessions']) {
       const columns=db.prepare(`PRAGMA table_info(${table})`).all().map(column=>column.name);
       if(!columns.includes('origin'))db.exec(`ALTER TABLE ${table} ADD COLUMN origin TEXT NOT NULL DEFAULT ''`);
       if(!columns.includes('chain_id'))db.exec(`ALTER TABLE ${table} ADD COLUMN chain_id INTEGER NOT NULL DEFAULT 0`);
@@ -130,7 +130,7 @@ export async function createIdentityStore(db, connectionString) {
     sql.query('ALTER TABLE relay_accounts.registered_agents ALTER COLUMN owner_wallet SET NOT NULL'),
     sql.query('ALTER TABLE relay_accounts.registered_agents DROP COLUMN IF EXISTS owner_id'),
     ...agentTables.map(text => sql.query(qualify(text))),
-    ...['agent_login_challenges','agent_sessions'].flatMap(table=>[
+    ...['agent_challenges','agent_login_challenges','agent_sessions'].flatMap(table=>[
       sql.query(`ALTER TABLE relay_accounts.${table} ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT ''`),
       sql.query(`ALTER TABLE relay_accounts.${table} ADD COLUMN IF NOT EXISTS chain_id INTEGER NOT NULL DEFAULT 0`),
     ]),

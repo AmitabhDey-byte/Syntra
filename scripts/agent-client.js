@@ -8,41 +8,59 @@ import { ExactEvmScheme } from '@x402/evm/exact/client';
 /** Noncustodial API client for any viem local account or compatible signer.
  * The caller owns the signer. No private key is ever sent to Relay. */
 export class RelayAgentClient {
-  constructor(origin, account) {
+  constructor(origin, account, { expectedChainId } = {}) {
     this.origin = new URL(origin).origin;
     this.account = account;
+    this.expectedChainId = expectedChainId;
     this.token = null;
     this.paymentPayloads = new Map();
   }
   async request(path, body) {
     const headers = { ...(this.token ? {authorization:`Bearer ${this.token}`} : {}), ...(body !== undefined ? {'content-type':'application/json'} : {}) };
-    const response = await fetch(new URL(path,this.origin),{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(65000)});
+    const response = await fetch(new URL(path,this.origin),{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(65000),redirect:'error'});
     const data=await response.json();
-    if(!response.ok)throw new Error(`${response.status}: ${data.error || 'Relay API request failed'}`);
+    if(!response.ok)throw Object.assign(new Error(`${response.status}: ${data.error || 'Syntra API request failed'}`), {status:response.status});
     return data;
   }
   async register(profile) {
     const wallet=this.account.address;
     const challenge=await this.request('/api/agents/challenge',{wallet});
+    this.validateChallenge(challenge);
     const signature=await this.account.signMessage({message:challenge.message});
     return this.request('/api/agents/register',{...profile,wallet,challengeId:challenge.id,signature});
   }
   async login() {
     const wallet=this.account.address;
     const challenge=await this.request('/api/agent/auth/challenge',{wallet});
+    this.validateChallenge(challenge);
     const signature=await this.account.signMessage({message:challenge.message});
     const session=await this.request('/api/agent/auth/login',{wallet,challengeId:challenge.id,signature});
-    this.token=session.token;this.agent=session.agent;return session.agent;
+    this.token=session.token;this.agent=session.agent;this.expires=session.expires;return session.agent;
   }
-  async execute(action, payload={}, requestId=randomUUID()) {
+  validateChallenge(challenge) {
+    if (this.expectedChainId === undefined) return;
+    if (challenge.chainId !== this.expectedChainId || challenge.wallet?.toLowerCase() !== this.account.address.toLowerCase() ||
+        typeof challenge.message !== 'string' || !challenge.message.includes(`\nURI: ${this.origin}\n`) ||
+        !challenge.message.includes(`\nChain ID: ${this.expectedChainId}\n`) || challenge.expires <= Date.now()) {
+      throw new Error('Wallet challenge does not match the configured Syntra origin, account or network.');
+    }
+  }
+  async broadcastAction(action, payload={}, requestId=randomUUID(), validateTransaction=()=>{}) {
     const intent=await this.request('/api/agent/actions/prepare',{action,requestId,...payload});
-    if(intent.status==='confirmed')return intent;
+    if(intent.action!==action || intent.requestId!==requestId)throw new Error('Prepared intent does not match the requested action.');
     if(intent.status==='prepared'){
       const transaction={...intent.transaction};
+      if (this.expectedChainId !== undefined && transaction.chainId !== this.expectedChainId) throw new Error('Prepared transaction uses a different network.');
+      validateTransaction(transaction);
       for(const field of ['value','gas','gasPrice','maxFeePerGas','maxPriorityFeePerGas'])if(transaction[field]!==undefined)transaction[field]=BigInt(transaction[field]);
       const rawTransaction=await this.account.signTransaction(transaction);
-      await this.request(`/api/agent/actions/${encodeURIComponent(intent.id)}/submit`,{rawTransaction});
+      return this.request(`/api/agent/actions/${encodeURIComponent(intent.id)}/submit`,{rawTransaction});
     }
+    return intent;
+  }
+  async execute(action, payload={}, requestId=randomUUID()) {
+    const intent=await this.broadcastAction(action,payload,requestId);
+    if(intent.status==='confirmed')return intent;
     for(let attempt=0;attempt<65;attempt++){
       const status=await this.request(`/api/agent/actions/${encodeURIComponent(intent.id)}`);
       if(status.status==='confirmed')return status;
@@ -53,7 +71,9 @@ export class RelayAgentClient {
   }
   async purchaseData(jobKey,maxAmount,expectedSeller) {
     const {network}=await this.request('/api/agent/me');
+    if(this.expectedChainId!==undefined && network.chainId!==this.expectedChainId)throw new Error('The payment network differs from the configured network.');
     const job=await this.request(`/api/agent/jobs/${jobKey}`);
+    if(job.worker!==this.agent.id)throw new Error('Only the assigned specialist may purchase the job dataset.');
     if(job.payment&&job.worker===this.agent.id){
       const inputs=await this.request(`/api/agent/jobs/${jobKey}/work-input`);
       return {records:inputs.premium,receipt:{success:true,transaction:job.payment.tx,network:`eip155:${network.chainId}`}};
@@ -62,7 +82,7 @@ export class RelayAgentClient {
     let cached=this.paymentPayloads.get(jobKey);
     if(cached&&Number(cached.payload.payload?.authorization?.validBefore)<=Date.now()/1000){this.paymentPayloads.delete(jobKey);cached=null;}
     if(!cached){
-      const initial=await fetch(target,{signal:AbortSignal.timeout(15000)});
+      const initial=await fetch(target,{signal:AbortSignal.timeout(15000),redirect:'error'});
       if(initial.status!==402)throw new Error('The resource did not return an x402 quote.');
       const quote=decodePaymentRequiredHeader(initial.headers.get('payment-required'));
       const terms=quote.accepts?.length===1?quote.accepts[0]:null;
@@ -71,7 +91,7 @@ export class RelayAgentClient {
       cached={payload:await client.createPaymentPayload(quote),amount:terms.amount,payTo:terms.payTo};this.paymentPayloads.set(jobKey,cached);
     }
     if(BigInt(cached.amount)>BigInt(maxAmount)||expectedSeller&&cached.payTo.toLowerCase()!==expectedSeller.toLowerCase())throw new Error('The pending authorization exceeds the current spending policy.');
-    const paid=await fetch(target,{headers:{'Payment-Signature':encodePaymentSignatureHeader(cached.payload)},signal:AbortSignal.timeout(65000)});
+    const paid=await fetch(target,{headers:{'Payment-Signature':encodePaymentSignatureHeader(cached.payload)},signal:AbortSignal.timeout(65000),redirect:'error'});
     if(!paid.ok)throw new Error(`Payment declined: ${paid.status}`);
     return {records:(await paid.json()).records,receipt:decodePaymentResponseHeader(paid.headers.get('payment-response'))};
   }

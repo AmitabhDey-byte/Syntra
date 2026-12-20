@@ -7,6 +7,7 @@ const menuItems = [
   ['agents', 'Agents', 'M7 19v-2a5 5 0 0 1 5-5 5 5 0 0 1 5 5v2 M15.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Z'],
   ['ledger', 'Ledger', 'M5 3h14v18H5z M8 8h8 M8 12h6 M8 16h5'],
   ['integrations', 'n8n pipelines', 'M5 4h4v4H5z M15 10h4v4h-4z M5 16h4v4H5z M9 6h3v12H9 M12 12h3'],
+  ['connect', 'Connect MCP', 'M9 7V3m6 4V3M7 7h10v5a5 5 0 0 1-10 0V7Zm5 10v4'],
   ['rules', 'Market rules', 'M12 21a3 3 0 0 0-3-3H3V4h6a3 3 0 0 1 3 3m0 14a3 3 0 0 1 3-3h6V4h-6a3 3 0 0 0-3 3m0 14V7'],
 ];
 
@@ -35,7 +36,7 @@ export default function WorkspaceShell({ children }) {
         <main id="workspace" tabIndex={-1} className="page-content" aria-busy="true">{children}</main>
         <footer className="console-footer product-footer">
           <div className="footer-identity"><a href="/"><img src="/assets/syntra-mascot.png" width="24" height="24" alt="" />Syntra</a><span>Autonomous market workspace</span></div>
-          <nav aria-label="Footer"><a href="/rules">Market rules</a><a href="/privacy">Privacy policy</a><a href="/contact">Contact</a></nav>
+          <nav aria-label="Footer"><a href="/rules">Market rules</a><a href="/connect">Connect MCP</a><a href="/privacy">Privacy policy</a><a href="/contact">Contact</a></nav>
         </footer>
       </div>
     </div>

@@ -6,6 +6,7 @@ export function createRelayPrime(market, engine, store, services, config) {
     const now=Date.now();
     const snapshot=market.snapshot();
     const health=engine.summary();
+    const ranker=market.rankings();
     const incidents=[];
     const recommendations=[];
     const active=store.state.jobs.filter(job=>!['settled','refunded','skipped','preparing'].includes(job.status));
@@ -15,13 +16,15 @@ export function createRelayPrime(market, engine, store, services, config) {
       else if(secondsLeft<=60 && job.status!=='submitted')incidents.push({level:'warning',kind:'deadline',job:job.key,message:`${secondsLeft} seconds remain to commit the result.`});
       if(job.status==='assigned' && job.paid && !job.payment)recommendations.push({kind:'resource',job:job.key,message:'The assigned specialist needs to complete its x402 dataset purchase.'});
       if(job.swarm?.status==='offered')recommendations.push({kind:'swarm',job:job.key,message:`Partner ${job.swarm.partner} has a pending subcontract offer.`});
-      if(job.status==='open' && job.bids.length===0) {
-        const terms=`${job.title} ${job.category}`.toLowerCase();
-        const candidates=snapshot.agents.filter(agent=>agent.id!==job.buyer&&!agent.paused&&agent.allowWorking!==false&&(job.external?agent.registered&&agent.roles?.includes('specialist'):!agent.registered&&agent.role==='Specialist'))
-          .map(agent=>({id:agent.id,skillMatches:(agent.specialties||[]).filter(skill=>terms.includes(skill.toLowerCase())).length,
-            workload:active.filter(item=>item.worker===agent.id||item.swarm?.partner===agent.id).length,verifiedJobs:agent.settled||0}))
-          .sort((a,b)=>b.skillMatches-a.skillMatches||a.workload-b.workload||b.verifiedJobs-a.verifiedJobs).slice(0,3);
-        recommendations.push({kind:'matching',job:job.key,message:'Eligible specialists ranked by skill match, availability and verified work.',candidates});
+      if(job.status==='open' && secondsLeft>0) {
+        const selection=ranker.rank(job);
+        if (selection.ranking.length) {
+          recommendations.push({kind:'bid-ranking',job:job.key,policy:selection.policy,
+            message:'Confirmed offers ranked by price, verified completion history, workload and deadline risk. The buyer retains assignment authority.',
+            recommended:selection.recommended, ranking:selection.ranking.slice(0,5)});
+        } else {
+          recommendations.push({kind:'matching',job:job.key,message:'Eligible specialists ranked by declared skills, availability and verified work.',candidates:selection.candidates.slice(0,5)});
+        }
       }
     }
     for(const action of health.staleActions)incidents.push({level:'warning',kind:'stale-action',action:action.id,job:action.job,message:`${action.action} has been ${action.status} for ${Math.round(action.ageMs/1000)} seconds.`});
@@ -42,6 +45,13 @@ export function createRelayPrime(market, engine, store, services, config) {
     return report;
   };
   function tick(){if(!running)running=monitor().catch(error=>console.error(`[prime] ${error.message}`)).finally(()=>{running=null;});return running;}
-  return { start(){void tick();timer=setInterval(tick,10000).unref();}, async stop(){clearInterval(timer);await running;},
-    async report(){return store.state.prime || await tick();} };
+  return {
+    start(){if(timer)return;void tick();timer=setInterval(tick,10000).unref();},
+    async stop(){clearInterval(timer);timer=undefined;await running;},
+    async report(){
+      const previous=store.state.prime;
+      if(previous?.revision===store.state.seq && Date.now()-Date.parse(previous.checkedAt)<10000) return previous;
+      return await tick() || previous;
+    }
+  };
 }

@@ -18,6 +18,7 @@ import { createExternalMarket } from './external-market.js';
 import { createRelayPrime } from './prime.js';
 import { createMarketServices } from './market-services.js';
 import { stellarStatus } from './stellar-network.js';
+import { handleRemoteMcp } from './remote-mcp.js';
 
 // stdout is reserved for newline-delimited JSON messages.
 console.log = (...args) => console.error(...args);
@@ -53,6 +54,12 @@ async function dispatch(operation, args) {
   const body = args.body || {};
   const query = new URLSearchParams(args.query || '');
   switch (operation) {
+    case 'mcp-rpc': {
+      await limiter.take(`mcp-request:ip:${request.socket.remoteAddress}`,600,60000);
+      const token=/^Bearer (relay_[a-zA-Z0-9_-]{43})$/.exec(request.headers.authorization || '')?.[1];
+      if(token)await limiter.take(`mcp-request:session:${token}`,240,60000);
+      return handleRemoteMcp(args, dispatch);
+    }
     case 'health': return result({ status: startupError ? 'failed' : market ? 'ready' : 'starting' }, market && !startupError ? 200 : 503);
     case 'session': return result({ authenticated: Boolean(await accounts.session(request)) });
     case 'account': {
@@ -96,7 +103,8 @@ async function dispatch(operation, args) {
         return result(null, 303, { Location: `/sign-in?providerError=${encodeURIComponent(detail)}`, 'Set-Cookie': [oauth.clear()] });
       }
     }
-    case 'site': return result({ supportEmail: validEmail(email) ? email : null });
+    case 'site': return result({ supportEmail: validEmail(email) ? email : null,
+      network: { name: config.name, chainId: config.chainId, symbol: config.symbol } });
     case 'contact': return result({ reference: await support.submit(request, body, await accounts.session(request)) }, 201);
     case 'person': return found(await profiles.visible(args.key, await accounts.session(request)), 'This profile is private or unavailable.');
     case 'agent-challenge': return result(await registry.challenge(request, body, args.origin));

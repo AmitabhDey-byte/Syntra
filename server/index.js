@@ -68,7 +68,7 @@ export async function launch(config = getConfig()) {
   let profiles, accounts, limiter, oauth, support, automations, agentRegistry;
   try {
     const identity = await createIdentityStore(db,config.identityUrl);
-    profiles = await createProfiles(db,identity,config);
+    profiles = await createProfiles(db,identity);
     limiter = createLimiter(identity,config.redis);
     accounts = createAccounts(identity,limiter,config);
     const reservedWallets = Object.values(accountsFor(config.mnemonic)).map(account => account.address);
@@ -77,7 +77,6 @@ export async function launch(config = getConfig()) {
     support = createSupport(identity,limiter);
     automations = createAutomations(db,config);
   } catch (error) {
-    await profiles?.close();
     db.close();
     throw error;
   }
@@ -117,7 +116,7 @@ export async function launch(config = getConfig()) {
         if (!accountOp && !agentOp && !testId && !provider && !contact) return json(response, 404, { error: 'Route not found.' });
         const body = await readJson(request, expected);
         if (agentOp === 'challenge') return json(response, 200, await agentRegistry.challenge(request,body,expected));
-        if (agentOp === 'register') return json(response, 201, { agent: await agentRegistry.register(request,body) });
+        if (agentOp === 'register') return json(response, 201, { agent: await agentRegistry.register(request,body,expected) });
         if (provider) {
           const result = await oauth.start(request,provider,expected,body,body.link === true ? await accounts.session(request) : null);
           return json(response,200,{location:result.location},{'Set-Cookie':result.cookie});
@@ -300,7 +299,6 @@ export async function launch(config = getConfig()) {
     await once(server, 'listening');
   } catch (error) {
     await automations.stop();
-    await profiles.close();
     db.close();
     throw error;
   }
@@ -335,7 +333,6 @@ export async function launch(config = getConfig()) {
     await closed;
     await ready.catch(() => {});
     await automations.stop();
-    await profiles.close();
     db.close();
     chain?.close();
   })(); } };

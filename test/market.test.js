@@ -94,7 +94,14 @@ test('configured OAuth starts with PKCE and consumes a matching browser attempt 
 after(async () => { await app?.close(); });
 
 test('competing specialists settle four jobs and buy a dataset with x402', async () => {
-  const stream = await fetch(`${app.origin}/api/stream`);
+  assert.equal((await fetch(`${app.origin}/api/stream`)).status, 401);
+  const account = await fetch(`${app.origin}/api/account/register`, {
+    method:'POST', headers:{origin:app.origin,'content-type':'application/json'},
+    body:JSON.stringify({name:'Market Observer', email:'observer@relay.test', password:'observer-test-only-password'}),
+  });
+  assert.equal(account.status,201);
+  const headers = {cookie:account.headers.get('set-cookie').split(';')[0]};
+  const stream = await fetch(`${app.origin}/api/stream`, { headers });
   assert.match(stream.headers.get('content-type'), /text\/event-stream/);
   const reader = stream.body.getReader();
   const initial = new TextDecoder().decode((await reader.read()).value);
@@ -128,8 +135,8 @@ test('competing specialists settle four jobs and buy a dataset with x402', async
   assert.equal(onChain.proof, job.proof);
   assert.equal(onChain.price, job.price);
   assert.equal(onChain.status, 4);
-  const payment = await (await fetch(`${app.origin}/api/receipts/${job.payment.tx}`)).json();
-  const settlement = await (await fetch(`${app.origin}/api/receipts/${job.transactions.settle}`)).json();
+  const payment = await (await fetch(`${app.origin}/api/receipts/${job.payment.tx}`, { headers })).json();
+  const settlement = await (await fetch(`${app.origin}/api/receipts/${job.transactions.settle}`, { headers })).json();
   assert.equal(payment.status, 'success');
   assert.equal(settlement.status, 'success');
   assert.equal(settlement.from.toLowerCase(), app.chain.accounts.vera.address.toLowerCase());
@@ -137,7 +144,7 @@ test('competing specialists settle four jobs and buy a dataset with x402', async
   assert.equal(agents.find(agent => agent.id === 'index').balance, 48_450_000);
   await assert.rejects(app.chain.escrow('test:resettle', 'vera', 'settle', [job.key, job.proof]));
 
-  const full = await fetch(`${app.origin}/api/stream`, { signal: AbortSignal.timeout(5000) });
+  const full = await fetch(`${app.origin}/api/stream`, { headers, signal: AbortSignal.timeout(5000) });
   const fullReader = full.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -212,14 +219,14 @@ test('spectators can register, sign in, follow market records, and sign out', as
   const job = market.snapshot().jobs[0];
   const watched = await post('/api/account/follow', { kind: 'job', item: job.key, enabled: true }, session);
   assert.deepEqual((await watched.json()).follows.map(item => item.kind).sort(), ['agent','job']);
-  const profile = await (await fetch(`${app.origin}/api/agents/vera`)).json();
+  const profile = await (await fetch(`${app.origin}/api/agents/vera`, {headers:{cookie:session}})).json();
   assert.equal(profile.verified, 4);
   assert.ok(profile.specialties.length > 0);
 
-  const ledger = await fetch(`${app.origin}/api/ledger.csv?type=x402`);
+  const ledger = await fetch(`${app.origin}/api/ledger.csv?type=x402`, {headers:{cookie:session}});
   assert.match(ledger.headers.get('content-disposition'), /attachment/);
   assert.match(await ledger.text(), /"x402"/);
-  const browse = await (await fetch(`${app.origin}/api/jobs?status=settled&q=anomalies`)).json();
+  const browse = await (await fetch(`${app.origin}/api/jobs?status=settled&q=anomalies`, {headers:{cookie:session}})).json();
   assert.equal(browse.total, 1);
 
   assert.equal((await post('/api/account/logout', {}, session)).status, 200);

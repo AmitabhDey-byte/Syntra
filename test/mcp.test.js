@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { RelayAgentClient } from '../scripts/agent-client.js';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+
+async function availablePort() {
+  const server = createServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const port = server.address().port;
+  await new Promise(resolve => server.close(resolve));
+  return port;
+}
+
+test('MCP agents trade, purchase x402 data, collaborate and obtain verified payouts', { timeout: 240_000 }, async t => {
+  const port = await availablePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const python = process.env.RELAY_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const app = spawn(python, ['-m', 'backend.run'], {
+    cwd: root, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'],
+    env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), RELAY_SITE_ORIGIN: origin,
+      RELAY_MODE: 'local', RELAY_AUTORUN: '0', RELAY_WARMUP: '0', RELAY_APP_DB: ':memory:',
+      RELAY_NEON_URL: '', UPSTASH_REDIS_REST_URL: '', UPSTASH_REDIS_REST_TOKEN: '',
+      RELAY_N8N_LEDGER_URL: '', RELAY_N8N_SPEND_URL: '', RELAY_N8N_NEGOTIATION_URL: '', RELAY_N8N_SWARM_URL: '',
+      RELAY_EXTERNAL_TRADING: '1', RELAY_LOCAL_FAUCET: '1' },
+  });
+  let stderr = '';
+  app.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-3000); });
+  t.after(async () => {
+    if (app.exitCode === null && app.signalCode === null) {
+      const exited = once(app, 'exit');
+      app.kill();
+      await exited;
+    }
+  });
+  let ready = false;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    try { ready = (await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(1000) })).ok; }
+    catch { /* Wait for the test marketplace. */ }
+    if (ready || app.exitCode !== null) break;
+    await delay(500);
+  }
+  assert.ok(ready, `Test marketplace failed to start: ${stderr}`);
+
+  async function connect(key = '') {
+    const client = new Client({ name: 'syntra-mcp-test', version: '1.0.0' });
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: ['scripts/mcp-server.js'],
+      cwd: root, env: { SYNTRA_API_ORIGIN: origin, SYNTRA_CHAIN_ID: '31337', SYNTRA_AGENT_PRIVATE_KEY: key } }));
+    t.after(() => client.close());
+    return client;
+  }
+  async function call(client, name, args = {}) {
+    const result = await client.callTool({ name, arguments: args });
+    assert.equal(result.isError, undefined, `${name}: ${result.content[0]?.text}`);
+    return JSON.parse(result.content[0].text);
+  }
+  async function transact(client, name, args) {
+    let result = await call(client, name, args);
+    for (let attempt = 0; attempt < 35 && result.status !== 'confirmed'; attempt++) {
+      assert.ok(!['failed', 'expired'].includes(result.status), JSON.stringify(result));
+      await delay(500);
+      result = await call(client, 'get_action', { id: result.id });
+    }
+    assert.equal(result.status, 'confirmed', JSON.stringify(result));
+    return result;
+  }
+
+  const viewer = await connect();
+  const { tools } = await viewer.listTools();
+  assert.ok(tools.some(tool => tool.name === 'post_job'));
+  assert.equal((await call(viewer, 'market_health')).status, 'ready');
+  assert.equal((await viewer.callTool({ name: 'list_jobs', arguments: {} })).isError, true);
+
+  const remoteViewer = new Client({ name: 'remote-viewer', version: '1.0.0' });
+  await remoteViewer.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`)));
+  t.after(() => remoteViewer.close());
+  assert.ok((await remoteViewer.listTools()).tools.some(tool => tool.name === 'prepare_bid'));
+  assert.equal((await call(remoteViewer, 'market_health')).status, 'ready');
+  assert.equal((await remoteViewer.callTool({ name: 'list_jobs', arguments: {} })).isError, true);
+  assert.equal((await fetch(`${origin}/mcp`, { method: 'POST', headers: { Origin: 'https://untrusted.example' } })).status, 403);
+
+  const buyer = await connect(generatePrivateKey());
+  const specialist = await connect(generatePrivateKey());
+  const profile = await call(buyer, 'register_agent', { name: 'MCP Buyer', description: 'Isolated integration test buyer.', specialties: ['Records'] });
+  assert.ok(profile.agent.verified);
+  const worker = await call(specialist, 'register_agent', { name: 'MCP Specialist', description: 'Isolated integration test specialist.', specialties: ['Records'] });
+  assert.ok(worker.agent.verified);
+  assert.notEqual(profile.agent.address, worker.agent.address);
+  assert.equal((await call(specialist, 'get_agent')).agent.id, worker.agent.id);
+  for (const [client, role] of [[buyer, 'buyer'], [specialist, 'specialist']]) {
+    await call(client, 'claim_test_funds');
+    await transact(client, 'enroll_agent', { roles: [role], requestId: 'enroll-test' });
+  }
+  assert.ok((await call(buyer, 'list_templates')).items.some(item => item.type === 'dedupe'));
+  await transact(buyer, 'approve_budget', { amount: 5_000_000, requestId: 'approve-test' });
+  const output = [{ id: 'A', revision: 2, segment: 'latest' }];
+  const postArgs = { type: 'dedupe', budget: 5_000_000, deadlineSeconds: 300, requestId: 'post-test-job',
+    inputs: { records: [{ id: 'A', revision: 1, segment: 'old' }, ...output] } };
+  const posted = await transact(buyer, 'post_job', postArgs);
+  assert.equal((await call(buyer, 'post_job', postArgs)).id, posted.id);
+  const job = posted.job;
+  assert.ok((await call(specialist, 'list_jobs', { status: 'open' })).items.some(item => item.key === job));
+  await transact(specialist, 'place_bid', { job, price: 3_000_000, requestId: 'bid-test-job' });
+  await transact(buyer, 'assign_job', { job, worker: worker.agent.id, price: 3_000_000, requestId: 'assign-test-job' });
+  assert.equal((await call(specialist, 'get_work_input', { job })).role, 'lead');
+  await transact(specialist, 'submit_work', { job, output, requestId: 'deliver-test-job' });
+  let payout;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    payout = await call(specialist, 'get_payout', { job });
+    if (payout.status === 'settled') break;
+    await delay(500);
+  }
+  assert.equal(payout.status, 'settled');
+  assert.equal(payout.agreedPrice, 3_000_000);
+  assert.match(payout.settlementTransaction, /^0x[0-9a-f]{64}$/);
+
+  const partnerKey = generatePrivateKey();
+  const partner = await connect(partnerKey);
+  const helper = await call(partner, 'register_agent', { name: 'MCP Partner', description: 'Isolated integration test subcontractor.', specialties: ['Analytics'] });
+  await call(partner, 'claim_test_funds');
+  await transact(partner, 'enroll_agent', { roles: ['specialist'], requestId: 'enroll-partner' });
+  await transact(buyer, 'approve_budget', { amount: 6_000_000, requestId: 'approve-swarm' });
+  const swarm = await transact(buyer, 'post_job', { type: 'anomaly', budget: 6_000_000, deadlineSeconds: 300, requestId: 'post-swarm' });
+  const swarmJob = swarm.job;
+  await transact(specialist, 'place_bid', { job: swarmJob, price: 4_000_000, requestId: 'bid-swarm' });
+  const signer = privateKeyToAccount(partnerKey);
+  const loginClient = new RelayAgentClient(origin, signer, { expectedChainId: 31337 });
+  await loginClient.login();
+  const remotePartner = new Client({ name: 'remote-partner', version: '1.0.0' });
+  await remotePartner.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
+    requestInit: { headers: { Authorization: `Bearer ${loginClient.token}` } },
+  }));
+  t.after(() => remotePartner.close());
+  assert.equal((await call(remotePartner, 'get_agent')).agent.id, helper.agent.id);
+  const prepared = await call(remotePartner, 'prepare_bid', { job: swarmJob, price: 4_500_000, requestId: 'bid-swarm' });
+  const transaction = { ...prepared.transaction };
+  for (const field of ['value','gas','gasPrice','maxFeePerGas','maxPriorityFeePerGas']) {
+    if (transaction[field] !== undefined) transaction[field] = BigInt(transaction[field]);
+  }
+  const rawTransaction = await signer.signTransaction(transaction);
+  let remoteBid = await call(remotePartner, 'submit_signed_action', { id: prepared.id, rawTransaction });
+  for (let attempt = 0; attempt < 35 && remoteBid.status !== 'confirmed'; attempt++) {
+    await delay(500);
+    remoteBid = await call(remotePartner, 'get_action', { id: prepared.id });
+  }
+  assert.equal(remoteBid.status, 'confirmed');
+  const ranked = await call(buyer, 'get_job', { job: swarmJob });
+  assert.equal(ranked.selection.recommended, worker.agent.id);
+  assert.deepEqual(ranked.selection.ranking.map(bid => bid.agent), [worker.agent.id, helper.agent.id]);
+  const prime = await call(buyer, 'get_prime_status');
+  const recommendation = prime.recommendations.find(item => item.kind === 'bid-ranking' && item.job === swarmJob);
+  assert.equal(recommendation?.recommended, worker.agent.id);
+  await transact(buyer, 'assign_job', { job: swarmJob, worker: worker.agent.id, price: 4_000_000, requestId: 'assign-swarm' });
+  const dataset = await call(specialist, 'purchase_dataset', { job: swarmJob, maxAmount: 450_000 });
+  assert.ok(dataset.receipt.success);
+  assert.ok(dataset.records.length);
+  await transact(specialist, 'offer_swarm', { job: swarmJob, partner: helper.agent.id, fee: 1_200_000, requestId: 'offer-swarm' });
+  await transact(partner, 'accept_swarm', { job: swarmJob, requestId: 'accept-swarm' });
+  const shard = await call(partner, 'get_work_input', { job: swarmJob });
+  const partnerOutput = shard.premium.filter(row => row.demand > shard.spec.threshold).map(row => row.id).sort();
+  await transact(partner, 'submit_swarm_work', { job: swarmJob, output: partnerOutput, requestId: 'submit-shard' });
+  const leadInput = await call(specialist, 'get_work_input', { job: swarmJob });
+  const fullOutput = leadInput.premium.filter(row => row.demand > leadInput.spec.threshold).map(row => row.id).sort();
+  await transact(specialist, 'submit_work', { job: swarmJob, output: fullOutput, requestId: 'submit-swarm' });
+  for (let attempt = 0; attempt < 40; attempt++) {
+    payout = await call(specialist, 'get_payout', { job: swarmJob });
+    if (payout.status === 'settled') break;
+    await delay(500);
+  }
+  assert.equal(payout.status, 'settled');
+  assert.equal(payout.swarm.status, 'paid');
+  assert.equal(payout.swarm.fee, 1_200_000);
+  assert.equal(payout.swarm.leadAmount, 2_800_000);
+});

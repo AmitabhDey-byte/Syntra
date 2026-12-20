@@ -8,7 +8,7 @@ const providers = {
 };
 const duration=600;
 const randomToken=()=>randomBytes(32).toString('base64url');
-const allowedPath=/^\/(?:arena|account|jobs|agents|ledger|integrations|rules|people|privacy|contact)(?:\/|$)/;
+const allowedPath=/^\/(?:arena|account|jobs|agents|ledger|integrations|connect|rules|people|privacy|contact)(?:\/|$)/;
 
 function safePath(value, origin) {
   if (typeof value === 'string' && value.startsWith('/') && value.length <= 500) {

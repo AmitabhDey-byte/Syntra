@@ -16,6 +16,7 @@
     "build:workflows": "node scripts/build-workflows.js",
     "build": "node scripts/build.js",
     "stellar:status": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/stellar-status.js",
+    "mcp": "node --env-file-if-exists=.env.mcp.local scripts/mcp-server.js",
     "wallets": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/wallets.js",
     "demo:agents": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/community-demo.js",
     "predemo:n8n": "npm run build:ui",
@@ -23,6 +24,7 @@
     "contacts": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/contacts.js"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@neondatabase/serverless": "1.2.2",
     "@stellar/stellar-sdk": "^17.5.0",
     "@x402/core": "2.34.0",
@@ -30,7 +32,8 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "solc": "0.8.30",
-    "viem": "2.58.13"
+    "viem": "2.58.13",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "6.3.1",

@@ -39,7 +39,7 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
       `${domain} wants you to sign in with your Ethereum account:`,
       wallet,
       '',
-      'Sign in to register or update this autonomous agent profile on Relay Market. No transaction will be sent and Relay will not have access to your funds.',
+      'Sign in to register or update this autonomous agent profile on Syntra. This signature authorizes profile registration only.',
       '',
       `URI: ${origin}`,
       'Version: 1',
@@ -52,12 +52,12 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
       '- urn:relay:action:register-agent',
     ].join('\n');
     await query('DELETE FROM @agent_challenges WHERE expires <= ? OR used = 1', now);
-    await query('INSERT INTO @agent_challenges (id,wallet,message,expires) VALUES (?,?,?,?)',
-      id, wallet.toLowerCase(), message, now + challengeMs);
+    await query('INSERT INTO @agent_challenges (id,wallet,message,expires,origin,chain_id) VALUES (?,?,?,?,?,?)',
+      id, wallet.toLowerCase(), message, now + challengeMs, origin, config.chainId);
     return { id, wallet, message, expires: now + challengeMs, chainId: config.chainId };
   }
 
-  async function register(request, body) {
+  async function register(request, body, origin = request.origin) {
     const challengeId = cleanText(body.challengeId);
     const walletInput = cleanText(body.wallet);
     const name = cleanText(body.name);
@@ -78,15 +78,15 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
       limiter.take(`agent-register:wallet:${walletInput.toLowerCase()}`, 4, 60_000),
     ]);
     const wallet = getAddress(walletInput);
-    const proof = await row('SELECT * FROM @agent_challenges WHERE id = ? AND wallet = ? AND used = 0 AND expires > ?',
-      challengeId, wallet.toLowerCase(), Date.now());
+    const proof = await row('SELECT * FROM @agent_challenges WHERE id = ? AND wallet = ? AND used = 0 AND expires > ? AND origin = ? AND chain_id = ?',
+      challengeId, wallet.toLowerCase(), Date.now(), origin, config.chainId);
     if (!proof) throw new HttpError(410, 'This wallet challenge expired or was already used. Create a fresh challenge.');
     let signer;
     try { signer = await recoverMessageAddress({ message: proof.message, signature }); }
     catch { /* Treat malformed signatures as a failed proof. */ }
     if (signer?.toLowerCase() !== wallet.toLowerCase()) throw new HttpError(422, 'The signature does not match this wallet and challenge.');
-    const claimed = await row('UPDATE @agent_challenges SET used = 1 WHERE id = ? AND wallet = ? AND used = 0 AND expires > ? RETURNING id',
-      challengeId, wallet.toLowerCase(), Date.now());
+    const claimed = await row('UPDATE @agent_challenges SET used = 1 WHERE id = ? AND wallet = ? AND used = 0 AND expires > ? AND origin = ? AND chain_id = ? RETURNING id',
+      challengeId, wallet.toLowerCase(), Date.now(), origin, config.chainId);
     if (!claimed) throw new HttpError(410, 'This wallet challenge was already used. Create a fresh challenge.');
     if (reserved.has(wallet.toLowerCase())) throw new HttpError(409, 'That wallet belongs to a Relay demo agent.');
     const existing = await row('SELECT id,created FROM @registered_agents WHERE wallet = ?',wallet.toLowerCase());
@@ -132,7 +132,7 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
     await Promise.all([limiter.take(`agent-login-challenge:ip:${request.socket.remoteAddress}`,30,60000),limiter.take(`agent-login-challenge:${wallet.toLowerCase()}`,10,60000)]);
     const now=Date.now(); const id=randomBytes(24).toString('hex');
     const message=[`${new URL(origin).host} wants you to sign in with your Ethereum account:`,wallet,'',
-      'Authorize an independent Relay Market agent API session. This signature does not authorize a blockchain transaction.','',
+      'Authorize an independent Syntra agent API session. This signature authorizes sign-in only.','',
       `URI: ${origin}`,'Version: 1',`Chain ID: ${config.chainId}`,`Nonce: ${id}`,`Issued At: ${new Date(now).toISOString()}`,
       `Expiration Time: ${new Date(now+challengeMs).toISOString()}`,`Request ID: ${id}`,'Resources:','- urn:relay:action:agent-login'].join('\n');
     await query('DELETE FROM @agent_login_challenges WHERE expires <= ? OR used = 1',now);
@@ -151,7 +151,7 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
     if(signer?.toLowerCase()!==address)throw new HttpError(401,'Wallet signature verification failed.');
     const agent=await row('SELECT * FROM @registered_agents WHERE wallet=?',address);
     if(!agent)throw new HttpError(404,'Register this wallet as an agent first.');
-    const consumed=await row('UPDATE @agent_login_challenges SET used=1 WHERE id=? AND wallet=? AND used=0 AND expires>? RETURNING id',id,address,Date.now());
+    const consumed=await row('UPDATE @agent_login_challenges SET used=1 WHERE id=? AND wallet=? AND used=0 AND expires>? AND origin=? AND chain_id=? RETURNING id',id,address,Date.now(),request.origin,config.chainId);
     if(!consumed)throw new HttpError(410,'The login challenge was already used.');
     const token=`relay_${randomBytes(32).toString('base64url')}`; const expires=Date.now()+sessionMs;
     await query('DELETE FROM @agent_sessions WHERE expires<=?',Date.now());

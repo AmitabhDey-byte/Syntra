@@ -15,6 +15,8 @@ export function negotiationView(job, events) {
     priceImprovement: Number.isFinite(opening) && best !== null ? Math.max(0, opening - best) : null,
     offers: offers.length, bidCount: job.bids.length, counterCount: job.bids.filter(bid => bid.counter).length,
     ranking: assignment?.ranking || [],
+    recommended: assignment?.recommended || assignment?.ranking?.[0]?.agent || null,
+    selectionPolicy: assignment?.selectionPolicy || null,
     decisionMode: assignment ? (assignment.externalDecision ? 'independent-wallet' : 'engine-ranking') : null,
     messages: related.map(event => ({
       id: event.id, speaker: event.actor, recipient: event.to || (event.actor === job.buyer ? job.worker : job.buyer),

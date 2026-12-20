@@ -21,7 +21,7 @@ DIST = ROOT / "dist"
 WORKFLOWS = ROOT / "workflows"
 JOB_KEY = re.compile(r"0x[a-f0-9]{64}")
 IDENTIFIER = re.compile(r"[a-z0-9_-]+")
-CONSOLE_ROUTE = re.compile(r"/(?:arena|mission-control|jobs(?:/0x[a-f0-9]{64})?|agents(?:/[a-z0-9_-]+)?|ledger(?:/0x[a-f0-9]{64})?|integrations|rules|sign-in|recover|account(?:/profile)?|people/[a-z0-9_-]+|privacy|contact)/?")
+CONSOLE_ROUTE = re.compile(r"/(?:arena|mission-control|jobs(?:/0x[a-f0-9]{64})?|agents(?:/[a-z0-9_-]+)?|ledger(?:/0x[a-f0-9]{64})?|integrations|connect|rules|sign-in|recover|account(?:/profile)?|people/[a-z0-9_-]+|privacy|contact)/?")
 PRIVATE_PAGE = re.compile(r"/(?:arena|mission-control|jobs(?:/.*)?|agents(?:/(?!register(?:/|$))[a-z0-9_-]+)?|ledger(?:/.*)?|integrations|account(?:/profile)?)/?")
 PERSON = re.compile(r"/people/([a-z0-9_-]{3,32})/?")
 PAYMENT_HEADERS = {"payment-required", "payment-response", "retry-after"}
@@ -158,6 +158,35 @@ async def secure_response(request: Request, call_next):
 @app.get("/api/live")
 async def live():
     return {"status": "up"}
+
+
+@app.api_route("/mcp", methods=["POST", "GET", "DELETE"], include_in_schema=False)
+async def remote_mcp(request: Request):
+    """Stateless JSON responses over Streamable HTTP, dispatched to the market worker."""
+    if request.headers.get("origin") not in (None, expected_origin(request)):
+        raise HTTPException(403, "MCP request origin is not allowed.")
+    if request.method != "POST":
+        return Response(status_code=405, headers={"Allow": "POST", "Cache-Control": "no-store"})
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > 32768:
+            raise HTTPException(413, "MCP request is too large.")
+    try:
+        raw_body = body.decode("utf-8")
+    except UnicodeDecodeError:
+        raise HTTPException(400, "MCP requires UTF-8 JSON.") from None
+    protocol_headers = {name: request.headers[name] for name in
+                        ("content-type", "accept", "mcp-protocol-version", "mcp-session-id", "mcp-method", "mcp-name")
+                        if name in request.headers}
+    result = await invoke(request, "mcp-rpc", method=request.method, protocolHeaders=protocol_headers, rawBody=raw_body)
+    headers = {key: value for key, value in (result.get("headers") or {}).items()
+               if key.lower() in ("content-type", "mcp-protocol-version", "www-authenticate", "allow")}
+    headers["Cache-Control"] = "no-store"
+    content = result.get("body")
+    if not isinstance(content, str):
+        return JSONResponse(content, status_code=result["status"], headers=headers)
+    return Response(content=content, status_code=result["status"], headers=headers)
 
 
 @app.get("/api/stellar/status")

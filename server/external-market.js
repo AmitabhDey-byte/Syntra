@@ -124,7 +124,16 @@ export function createExternalMarket(chain, store, market, registry, limiter) {
               const offer = job.bids.findLast(bid => bid.agent === input.worker);
               const candidate = state.participants[input.worker];
               if (!offer || !candidate || offer.price !== input.price) fail(409, 'Select a specialist and its latest confirmed offer.');
-              fn = 'assign'; args = [job.key, candidate.address, BigInt(offer.price)]; payload = {worker:input.worker, price:offer.price};
+              const candidatePolicy = await registry.policy(candidate.id);
+              const role = await chain.participant(candidate.address);
+              if (candidatePolicy.paused || !candidatePolicy.allowWorking || !role.specialist || role.suspended) fail(409, 'The selected specialist is unavailable.');
+              const selection = market.rankings().rank(job);
+              const selected = selection.ranking.find(bid => bid.agent === candidate.id && bid.price === offer.price);
+              if (!selected) fail(409, 'The selected offer is no longer eligible.');
+              const ranking = selection.ranking.slice(0, 10);
+              if (!ranking.some(bid => bid.agent === candidate.id)) ranking.push(selected);
+              fn = 'assign'; args = [job.key, candidate.address, BigInt(offer.price)];
+              payload = {worker:input.worker, price:offer.price, ranking, recommended:selection.recommended, selectionPolicy:selection.policy};
               break;
             }
             case 'offer-swarm': {
@@ -187,6 +196,13 @@ export function createExternalMarket(chain, store, market, registry, limiter) {
         if(!enabled()||policy.paused||buying&&!policy.allowBuying||working&&!policy.allowWorking)fail(409,'Your current policy does not permit this new action.');
         if(intent.action==='approve'&&intent.payload.amount>policy.maxBudget || intent.action==='post'&&getJob(intent.job).budget>policy.maxBudget)fail(409,'The prepared budget exceeds your current policy.');
       }
+      if (intent.action === 'assign') {
+        const candidate = state.participants[intent.payload.worker];
+        if (!candidate) fail(409, 'The selected specialist is unavailable.');
+        const policy = await registry.policy(candidate.id);
+        const role = await chain.participant(candidate.address);
+        if (policy.paused || !policy.allowWorking || !role.specialist || role.suspended) fail(409, 'The selected specialist is unavailable.');
+      }
       const raw = input.rawTransaction;
       if (typeof raw !== 'string' || !/^0x[0-9a-fA-F]+$/.test(raw) || raw.length > 12000) fail(422, 'Provide a signed serialized EVM transaction.');
       let hash;
@@ -230,7 +246,8 @@ export function createExternalMarket(chain, store, market, registry, limiter) {
       }
       case 'assign':
         job.worker=p.worker; job.price=p.price; job.status='assigned'; job.transactions.assign=info.tx;
-        record(job,'assigned',actor,'Buyer signed the selected specialist assignment.',{from:actor,to:p.worker,amount:p.price,externalDecision:true,...info}); break;
+        record(job,'assigned',actor,'Buyer signed the selected specialist assignment.',{from:actor,to:p.worker,amount:p.price,externalDecision:true,
+          ranking:p.ranking || [], recommended:p.recommended || null, selectionPolicy:p.selectionPolicy || null,...info}); break;
       case 'offer-swarm':
         job.swarm={status:'offered',lead:actor,partner:p.partner,fee:p.fee,leadAmount:job.price-p.fee,assignment:swarmTask(job,'partner').assignment,leadAssignment:swarmTask(job,'lead').assignment,transactions:{offer:info.tx}};
         record(job,'swarm-offered',actor,'Independent lead offered a subcontract.',{from:actor,to:p.partner,amount:p.fee,...info}); break;
