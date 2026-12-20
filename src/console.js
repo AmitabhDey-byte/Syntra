@@ -124,10 +124,10 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     byId('app-toast').textContent = message;
     toastTimer = setTimeout(()=>{byId('app-toast').textContent='';},3600);
   }
-  async function api(path, body) {
+  async function api(path, body, timeout = 15000) {
     const options = body === undefined ? {} : {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)};
     let response;
-    try { response = await fetch(path,{ ...options,signal:AbortSignal.timeout(15000) }); }
+    try { response = await fetch(path,{ ...options,signal:AbortSignal.timeout(timeout) }); }
     catch { const error=new Error(navigator.onLine?'The connection timed out. Try again in a moment.':'You appear to be offline. Reconnect and try again.');error.status=navigator.onLine?503:0;throw error; }
     const payload = await response.json().catch(()=>({}));
     if (!response.ok) {
@@ -676,13 +676,13 @@ export function mountConsole({ renderMarkup, renderSlot }) {
   }
 
   async function initialMarket() {
-    for (let attempt=0; attempt<12; attempt++) {
-      try { return await api('/api/snapshot'); }
+    for (let attempt=0; attempt<3; attempt++) {
+      try { return await api('/api/snapshot',undefined,8000); }
       catch (error) {
         if (error.status!==503) throw error;
-        const health=await fetch('/api/health',{signal:AbortSignal.timeout(5000)})
+        const health=await fetch('/api/health',{signal:AbortSignal.timeout(2500)})
           .then(response=>response.json()).catch(()=>null);
-        if (health?.status==='failed' || attempt===11) {
+        if (health?.status==='failed' || attempt===2) {
           throw new Error('The market service is unavailable. Please try again shortly.');
         }
         await new Promise(resolve=>setTimeout(resolve,1200));

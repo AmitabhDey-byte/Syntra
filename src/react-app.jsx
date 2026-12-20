@@ -9,10 +9,14 @@ import { htmlToReact } from './react-markup.js';
 function loadClientScript(source, type = 'text/javascript') {
   return new Promise((resolve, reject) => {
     const script = document.createElement('script');
+    const timeout = setTimeout(() => {
+      script.remove();
+      reject(new Error(`Loading ${source} timed out.`));
+    }, 5000);
     script.src = source;
     script.type = type;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error(`Could not load ${source}.`));
+    script.onload = () => { clearTimeout(timeout); resolve(); };
+    script.onerror = () => { clearTimeout(timeout); reject(new Error(`Could not load ${source}.`)); };
     document.body.append(script);
   });
 }
@@ -54,12 +58,7 @@ function ConsoleApp() {
     let cancelled = false;
     queueMicrotask(async () => {
       if (cancelled) return;
-      try {
-        await Promise.all([loadClientScript('/market-reel.js'), loadClientScript('/route-loader.js')]);
-      } catch (error) {
-        console.error('[Syntra] Workspace animation failed to initialize.', error);
-      }
-      if (cancelled) return;
+      const effects = Promise.allSettled([loadClientScript('/market-reel.js'), loadClientScript('/route-loader.js')]);
       const mountPromise = mountConsole({
         renderMarkup(nextMarkup) {
           flushSync(() => {
@@ -72,7 +71,13 @@ function ConsoleApp() {
         },
       });
       Promise.resolve(mountPromise).then(() => {
-        if (!cancelled) return loadClientScript('/scroll.js');
+        if (!cancelled) return effects.then(() => {
+          void window.relayLoader?.complete();
+          const root = document.getElementById('workspace');
+          root?.querySelectorAll('.workspace-reel,.marketplace-hero,.auth-layout,.profile-hero,.spectator-page,.status-panel')
+            .forEach(element => window.RelayMarketReel?.mount(element));
+          return loadClientScript('/scroll.js');
+        });
       }).catch(error => console.error('[Syntra] Workspace effects failed to initialize.', error));
     });
     return () => { cancelled = true; };
