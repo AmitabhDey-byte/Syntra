@@ -35,6 +35,7 @@ export function createMarket(chain, store, payments) {
   let timer;
   let cursor = 0;
   let lastError;
+  const mayCreateDemo=()=>chain.demoFunding?.status!=='paused'&&chain.indexReady!==false;
 
   function record(job, type, actor, message, details = {}) {
     const time = new Date().toISOString();
@@ -89,6 +90,7 @@ export function createMarket(chain, store, payments) {
         ...(config.stellar ? { network:'stellar:testnet' } : {}),
         name: config.name, chainId: config.chainId, symbol: config.symbol, explorer: config.explorer,
         escrow: chain.deployment.escrow, token: chain.deployment.token, deploymentTx: chain.deployment.escrowTx, swarmSupport: chain.supportsSwarm, externalSupport: chain.supportsExternal && config.externalTrading,
+        ...(chain.demoFunding?{demoFunding:chain.demoFunding.status,indexReady:chain.indexReady}:{}),
       },
       status: lastError ? 'recovering' : timer || jobs.some(job=>job.external&&!terminal.has(job.status)) ? 'running' : 'idle',
       rules: { deadlineSeconds: config.deadlineSeconds, dataPrice: config.dataPrice, jobLimit: config.limit },
@@ -346,7 +348,7 @@ export function createMarket(chain, store, payments) {
       const active = state.jobs.filter(job => !job.external && !terminal.has(job.status));
       const preparing = active.find(job => job.status === 'preparing');
       if (preparing) await stepJob(preparing);
-      else if (active.length < 3 && state.jobs.filter(job => !job.external).length < config.limit) await stepJob(newJob());
+      else if (mayCreateDemo() && active.length < 3 && state.jobs.filter(job => !job.external).length < config.limit) await stepJob(newJob());
       else if (active.length) await stepJob(active[cursor++ % active.length]);
       else stop();
     })().finally(() => { tick = undefined; });
@@ -361,8 +363,17 @@ export function createMarket(chain, store, payments) {
 
   async function start() {
     await updateBalances(agents.map(agent => agent.id));
-    for (let turn = 0; turn < config.warmup; turn++) await step();
-    if (config.autorun) {
+    const hasDemoWork=()=>mayCreateDemo()||state.jobs.some(job=>!job.external&&!terminal.has(job.status));
+    for (let turn = 0; turn < config.warmup && mayCreateDemo(); turn++){
+      try{await step();}
+      catch(error){
+        if(!config.stellar)throw error;
+        lastError=error.shortMessage||error.message;
+        console.warn('[stellar demo warmup]',lastError);
+        break;
+      }
+    }
+    if (config.autorun && hasDemoWork()) {
       timer = setInterval(() => step().catch(error => {
         const message = error.shortMessage || error.message;
         if (lastError !== message) console.error(`[market] ${message}`);

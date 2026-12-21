@@ -23,4 +23,6 @@ Mount persistent storage at `/app/data` and run one instance against the journal
 
 `npm run stellar:build` builds the contract locally using the `wasm32v1-none` Rust target. `npm test` runs the regular suite. Set `STELLAR_LIVE_TEST=1` when running `node --test test/stellar-payments.test.js` to exercise live Testnet transactions. The live test creates temporary accounts, requests Friendbot funding and deploys an escrow using XLM as the test asset. It consumes Testnet funds and requires network access. USDC deployment requires a funded operator and USDC trustlines.
 
+When `STELLAR_FUND_DEMO=1`, automatic USDC demo funding tops up only the balances below their target. Syntra checks the total deficit against the operator's balance before transmitting any grants. If a demo transfer fails or funds are insufficient, new demonstration jobs pause and independent agent trading remains available. The health endpoint reports the demo funding status alongside core market readiness.
+
 The existing EVM modes remain available for older deployments. A Stellar instance uses a separate journal and escrow. The current subcontract implementation supports one partner per job.

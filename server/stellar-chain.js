@@ -13,6 +13,39 @@ const bytes = value => xdr.ScVal.scvBytes(typeof value === 'string' ? Buffer.fro
 const vector = values => xdr.ScVal.scvVec(values);
 const hex = value => `0x${Buffer.from(value).toString('hex')}`;
 const usdcAsset = new Asset('USDC','GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5');
+const demoTargets = agents.filter(agent=>['Buyer','Specialist'].includes(agent.role))
+  .map(agent=>({id:agent.id,target:agent.role==='Buyer'?700000:100000}));
+
+/** Seed only wallet balance deficits. The independent marketplace must remain
+ * available if optional demonstration funding is unavailable. All amounts
+ * here use the market's six-decimal atomic representation. */
+export async function fundStellarDemo({enabled,usdc,deployment,prepare,balance,transfer,save}) {
+  if(deployment.funded)return {status:'ready'};
+  if(!enabled)return {status:'not-requested'};
+  try {
+    for(const agent of agents)await prepare(agent.id);
+    if(usdc){
+      const balances=await Promise.all(demoTargets.map(async({id,target})=>({id,target,current:await balance(id)})));
+      if(balances.some(({current})=>!Number.isSafeInteger(current)||current<0))throw new Error('Could not establish demo wallet balances.');
+      const topups=balances.map(({id,target,current})=>({id,amount:Math.max(0,target-current)})).filter(entry=>entry.amount>0);
+      const required=topups.reduce((sum,entry)=>sum+entry.amount,0);
+      if(required){
+        const available=await balance('operator');
+        if(!Number.isSafeInteger(available)||available<required)return {status:'paused',reason:'insufficient-operator-balance',required,available};
+        for(const {id,amount} of topups)await transfer(id,amount);
+        for(const {id,target} of balances){
+          const confirmed=await balance(id);
+          if(!Number.isSafeInteger(confirmed)||confirmed<target)return {status:'paused',reason:'demo-topup-not-confirmed'};
+        }
+      }
+    }
+    deployment.funded=true;save();
+    return {status:'ready'};
+  }catch(error){
+    console.warn('[stellar demo funding]',error.shortMessage||error.message);
+    return {status:'paused',reason:'demo-funding-unavailable'};
+  }
+}
 
 export function stellarAccounts(secret) {
   const operator = Keypair.fromSecret(secret);
@@ -120,11 +153,18 @@ export async function createStellarChain(config, store) {
 
   await ensureAccount(accounts.operator.address);
   let horizon;
-  if(config.stellarFundDemo && !deployment.funded && deployment.token===usdcAsset.contractId(passphrase)) {
-    horizon=new Horizon.Server('https://horizon-testnet.stellar.org');
-    const operator=await horizon.loadAccount(accounts.operator.address);
-    const trustline=operator.balances.find(line=>line.asset_code==='USDC'&&line.asset_issuer===usdcAsset.issuer);
-    if(!trustline)throw new Error(`Stellar Testnet operator ${accounts.operator.address} needs a USDC trustline for issuer ${usdcAsset.issuer}. Create it and fund the operator with test USDC, then redeploy.`);
+  const officialUsdc=deployment.token===usdcAsset.contractId(passphrase);
+  async function prepareWallet(id,{trustline=officialUsdc}={}){
+    const address=accounts[id].address;
+    await ensureAccount(address);
+    if(trustline){
+      horizon ||= new Horizon.Server('https://horizon-testnet.stellar.org');
+      const account=await horizon.loadAccount(address);
+      if(!account.balances.some(line=>line.asset_code==='USDC'&&line.asset_issuer===usdcAsset.issuer)){
+        if(!config.stellarFundDemo)throw new Error(`Stellar Testnet wallet ${id} requires a USDC trustline.`);
+        await transact(`trust:${id}`,id,Operation.changeTrust({asset:usdcAsset}),false);
+      }
+    }
   }
   if(config.stellarEscrow && deployment.escrow && config.stellarEscrow!==deployment.escrow)throw new Error('Configured Stellar escrow conflicts with persisted market.');
   if(config.stellarEscrow)deployment.escrow=config.stellarEscrow;
@@ -141,19 +181,21 @@ export async function createStellarChain(config, store) {
   }
   await read(deployment.escrow,'get_role',[addr(accounts.atlas.address)]);
   deployment.swarmSupport=true;deployment.externalSupport=true;store.save();
-  if(config.stellarFundDemo&&!deployment.funded){
-    for(const agent of agents){
-      await ensureAccount(accounts[agent.id].address);
-      if(deployment.token===usdcAsset.contractId(passphrase)){
-        horizon ||= new Horizon.Server('https://horizon-testnet.stellar.org');
-        const account=await horizon.loadAccount(accounts[agent.id].address);
-        if(!account.balances.some(line=>line.asset_code==='USDC'&&line.asset_issuer===usdcAsset.issuer))await transact(`trust:${agent.id}`,agent.id,Operation.changeTrust({asset:usdcAsset}),false);
-        if(['Buyer','Specialist'].includes(agent.role))await token(`fund:${agent.id}`,'operator','transfer',[accounts[agent.id].address,agent.role==='Buyer'?700000n:100000n]);
-      }
-    }
-    deployment.funded=true;store.save();
-  }
-  return {config,accounts,deployment,balance,balanceAddress,token,escrow,receiptFor,sendExternal,withWallet:exclusive,close(){},supportsSwarm:true,supportsExternal:true,
+  // Vera and Index are used by independent agents even with the demo paused.
+  await prepareWallet('vera',{trustline:false});
+  let indexReady=false;
+  try{await prepareWallet('index');indexReady=true;}
+  catch(error){console.warn('[stellar index unavailable]',error.shortMessage||error.message);}
+  const demoFunding=await fundStellarDemo({enabled:config.stellarFundDemo,usdc:officialUsdc,deployment,
+    prepare:async id=>{
+      if(id==='vera'||id==='index'&&indexReady)return;
+      await prepareWallet(id);
+      if(id==='index')indexReady=true;
+    },balance,transfer:(id,value)=>token(`fund:${id}`,'operator','transfer',[accounts[id].address,BigInt(value)]),
+    save:()=>store.save()});
+  if(demoFunding.status==='paused')console.warn('[stellar demo funding paused]',JSON.stringify(demoFunding));
+  else console.log('[stellar demo funding]',demoFunding.status);
+  return {config,accounts,deployment,balance,balanceAddress,token,escrow,receiptFor,sendExternal,withWallet:exclusive,close(){},supportsSwarm:true,supportsExternal:true,demoFunding,indexReady,
     publicClient:{getTransactionReceipt:({hash})=>receiptFor(hash),getTransactionCount:async({address})=>BigInt((await server.getAccount(address)).sequenceNumber())},
     async enrollment(address,roles,expires){const permit=vector([addr(deployment.escrow),addr(address),uint(roles),u64(expires)]).toXDR();return Buffer.from(accounts.operator.keypair.sign(permit)).toString('hex');},
     async participant(address){const r=Number(await read(deployment.escrow,'get_role',[addr(address)]));return {buyer:!!(r&1),specialist:!!(r&2),external:!!(r&4),suspended:!!(r&8)};},

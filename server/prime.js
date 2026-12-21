@@ -10,6 +10,8 @@ export function createRelayPrime(market, engine, store, services, config, paymen
     const incidents=[];
     const recommendations=[];
     const paymentBudget=payments?.budgetSummary?.()||{};
+    if(snapshot.network.demoFunding==='paused')incidents.push({level:'warning',kind:'demo-funding',message:'Demo wallet funding is unavailable and new demonstration jobs are paused.'});
+    if(snapshot.network.indexReady===false)incidents.push({level:'warning',kind:'dataset-seller',message:'Index is unavailable for new paid-dataset jobs.'});
     if(paymentBudget.pending){
       incidents.push({level:'warning',kind:'payment-reconciliation',count:paymentBudget.pending,message:'Signed Stellar payments await a definitive ledger result; their funds remain reserved.'});
       if(!reconciliation)reconciliation=payments.reconcilePending().catch(error=>console.error(`[prime payment] ${error.message}`)).finally(()=>{reconciliation=null;});

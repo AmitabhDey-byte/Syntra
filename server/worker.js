@@ -67,7 +67,8 @@ async function dispatch(operation, args) {
       if(token)await limiter.take(`mcp-request:session:${token}`,240,60000);
       return handleRemoteMcp(args, dispatch);
     }
-    case 'health': return result({ status: startupError ? 'failed' : market ? 'ready' : 'starting' }, market && !startupError ? 200 : 503);
+    case 'health': return result({ status: startupError ? 'failed' : market ? 'ready' : 'starting',
+      ...(chain?.demoFunding?{demoFunding:chain.demoFunding.status,indexReady:chain.indexReady}:{}) }, market && !startupError ? 200 : 503);
     case 'session': return result({ authenticated: Boolean(await accounts.session(request)) });
     case 'account': {
       const user = await accounts.session(request);

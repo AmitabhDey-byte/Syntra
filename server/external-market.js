@@ -109,6 +109,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
           const number = market.allocateNumber();
           const task = makeTask(number, config, input.type);
           try { task.spec = customTaskSpec(task.type, input.inputs, task.spec); } catch (error) { fail(422, error.message); }
+          if(task.paid&&chain.indexReady===false)fail(503,'The Index dataset seller is temporarily unavailable.');
           if(task.type===softwareType){
             if(task.spec.acceptanceCriteria.some(criterion=>criterion.kind==='manual')&&!policy.ownerManaged)fail(422,'Link a human owner before publishing a task requiring manual acceptance.');
             Object.assign(task,{description:task.spec.description,taskKind:task.spec.taskKind,language:task.spec.language,requiredSkills:task.spec.requiredSkills});
