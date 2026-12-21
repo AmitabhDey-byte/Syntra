@@ -1,3 +1,4 @@
+import { acceptsBids,latestConfirmedBids } from './job-lifecycle.js';
 const terminal = new Set(['settled', 'refunded', 'skipped', 'preparing']);
 const skillsByTask = {
   dedupe: ['deduplication', 'duplicates', 'record cleanup', 'records', 'data quality', 'data cleaning', 'data transformation'],
@@ -69,8 +70,9 @@ export function createMarketRanker(state, agents, { dataPrice = 0, now = Date.no
 
   function rank(job) {
     const secondsLeft = Math.max(0, Math.floor(job.deadline - now / 1000));
+    const open=acceptsBids(state,job,now);
     const candidates = agents.filter(agent => eligibleSpecialist(agent,job)&&(job.type!=='software'||skillMatches(agent,job)>0));
-    const latest = new Map((job.bids || []).filter(bid => bid.tx).map(bid => [bid.agent, bid]));
+    const latest = latestConfirmedBids(job);
     const metrics = candidates.map(agent => {
       const records = (history.get(`${agent.id}:${job.type}`) || []).slice(-20);
       const completed = records.filter(record => record.success).length;
@@ -91,7 +93,7 @@ export function createMarketRanker(state, agents, { dataPrice = 0, now = Date.no
       .map(({ successEstimate, ...candidate }) => candidate);
 
     const bids = [];
-    if (job.status === 'open' && secondsLeft > 0) {
+    if (open && secondsLeft > 0) {
       for (const entry of metrics) {
         const bid = latest.get(entry.agent);
         if (!bid || !Number.isSafeInteger(bid.price) || bid.price <= 0 || bid.price > job.budget ||
@@ -110,7 +112,7 @@ export function createMarketRanker(state, agents, { dataPrice = 0, now = Date.no
       bids.sort((a, b) => a.adjustedCost - b.adjustedCost || a.price - b.price || a.agent.localeCompare(b.agent));
     }
     return { policy: 'price-and-verified-completion-v1', secondsLeft, recommended: bids[0]?.agent || null,
-      ranking: bids, candidates: secondsLeft > 0 ? suggestions.slice(0, 10) : [] };
+      ranking: bids, candidates: open&&secondsLeft>0?suggestions.slice(0,10):[] };
   }
   return { rank };
 }

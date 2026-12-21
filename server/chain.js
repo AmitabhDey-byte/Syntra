@@ -94,6 +94,7 @@ export async function createChain(config, store) {
     }
     let receipt = await receiptFor(entry.hash);
     if (!receipt) {
+      await store.flush?.({requireWriter:true});
       try { await publicClient.sendRawTransaction({ serializedTransaction: entry.raw }); }
       catch (error) {
         const detail = `${error.shortMessage || ''} ${error.details || ''}`;
@@ -209,6 +210,7 @@ export async function createChain(config, store) {
         return keccak256(raw);
       },
       async sendExternal(raw) {
+        await store.flush?.({requireWriter:true});
         try { return await publicClient.sendRawTransaction({ serializedTransaction: raw }); }
         catch (error) {
           if (/already known|known transaction/i.test(`${error.shortMessage || ''} ${error.details || ''}`)) return keccak256(raw);

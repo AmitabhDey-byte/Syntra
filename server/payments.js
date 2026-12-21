@@ -90,6 +90,7 @@ export function makePayments(chain, store, origin, findJob, onExternalPayment, f
     if(job.external&&!entry&&(job.status!=='assigned'||job.deadline<=Date.now()/1000)){
       finance?.release(`x402:${job.key}`);return {success:false,errorReason:'job_not_payable'};
     }
+    await store.flush?.({requireWriter:true});
     const result=await facilitator.settle(payload, accepts);
     if(result.success)finance?.spent(`x402:${job.key}`,config.dataPrice);
     else if(!store.state.operations[`x402:${auth.nonce}`]||existing?.status==='reverted')finance?.release(`x402:${job.key}`);

@@ -50,7 +50,7 @@ export function getConfig(env = process.env) {
     tickMs: number('RELAY_TICK_MS', local ? 3000 : 6500, 200, 60000),
     limit: number('RELAY_JOB_LIMIT', local ? 40 : 12, 1, 1000),
     warmup: number('RELAY_WARMUP', local ? 28 : 0, 0, 60),
-    autorun: env.RELAY_AUTORUN !== '0',
+    autorun: local ? env.RELAY_AUTORUN !== '0' : env.RELAY_AUTORUN === '1',
     externalTrading: env.RELAY_EXTERNAL_TRADING !== '0',
     externalMaxBudget: number('RELAY_EXTERNAL_MAX_BUDGET', local ? 25_000_000 : 200_000, 1000, 1_000_000_000),
     externalMaxDailySpend: number('RELAY_EXTERNAL_DAILY_SPEND', local ? 125_000_000 : 1_000_000, 0, 1_000_000_000_000),
@@ -62,7 +62,7 @@ export function getConfig(env = process.env) {
     deadlineSeconds: local ? 240 : 1800,
     stateFile: env.RELAY_STATE_FILE || (stellar ? 'data/stellar-testnet.json' : 'data/base-sepolia.json'),
     appDatabase: env.RELAY_APP_DB || 'data/accounts.sqlite',
-    identityUrl: env.RELAY_NEON_URL || '',
+    identityUrl: env.RELAY_NEON_URL?.trim() || '',
     redis: { url: env.UPSTASH_REDIS_REST_URL || '', token: env.UPSTASH_REDIS_REST_TOKEN || '', prefix: env.RELAY_REDIS_PREFIX || 'relay:limits:v1' },
     oauth: {
       google: { id: env.RELAY_GOOGLE_CLIENT_ID || '', secret: env.RELAY_GOOGLE_CLIENT_SECRET || '' },

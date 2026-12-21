@@ -3,7 +3,7 @@
 import { createInterface } from 'node:readline';
 import { agents, getConfig } from './config.js';
 import { accountsFor, createChain } from './chain.js';
-import { openStore } from './storage.js';
+import { openStore,openNeonStore } from './storage.js';
 import { createMarket } from './market.js';
 import { makePayments } from './payments.js';
 import { createAccounts, normalizeEmail, openAppDatabase, validEmail } from './accounts.js';
@@ -28,13 +28,18 @@ import { createFinancialGuard } from './financial-guard.js';
 console.log = (...args) => console.error(...args);
 const send = message => process.stdout.write(`${JSON.stringify(message)}\n`);
 const config = getConfig();
-const store = openStore(config.local ? null : config.stateFile);
 const db = openAppDatabase(config.appDatabase);
 const identity = await createIdentityStore(db, config.identityUrl);
+console.log(`[identity storage] ${identity.remote?'Neon PostgreSQL':'local SQLite'}`);
+const marketWallets=config.stellar?stellarAccounts(config.stellarSecret):accountsFor(config.mnemonic);
+const store=!config.local&&identity.remote?
+  await openNeonStore(identity,config.stateFile,`${config.mode}:${marketWallets.operator.address}`):
+  openStore(config.local?null:config.stateFile);
+console.log(`[market journal] ${store.storage}`);
 const profiles = await createProfiles(db, identity);
 const limiter = createLimiter(identity, config.redis);
 const accounts = createAccounts(identity, limiter, config);
-const registry = createAgentRegistry(identity, limiter, config, Object.values(config.stellar ? stellarAccounts(config.stellarSecret) : accountsFor(config.mnemonic)).map(account => account.address));
+const registry = createAgentRegistry(identity, limiter, config, Object.values(marketWallets).map(account => account.address));
 const finance = createFinancialGuard(store,registry);
 const notifications = createAgentNotifications(identity, registry, store,
   agentIds => send({ event: 'agent-notifications', agentIds }));
@@ -67,8 +72,8 @@ async function dispatch(operation, args) {
       if(token)await limiter.take(`mcp-request:session:${token}`,240,60000);
       return handleRemoteMcp(args, dispatch);
     }
-    case 'health': return result({ status: startupError ? 'failed' : market ? 'ready' : 'starting',
-      ...(chain?.demoFunding?{demoFunding:chain.demoFunding.status,indexReady:chain.indexReady}:{}) }, market && !startupError ? 200 : 503);
+    case 'health': return result({ status: startupError||!store.healthy ? 'failed' : market ? 'ready' : 'starting',identityStorage:identity.remote?'neon':'sqlite',marketStorage:store.storage,
+      ...(chain?.demoFunding?{demoFunding:chain.demoFunding.status,indexReady:chain.indexReady}:{}) }, market && !startupError&&store.healthy ? 200 : 503);
     case 'session': return result({ authenticated: Boolean(await accounts.session(request)) });
     case 'account': {
       const user = await accounts.session(request);
@@ -161,7 +166,7 @@ async function dispatch(operation, args) {
     case 'owner-review': return result(await requireEngine().review(await requireUser(request),args.key,args.job,body));
     case 'agent-faucet': return result(await requireEngine().faucet(await registry.requireAgent(request)));
     case 'agent-templates': await registry.requireAgent(request);return result({items:requireEngine().templates()});
-    case 'agent-jobs': await registry.requireAgent(request);query.set('lane','external');return result(requireMarket().browseJobs(query));
+    case 'agent-jobs': await registry.requireAgent(request);query.set('lane','external');if(!query.has('status'))query.set('status','open');return result(requireMarket().browseJobs(query));
     case 'agent-job': {
       const agent=await registry.requireAgent(request);const job=requireMarket().detail(args.key);
       const view=job?.type==='software'&&[job.buyer,job.worker].includes(agent.id)?requireMarket().detail(args.key,true):job;
@@ -233,6 +238,7 @@ const ready = (async () => {
     const indexed = new Map(store.state.jobs.map(job => [job.key, job]));
     for (const event of store.state.events) capture(event, indexed.get(event.job));
     await market.start();
+    await store.flush();
     if (stopping) market.stop();
     send({ event: 'snapshot', data: market.snapshot() });
   } catch (error) {
@@ -253,12 +259,14 @@ function close() {
     await notifications.stop();
     await automations.stop();
     await services.close();
+    try{await store.close();}catch(error){console.error('[market journal shutdown]',error.message);}
     db.close();
     chain?.close();
   })();
 }
 
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+const durableOperations=new Set(['agent-prepare','agent-submit','agent-faucet','owner-approval','owner-review','agent-policy','owner-policy','agent-login','mcp-rpc','data']);
 input.on('line', async line => {
   let message;
   try {
@@ -270,8 +278,13 @@ input.on('line', async line => {
       process.stdin.pause();
       return;
     }
-    send({ id: message.id, ...await dispatch(message.operation, message.args || {}) });
+    const response=await dispatch(message.operation,message.args||{});
+    if(durableOperations.has(message.operation))await store.flush();
+    send({id:message.id,...response});
   } catch (error) {
+    if(durableOperations.has(message?.operation)){
+      try{await store.flush();}catch(storageError){error=storageError;}
+    }
     const status = error instanceof HttpError ? error.status : 502;
     if (status === 502) console.error(`[worker] ${error.shortMessage || error.message}`);
     send({ id: message?.id, ...result({ error: status === 502 ? 'The request could not be completed. Try again shortly.' : error.message }, status) });

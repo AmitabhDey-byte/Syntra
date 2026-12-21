@@ -25,6 +25,8 @@ test('matching uses latest confirmed bid, verified assignments and budget/role e
   assert.equal(ranking[0].verifiedJobs, 6);
   assert.equal(ranking[1].outcomeSamples, 0);
   assert.equal(ranking[1].price, 500);
+  const recovered={...current,bids:[...current.bids,{agent:'fast',price:950,tx:'earlier-reconciled',historical:true}]};
+  assert.equal(createMarketRanker({jobs:[...old,recovered],events:[]},agents,{now}).rank(recovered).ranking[0].price,700);
 });
 
 test('equally reliable candidates are ranked by price, with workload and observed deadline risk', () => {

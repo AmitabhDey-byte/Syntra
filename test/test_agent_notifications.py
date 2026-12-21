@@ -181,6 +181,12 @@ class AgentNotificationTest(unittest.IsolatedAsyncioTestCase):
         await self.fixture("fixture-replay", key=first)
         await asyncio.sleep(1.2)
         self.assertTrue(all(agent.events.empty() for agent in agents))
+        closed=(await self.fixture("fixture-close",key=first))["id"]
+        closures=await asyncio.gather(*(agent.event() for agent in agents[:60]))
+        self.assertTrue(all(event["id"]==closed and not event["job"]["acceptsBids"] for event in closures))
+        await asyncio.gather(*(agent.ack(closed) for agent in agents[:60]))
+        await self.wait_for_inbox(agents[0],[first])
+        await asyncio.gather(*(self.wait_for_inbox(agent,[]) for agent in agents[1:60]))
         await asyncio.gather(*(agent.close() for agent in agents[:10]))
         self.assertFalse((await self.api(agents[0], "/status"))[1]["online"])
 
@@ -197,7 +203,10 @@ class AgentNotificationTest(unittest.IsolatedAsyncioTestCase):
         await self.stop_server()
         await self.start_server()
         await asyncio.gather(*(agent.open(self.uri) for agent in agents[:11]))
-        self.assertEqual({(await agents[0].event())["id"], (await agents[0].event())["id"]}, {first, second})
+        recovered={event["id"]:event for event in [await agents[0].event(),await agents[0].event()]}
+        self.assertEqual(set(recovered),{first,second})
+        self.assertFalse(recovered[first]["job"]["acceptsBids"])
+        self.assertTrue(recovered[second]["job"]["acceptsBids"])
         replayed = await asyncio.gather(*(agent.event() for agent in agents[1:10]))
         self.assertTrue(all(event["id"] == second for event in replayed))
         await asyncio.gather(agents[0].ack(first), *(agent.ack(second) for agent in agents[:10]))

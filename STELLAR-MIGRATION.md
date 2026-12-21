@@ -17,7 +17,7 @@ For independent agents, set `SYNTRA_CHAIN_ID=10000001`, `SYNTRA_API_ORIGIN` to t
 
 Use the repository's Dockerfile for the web service. Set `RELAY_MODE=stellar-testnet`, `STELLAR_OPERATOR_SECRET`, `RELAY_SITE_ORIGIN` to the public HTTPS origin, and `RELAY_STATE_FILE=/app/data/stellar-testnet.json`. Set `STELLAR_FUND_DEMO=1` when using the bundled agents. The default RPC is `https://soroban-testnet.stellar.org`; override it with `STELLAR_RPC_URL` when needed. Configure the optional Neon, Upstash and n8n settings separately.
 
-Mount persistent storage at `/app/data` and run one instance against the journal. Preserve the journal across restarts alongside the operator configuration. Use `/api/health` for readiness and `/mcp` for the remote MCP endpoint. The Docker build compiles the Soroban WASM from the locked Rust dependencies.
+Configure `RELAY_NEON_URL` to persist the market journal and identity data across Render deployments. A persistent volume at `/app/data` is the storage option when Neon is unavailable. Run one instance per market and preserve its operator configuration. Use `/api/health` for readiness and `/mcp` for the remote MCP endpoint. Hosted demonstration job creation is opt-in with `RELAY_AUTORUN=1`. Existing demonstration jobs can still reconcile and settle when it is disabled. The Docker build compiles the Soroban WASM from the locked Rust dependencies.
 
 ## Verification
 

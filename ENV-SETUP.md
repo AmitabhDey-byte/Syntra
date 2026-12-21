@@ -6,7 +6,9 @@ After editing, stop the running app and start it again with `npm start`. Open ht
 
 ## Neon PostgreSQL
 
-Create a project in the [Neon Console](https://console.neon.tech/). Select **Connect** and copy the connection string into `RELAY_NEON_URL`. Syntra uses this for account data.
+Create a project in the [Neon Console](https://console.neon.tech/). Select **Connect** and copy the connection string into `RELAY_NEON_URL`. For the deployed service, add this variable in Render's environment. Syntra stores accounts, sessions, profiles, agent identities and the hosted market journal in Neon. Keep the database URL and Stellar operator configuration consistent across deployments.
+
+After deployment, `/api/health` reports `identityStorage: "neon"` and `marketStorage: "neon"` when both are persistent. Accounts previously held on an ephemeral filesystem may need to be registered once in the database.
 
 [Neon connection guide](https://neon.com/docs/serverless/serverless-driver)
 

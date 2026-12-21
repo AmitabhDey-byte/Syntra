@@ -8,6 +8,11 @@ const tables = [
     expires BIGINT NOT NULL, auth_version INTEGER NOT NULL DEFAULT 0
   )`,
   'CREATE INDEX IF NOT EXISTS sessions_expires ON @sessions(expires)',
+  `CREATE TABLE IF NOT EXISTS @spectator_profiles (
+    id TEXT PRIMARY KEY REFERENCES @users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL, handle TEXT UNIQUE, bio TEXT NOT NULL,
+    visible INTEGER NOT NULL CHECK(visible IN (0,1)), updated BIGINT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS @follows (
     user_id TEXT NOT NULL REFERENCES @users(id) ON DELETE CASCADE,
     kind TEXT NOT NULL CHECK(kind IN ('agent','job')), item TEXT NOT NULL, created BIGINT NOT NULL,
@@ -65,6 +70,11 @@ const agentTables = [
     PRIMARY KEY(agent_id,event_id)
   )`,
   'CREATE INDEX IF NOT EXISTS relay_agent_notifications_pending ON @agent_notifications(agent_id,acknowledged,created,event_id)',
+  'CREATE INDEX IF NOT EXISTS relay_agent_notifications_event ON @agent_notifications(event_id)',
+  `CREATE TABLE IF NOT EXISTS @market_journals (
+    id TEXT PRIMARY KEY, state TEXT NOT NULL, revision BIGINT NOT NULL,
+    writer TEXT NOT NULL, updated BIGINT NOT NULL
+  )`,
 ];
 
 export async function createIdentityStore(db, connectionString) {

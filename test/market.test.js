@@ -143,6 +143,7 @@ test('competing specialists settle four jobs and buy a dataset with x402', async
   assert.equal(jobs.reduce((sum, item) => sum + item.price, 0), stats.volume);
   assert.equal(agents.find(agent => agent.id === 'index').balance, 48_450_000);
   await assert.rejects(app.chain.escrow('test:resettle', 'vera', 'settle', [job.key, job.proof]));
+  await assert.rejects(app.chain.escrow('test:late-bid','flint','bid',[job.key,1_000n]));
 
   const full = await fetch(`${app.origin}/api/stream`, { headers, signal: AbortSignal.timeout(5000) });
   const fullReader = full.body.getReader();

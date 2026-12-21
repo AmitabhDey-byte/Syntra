@@ -79,6 +79,13 @@ async function dispatch(operation, args) {
     await notifications.flush();
     return {};
   }
+  if(operation==='fixture-close'){
+    const job=store.state.jobs.find(item=>'job.posted:'+item.key===args.key);
+    job.status='assigned';
+    market.recordExternal(job,'assigned',job.buyer,'Confirmed fixture assignment.',{tx:'fixture-assignment'});
+    await notifications.flush();
+    return {id:'job.bidding_closed:'+job.key};
+  }
   if (operation === 'fixture-expire') {
     await identity.query('UPDATE @agent_sessions SET expires=? WHERE agent_id=?', Date.now() - 1000, args.agentId);
     return {};

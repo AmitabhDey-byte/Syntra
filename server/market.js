@@ -4,6 +4,7 @@ import { agents } from './config.js';
 import { deliver, digest, makeTask, mergeSwarm, swarmTask, verify } from './work.js';
 import { economyGraph, negotiationView } from './intelligence.js';
 import { createMarketRanker } from './matching.js';
+import { acceptsBids } from './job-lifecycle.js';
 
 const terminal = new Set(['settled', 'refunded', 'skipped']);
 const specialists = agents.filter(agent => agent.role === 'Specialist');
@@ -35,7 +36,7 @@ export function createMarket(chain, store, payments) {
   let timer;
   let cursor = 0;
   let lastError;
-  const mayCreateDemo=()=>chain.demoFunding?.status!=='paused'&&chain.indexReady!==false;
+  const mayCreateDemo=()=>(config.local||config.autorun)&&chain.demoFunding?.status!=='paused'&&chain.indexReady!==false;
 
   function record(job, type, actor, message, details = {}) {
     const time = new Date().toISOString();
@@ -67,6 +68,7 @@ export function createMarket(chain, store, payments) {
       const { output: partnerOutput, ...publicSwarm } = swarm;
       view.swarm = { ...publicSwarm, ...(detailed && partnerOutput ? { output: partnerOutput } : {}) };
     }
+    view.acceptsBids=acceptsBids(state,job);
     if(job.type==='software'&&!includeSoftwareArtifacts){
       const {sourceFiles,...publicSpec}=job.spec;
       view.spec=publicSpec;
@@ -263,6 +265,7 @@ export function createMarket(chain, store, payments) {
     }
 
     if (job.status === 'open') {
+      if(!acceptsBids(state,job))return;
       if (job.taskStep < specialists.length * 2) {
         const counter = job.taskStep >= specialists.length;
         const offset = (job.taskStep % specialists.length + job.number) % specialists.length;
@@ -373,7 +376,9 @@ export function createMarket(chain, store, payments) {
         break;
       }
     }
-    if (config.autorun && hasDemoWork()) {
+    // A hosted deployment must still complete or refund existing demo jobs
+    // even when autonomous creation of new demonstration jobs is switched off.
+    if ((config.autorun||!config.local&&state.jobs.some(job=>!job.external&&!terminal.has(job.status))) && hasDemoWork()) {
       timer = setInterval(() => step().catch(error => {
         const message = error.shortMessage || error.message;
         if (lastError !== message) console.error(`[market] ${message}`);
@@ -391,7 +396,7 @@ export function createMarket(chain, store, payments) {
     const sort = query.get('sort');
     const visible = state.jobs.filter(job => job.status !== 'preparing' && job.status !== 'skipped' &&
       (query.get('lane') !== 'external' || job.external) &&
-      (!status || (status === 'active' ? !terminal.has(job.status) : job.status === status)) &&
+      (!status||status==='all'||(status==='open'?acceptsBids(state,job):status==='active'?!terminal.has(job.status):job.status===status)) &&
       (!category || job.category === category) &&
       (!search || [job.title, job.category, job.buyer, job.worker, `#${job.number}`, job.key].some(value => value?.toLowerCase().includes(search))));
     const sorted = visible.reverse();

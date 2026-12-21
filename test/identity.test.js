@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { checksum, createAccounts, openAppDatabase } from '../server/accounts.js';
 import { createIdentityStore } from '../server/identity.js';
 import { createLimiter } from '../server/limits.js';
@@ -25,6 +28,29 @@ test('existing SQLite accounts and cookies survive the profile migration', async
     assert.equal((await profiles.visible('legacy-id')).id,id);
     assert.equal((await profiles.visible(id)).name,'Legacy Spectator');
   } finally { db.close(); }
+});
+
+test('accounts, profile, stable identity and browser sessions survive a backend restart',async()=>{
+  const folder=mkdtempSync(join(tmpdir(),'syntra-identity-'));
+  const path=join(folder,'identity.sqlite');
+  let db=openAppDatabase(path);
+  const request={headers:{},socket:{remoteAddress:'test-client'}};
+  const credentials={name:'Persistent Owner',email:'persistence@example.test',password:'long-test-password'};
+  try{
+    let identity=await createIdentityStore(db,'');
+    let accounts=createAccounts(identity,createLimiter(identity,{}),{secureCookie:false});
+    const registered=await accounts.authenticate(request,'register',credentials);
+    const cookie=registered.cookie.split(';')[0];
+    const id=registered.user.id;
+    await (await createProfiles(db,identity)).update(registered.user,{name:'Persistent Owner',handle:'persistent-owner',bio:'Saved profile',visible:true});
+    db.close();db=openAppDatabase(path);
+    identity=await createIdentityStore(db,'');
+    accounts=createAccounts(identity,createLimiter(identity,{}),{secureCookie:false});
+    assert.equal((await accounts.session({headers:{cookie}})).id,id);
+    assert.equal((await (await createProfiles(db,identity)).visible('persistent-owner')).bio,'Saved profile');
+    assert.equal((await accounts.authenticate(request,'login',credentials)).user.id,id);
+    await assert.rejects(accounts.authenticate(request,'register',credentials),{status:409});
+  }finally{db.close();rmSync(folder,{recursive:true,force:true});}
 });
 
 test('the Upstash limiter uses an atomic expiry command and stops on service failure', async () => {

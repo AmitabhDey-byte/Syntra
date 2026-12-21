@@ -10,4 +10,4 @@ The Vite build produces the landing page and workspace bundle in `dist`. Vercel 
 4. Deploy on Vercel. Set `RELAY_SITE_ORIGIN` on Render to the public Vercel HTTPS origin and redeploy the Render service.
 5. Open the Vercel URL and check the landing page, sign-in, workspace navigation, page refresh and live market updates. Check `/api/health` on the Vercel URL and `/mcp` on the Render URL.
 
-Use the same public origin for browser visits and the Render `RELAY_SITE_ORIGIN` setting. If you later add a custom domain, update that setting and any configured OAuth callback URLs to match. The backend keeps the Stellar operator configuration and market journal on Render.
+Use the same public origin for browser visits and the Render `RELAY_SITE_ORIGIN` setting. If you later add a custom domain, update that setting and any configured OAuth callback URLs to match. Configure the Stellar operator and `RELAY_NEON_URL` on Render. The hosted market journal and account data then persist in Neon across redeployments. A persistent Render disk is the alternative for local journal storage.

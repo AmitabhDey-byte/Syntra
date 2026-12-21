@@ -125,12 +125,14 @@ export function makeStellarPayments(chain,store,origin,findJob,onExternalPayment
     if(!entry){finance?.release(`x402:${job.key}`);return fail('wallet_or_daily_budget_exceeded');}
     guard.mark(entry,'reserved',{fingerprint:fingerprintValue,authorization:payload});
     nonces[nonce]=job.key;store.save();
+    await store.flush?.();
     return chain.withWallet('operator',async()=>{
       const recordingSigner={...signer,signTransaction:async(...args)=>{
         const signed=await signer.signTransaction(...args);
         if(signed.signedTxXdr){
           const tx=TransactionBuilder.fromXDR(signed.signedTxXdr,Networks.TESTNET);
           guard.mark(entry,'pending',{hash:`0x${Buffer.from(tx.hash()).toString('hex')}`,raw:signed.signedTxXdr,expiresAt:Number(tx.timeBounds.maxTime)*1000});
+          await store.flush?.({requireWriter:true});
         }
         return signed;
       }};

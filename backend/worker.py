@@ -38,7 +38,7 @@ class MarketWorker:
         )
         self.reader = asyncio.create_task(self._read())
         try:
-            await asyncio.wait_for(self.ready.wait(), timeout=30)
+            await asyncio.wait_for(self.ready.wait(), timeout=60)
             if not self.config:
                 raise WorkerUnavailable("The market worker exited during startup.")
         except BaseException:

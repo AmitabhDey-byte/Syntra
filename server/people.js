@@ -7,13 +7,22 @@ export const profileHandle = /^[a-z0-9][a-z0-9_-]{2,23}$/;
 const forbidden = /[\p{Cc}\p{Cf}]/u;
 
 export async function createProfiles(db, identity) {
-  db.exec(`CREATE TABLE IF NOT EXISTS spectator_profiles (
-    id TEXT PRIMARY KEY, name TEXT NOT NULL, handle TEXT UNIQUE, bio TEXT NOT NULL,
-    visible INTEGER NOT NULL CHECK(visible IN (0,1)), updated INTEGER NOT NULL
-  )`);
+  const {query}=identity;
+  const first=async(...args)=>(await query(...args))[0];
+  // Older deployments kept public profiles in local SQLite even when their
+  // accounts lived in Neon. Preserve any still-present profiles for users
+  // that exist in the remote identity database, without overwriting edits.
+  if(identity.remote&&db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='spectator_profiles'").get()){
+    const legacy=db.prepare('SELECT * FROM spectator_profiles').all();
+    for(const record of legacy){
+      await query(`INSERT INTO @spectator_profiles (id,name,handle,bio,visible,updated)
+        SELECT id,?,?,?,?,? FROM @users WHERE id=? ON CONFLICT DO NOTHING`,
+        record.name,record.handle,record.bio,record.visible,record.updated,record.id);
+    }
+  }
 
   async function byId(id) {
-    return db.prepare('SELECT * FROM spectator_profiles WHERE id = ?').get(id);
+    return first('SELECT * FROM @spectator_profiles WHERE id = ?',id);
   }
 
   const view = (record, account) => ({
@@ -26,7 +35,7 @@ export async function createProfiles(db, identity) {
   async function visible(key, viewer) {
     if (!profileId.test(key) && !profileHandle.test(key)) return null;
     const record = profileId.test(key) ? await byId(key) :
-      db.prepare('SELECT * FROM spectator_profiles WHERE handle = ?').get(key);
+      await first('SELECT * FROM @spectator_profiles WHERE handle = ?',key);
     const id = record?.id || (profileId.test(key) ? key : null);
     if (!id || (!record?.visible && id !== viewer?.id)) return null;
     const [account] = await identity.query('SELECT id,name,created FROM @users WHERE id = ?',id);
@@ -43,11 +52,11 @@ export async function createProfiles(db, identity) {
     if (typeof input.visible !== 'boolean') throw new HttpError(422,'Choose a profile visibility.');
     const values = {name,handle:handle || null,bio,visible:input.visible,updated:Date.now()};
     try {
-      db.prepare(`INSERT INTO spectator_profiles VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-        name=excluded.name,handle=excluded.handle,bio=excluded.bio,visible=excluded.visible,updated=excluded.updated`)
-        .run(account.id,name,values.handle,bio,Number(values.visible),values.updated);
+      await query(`INSERT INTO @spectator_profiles (id,name,handle,bio,visible,updated) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+        name=excluded.name,handle=excluded.handle,bio=excluded.bio,visible=excluded.visible,updated=excluded.updated`,
+        account.id,name,values.handle,bio,Number(values.visible),values.updated);
     } catch (error) {
-      if (String(error.message).includes('UNIQUE constraint failed: spectator_profiles.handle')) {
+      if (error.code==='23505'||String(error.message).includes('UNIQUE constraint failed: spectator_profiles.handle')) {
         throw new HttpError(409,'That handle is already in use. Choose another.');
       }
       throw error;

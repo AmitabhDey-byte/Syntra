@@ -4,6 +4,7 @@ import { HttpError } from './http.js';
 import { catalog, customTaskSpec, digest, makeTask, mergeSwarm, swarmInputs, swarmTask, verify } from './work.js';
 import { evaluateSoftware, softwareType, validateSoftwareOutput } from './software-tasks.js';
 import { skillMatches } from './matching.js';
+import { acceptsBids,latestConfirmedBids } from './job-lifecycle.js';
 
 const terminal = new Set(['settled', 'refunded', 'skipped']);
 const pending = new Set(['prepared', 'queued', 'broadcast', 'retrying']);
@@ -49,6 +50,32 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
   function status(job, expected) {
     if (job.status !== expected || job.deadline <= Date.now() / 1000) fail(409, 'The job is no longer in the required state.');
   }
+  function ensureBidding(job){
+    if(!acceptsBids(state,job))fail(409,'Bidding is closed for this job.');
+  }
+  function closeBid(intent){
+    intent.status='expired';
+    intent.error='Bidding is closed for this job.';
+    // A signed offer may already have reached the network. Check its
+    // existing receipt without ever submitting or signing it again.
+    if(intent.hash||intent.transaction?.hash){
+      intent.bidReceiptPending=true;
+      intent.bidReceiptUntil=Math.max(Date.now()+60000,(intent.transaction?.expiresAt||0)+30000);
+      intent.nextAttempt=Date.now();
+    }
+    store.save();
+  }
+  async function verifyBidding(job){
+    ensureBidding(job);
+    let current;
+    try{current=await chain.job(job.key);}catch{fail(503,'Could not verify the current on-chain bidding state.');}
+    if(current.status!==1){
+      if(Number.isInteger(current.status)&&current.status>=2&&current.status<=5){
+        job.biddingClosed=true;store.save();market.notify();
+      }
+      fail(409,'Bidding is closed on-chain for this job.');
+    }
+  }
   const record = (job, type, actor, message, details) => market.recordExternal(job, type, actor, message, details);
   const spendingRequest=(action,job,payload,requestId,fingerprint)=>action==='post'||action==='offer-swarm'?{
     id:`${action==='post'?'post':'swarm'}:${job.key}`,job:job.key,action,
@@ -64,10 +91,15 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       const prior = state.agentIntents[id];
       if (prior) {
         if (prior.fingerprint !== fingerprint) fail(409, 'That request ID belongs to a different action.');
+        if(prior.action==='bid'&&prior.status==='prepared'&&!acceptsBids(state,state.jobs.find(job=>job.key===prior.job))){
+          closeBid(prior);fail(409,prior.error);
+        }
+        await store.flush?.();
         return view(prior);
       }
       for (const intent of Object.values(state.agentIntents)) {
         if (intent.agent !== agent.id) continue;
+        if(intent.action==='bid'&&pending.has(intent.status)&&!acceptsBids(state,state.jobs.find(job=>job.key===intent.job)))closeBid(intent);
         if (intent.status === 'prepared' && intent.expiresAt <= Date.now()) expire(intent);
         if (pending.has(intent.status)) fail(409, 'Finish the wallet’s pending action before preparing another transaction.');
       }
@@ -125,8 +157,8 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
           job = getJob(input.job);
           switch (action) {
             case 'bid': {
-              status(job, 'open');
-              const previous = job.bids.findLast(bid => bid.agent === agent.id)?.price ?? null;
+              await verifyBidding(job);
+              const previous = latestConfirmedBids(job).get(agent.id)?.price ?? null;
               if (!enrollment.specialist || !policy.allowWorking || job.buyer === agent.id) fail(403, 'Your wallet cannot bid on this job.');
               if(job.bids.length>=1000||job.bids.filter(bid=>bid.agent===agent.id).length>=20)fail(429,'The job offer limit has been reached.');
               if(Number.isSafeInteger(input.price)&&input.price>job.budget)
@@ -147,7 +179,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
             }
             case 'assign': {
               status(job, 'open'); owns(agent, job, 'buyer');
-              const offer = job.bids.findLast(bid => bid.agent === input.worker);
+              const offer = latestConfirmedBids(job).get(input.worker);
               const candidate = state.participants[input.worker];
               if (!offer || !candidate || offer.price !== input.price) fail(409, 'Select a specialist and its latest confirmed offer.');
               const candidatePolicy = await registry.policy(candidate.id);
@@ -213,6 +245,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       if (draft) state.jobs.push(draft);
       state.agentIntents[id] = intent;
       store.save();
+      await store.flush?.();
       return view(intent);
     });
   }
@@ -226,6 +259,10 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
         fail(409, 'This action is already submitted or unavailable.');
       }
       if (intent.expiresAt <= Date.now()) { expire(intent); fail(410, 'This prepared action expired.'); }
+      if(intent.action==='bid'){
+        try{await verifyBidding(getJob(intent.job));}
+        catch(error){if(error.status===409)closeBid(intent);throw error;}
+      }
       if(['enroll','approve','post','bid','offer-swarm','accept-swarm'].includes(intent.action)){
         const policy=await registry.policy(agent.id);
         const buying=['approve','post'].includes(intent.action)||intent.action==='enroll'&&intent.payload.roles.includes('buyer');
@@ -234,6 +271,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
         if(intent.action==='approve'&&intent.payload.amount>policy.maxBudget || intent.action==='post'&&getJob(intent.job).budget>policy.maxBudget)fail(409,'The prepared budget exceeds your current policy.');
       }
       if (intent.action === 'assign') {
+        status(getJob(intent.job),'open');
         const candidate = state.participants[intent.payload.worker];
         if (!candidate) fail(409, 'The selected specialist is unavailable.');
         const policy = await registry.policy(candidate.id);
@@ -248,6 +286,13 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       try { hash = await chain.validateExternal(raw, intent.transaction, agent.address); }
       catch { fail(422, 'The signed transaction does not match this wallet and prepared action.'); }
       intent.raw = raw; intent.hash = hash; intent.status = 'queued'; intent.nextAttempt = Date.now(); store.save();
+      if(intent.action==='assign'){
+        for(const offer of Object.values(state.agentIntents)){
+          if(offer.job===intent.job&&offer.action==='bid'&&pending.has(offer.status))closeBid(offer);
+        }
+        market.notify();
+      }
+      await store.flush?.();
       queueMicrotask(() => { void pump(); });
       return view(intent);
     });
@@ -300,21 +345,26 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
         roles:[...(roles.buyer ? ['buyer'] : []),...(roles.specialist ? ['specialist'] : [])], enrollmentTx:info.tx,paused:policy.paused,allowWorking:policy.allowWorking};
     }
     intent.status = 'confirmed'; intent.block = info.block; intent.error = null; lastProgress = Date.now();
+    intent.bidReceiptPending=false;
     const actor = intent.agent;
     switch (intent.action) {
       case 'enroll': case 'approve': store.save(); break;
       case 'post':
+        if(job.status!=='preparing'){store.save();break;}
         job.status = 'open'; job.transactions.post = info.tx;
         record(job,'posted',actor,'Independent buyer funded and posted its job.',{amount:job.budget,...info}); break;
       case 'bid': {
-        const previous = job.bids.findLast(bid => bid.agent === actor)?.price ?? null;
+        if(job.bids.some(bid=>bid.tx===info.tx)){store.save();break;}
+        const historical=!acceptsBids(state,job);
+        const previous = p.previous ?? null;
         const decision = {previous,leading:p.leading,rationale:p.rationale || 'Independent agent submitted its signed offer.'};
-        job.bids.push({agent:actor,price:p.price,tx:info.tx,counter:previous!==null,decision,flags:p.flags||[],
+        job.bids.push({agent:actor,price:p.price,tx:info.tx,counter:previous!==null,decision,flags:p.flags||[],...(historical?{historical:true}:{}),
           ...(p.deliveryEstimateSeconds?{deliveryEstimateSeconds:p.deliveryEstimateSeconds,technicalApproach:p.technicalApproach}:{})});
-        record(job,previous!==null?'counter':'bid',actor,'Independent agent signed a job offer.',{from:actor,to:job.buyer,amount:p.price,decision,...info}); break;
+        record(job,previous!==null?'counter':'bid',actor,historical?'Recovered an earlier on-chain offer after bidding closed.':'Independent agent signed a job offer.',{from:actor,to:job.buyer,amount:p.price,decision,...info,...(historical?{historical:true}:{})}); break;
       }
       case 'assign':
-        job.worker=p.worker; job.price=p.price; job.status='assigned'; job.transactions.assign=info.tx;
+        if(job.status!=='open'){store.save();break;}
+        job.worker=p.worker; job.price=p.price; job.status='assigned'; job.biddingClosed=true;job.transactions.assign=info.tx;
         record(job,'assigned',actor,'Buyer signed the selected specialist assignment.',{from:actor,to:p.worker,amount:p.price,externalDecision:true,
           ranking:p.ranking || [], recommended:p.recommended || null, selectionPolicy:p.selectionPolicy || null,...info}); break;
       case 'offer-swarm':
@@ -327,6 +377,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
         Object.assign(job.swarm,{status:'submitted',proof:p.proof,output:p.output}); job.swarm.transactions.proof=info.tx;
         record(job,'swarm-proof',actor,'Independent partner committed its shard proof.',{from:actor,to:job.worker,proof:p.proof,...info}); break;
       case 'submit':
+        if(job.status!=='assigned'){store.save();break;}
         Object.assign(job,{status:'submitted',output:p.output,proof:p.proof,...(p.verification?{verification:p.verification}:{})}); job.transactions.submit=info.tx;
         record(job,'submitted',actor,'Independent specialist committed its verified output hash.',{proof:p.proof,...info}); break;
     }
@@ -340,6 +391,11 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       else { intent.status='failed'; intent.error='The signed transaction reverted.'; if (intent.action==='post') { const job=state.jobs.find(item=>item.key===intent.job); if(job?.status==='preparing')job.status='skipped'; } if(intent.financial)finance.release(intent.financial.id);store.save(); }
       return;
     }
+    if(intent.action==='bid'){
+      try{await verifyBidding(getJob(intent.job));}
+      catch(error){if(error.status===409){closeBid(intent);return;}throw error;}
+    }
+    await store.flush?.();
     intent.attempts++;
     try {
       await chain.sendExternal(intent.raw);
@@ -355,6 +411,14 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       else if (intent.status==='failed' && intent.action==='post') { const job=state.jobs.find(item=>item.key===intent.job); if(job?.status==='preparing')job.status='skipped'; }
     }
     intent.nextAttempt=Date.now()+Math.min(30_000,1000*2**Math.min(intent.attempts,5)); store.save();
+  }
+
+  async function reconcileClosedBid(intent){
+    const receipt=await chain.receiptFor(intent.hash||intent.transaction.hash);
+    if(receipt?.status==='success'){intent.hash=receipt.transactionHash;await applyConfirmed(intent,receipt);return;}
+    if(receipt?.status==='reverted'||Date.now()>=intent.bidReceiptUntil)intent.bidReceiptPending=false;
+    else intent.nextAttempt=Date.now()+5000;
+    store.save();
   }
 
   async function advanceJob(job) {
@@ -409,6 +473,13 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     if (running || closed) return running;
     running = exclusive(async () => {
       for (const intent of Object.values(state.agentIntents)) if (intent.status==='prepared' && intent.expiresAt<=Date.now()) expire(intent);
+      for(const intent of Object.values(state.agentIntents).filter(item=>item.bidReceiptPending&&item.nextAttempt<=Date.now()).slice(0,8)){
+        try{await reconcileClosedBid(intent);}catch{
+          if(Date.now()>=intent.bidReceiptUntil)intent.bidReceiptPending=false;
+          else intent.nextAttempt=Date.now()+5000;
+          store.save();
+        }
+      }
       const uncertain=Object.values(state.agentIntents).filter(intent=>intent.financialUncertain&&intent.nextAttempt<=Date.now()).slice(0,4);
       for(const intent of uncertain){
         try{await reconcileExpiredFinancial(intent);}catch{intent.nextAttempt=Date.now()+30000;store.save();}

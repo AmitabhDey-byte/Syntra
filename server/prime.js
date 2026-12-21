@@ -1,3 +1,5 @@
+import { acceptsBids } from './job-lifecycle.js';
+
 /** Syntra Prime is a supervisor. It observes the market and resumes authorized
  * engine work, but has no wallet or authority to select winners or release funds. */
 export function createRelayPrime(market, engine, store, services, config, payments) {
@@ -23,7 +25,7 @@ export function createRelayPrime(market, engine, store, services, config, paymen
       else if(secondsLeft<=60 && job.status!=='submitted')incidents.push({level:'warning',kind:'deadline',job:job.key,message:`${secondsLeft} seconds remain to commit the result.`});
       if(job.status==='assigned' && job.paid && !job.payment)recommendations.push({kind:'resource',job:job.key,message:'The assigned specialist needs to complete its x402 dataset purchase.'});
       if(job.swarm?.status==='offered')recommendations.push({kind:'swarm',job:job.key,message:`Partner ${job.swarm.partner} has a pending subcontract offer.`});
-      if(job.status==='open' && secondsLeft>0) {
+      if(acceptsBids(store.state,job,now)&&secondsLeft>0) {
         const selection=ranker.rank(job);
         if (selection.ranking.length) {
           recommendations.push({kind:'bid-ranking',job:job.key,policy:selection.policy,

@@ -96,6 +96,7 @@ export async function createStellarChain(config, store) {
       from, to:deployment.escrow || null, contractAddress:deployment.escrow || null, gasUsed:0n, returnValue:result.returnValue ? scValToNative(result.returnValue) : null };
   }
   async function sendExternal(raw) {
+    await store.flush?.({requireWriter:true});
     const transaction=TransactionBuilder.fromXDR(raw,passphrase);
     const hash=hex(transaction.hash());
     const result=await server.sendTransaction(transaction);

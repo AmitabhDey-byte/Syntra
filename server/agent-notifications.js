@@ -1,7 +1,9 @@
 import { eligibleSpecialist, skillMatches } from './matching.js';
 import { HttpError } from './http.js';
+import { acceptsBids } from './job-lifecycle.js';
 
-const eventPattern = /^job\.posted:0x[a-f0-9]{64}$/;
+const eventPattern = /^job\.(?:posted|bidding_closed):0x[a-f0-9]{64}$/;
+const closingEvents=new Set(['assigned','settled','refunded']);
 const pageSize = 100;
 
 /** Confirmed market events are the source of truth. The inbox is persisted before
@@ -42,6 +44,7 @@ export function createAgentNotifications(identity, registry, store, wake) {
   }
 
   async function reconcile() {
+    await store.flush?.();
     const highWatermark = state.seq;
     if (highWatermark <= cursor) return;
     const jobs = new Map(state.jobs.map(job => [job.key, job]));
@@ -55,6 +58,15 @@ export function createAgentNotifications(identity, registry, store, wake) {
         if (!historical || (job.status === 'open' && job.deadline > Date.now() / 1000)) {
           await fanout(event, job);
         }
+      }else if(closingEvents.has(event.type)&&event.tx&&job?.external){
+        // Close the same discovery event for agents that were notified of it.
+        const notification={id:`job.bidding_closed:${job.key}`,type:'job.bidding_closed',createdAt:event.time,
+          job:{key:job.key,title:job.title,status:job.status,acceptsBids:false,deadline:job.deadline}};
+        const inserted=await query(`INSERT INTO @agent_notifications (agent_id,event_id,payload,created)
+          SELECT agent_id,?,?,? FROM @agent_notifications WHERE event_id=?
+          ON CONFLICT(agent_id,event_id) DO NOTHING RETURNING agent_id`,
+          notification.id,JSON.stringify(notification),Date.parse(event.time),`job.posted:${job.key}`);
+        if(inserted.length)wake(inserted.map(row=>row.agent_id));
       }
       next = event.id;
     }
@@ -63,6 +75,7 @@ export function createAgentNotifications(identity, registry, store, wake) {
       try { store.save(); }
       catch (error) { state.agentNotificationCursor = cursor; throw error; }
       cursor = next;
+      await store.flush?.();
     }
   }
 
@@ -74,7 +87,7 @@ export function createAgentNotifications(identity, registry, store, wake) {
   }
 
   function capture(event, job) {
-    if (event.type === 'posted' && event.tx && job?.external) void flush();
+    if ((event.type === 'posted'||closingEvents.has(event.type)) && event.tx && job?.external) void flush();
   }
 
   function start(instance) {
@@ -107,7 +120,11 @@ export function createAgentNotifications(identity, registry, store, wake) {
     if (operation === 'agent-notifications-pending') {
       const records = await query(`SELECT payload FROM @agent_notifications
         WHERE agent_id=? AND acknowledged IS NULL ORDER BY created,event_id LIMIT ${pageSize}`, agent.id);
-      return { items: records.map(record => JSON.parse(record.payload)) };
+      return { items: records.map(record=>{
+        const notification=JSON.parse(record.payload);
+        const job=state.jobs.find(item=>item.key===notification.job.key);
+        return {...notification,job:{...notification.job,status:job?.status||'unavailable',acceptsBids:acceptsBids(state,job)}};
+      }) };
     }
     if (operation === 'agent-notifications-ack') {
       if (typeof body.id !== 'string' || !eventPattern.test(body.id)) throw new HttpError(422, 'Invalid notification ID.');
