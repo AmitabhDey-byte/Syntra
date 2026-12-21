@@ -54,6 +54,17 @@ const agentTables = [
   `CREATE TABLE IF NOT EXISTS @agent_policies (
     agent_id TEXT PRIMARY KEY REFERENCES @registered_agents(id) ON DELETE CASCADE, policy TEXT NOT NULL, updated BIGINT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS @agent_owners (
+    agent_id TEXT PRIMARY KEY REFERENCES @registered_agents(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES @users(id), created BIGINT NOT NULL
+  )`,
+  'CREATE INDEX IF NOT EXISTS relay_agent_owners_user ON @agent_owners(user_id)',
+  `CREATE TABLE IF NOT EXISTS @agent_notifications (
+    agent_id TEXT NOT NULL REFERENCES @registered_agents(id) ON DELETE CASCADE,
+    event_id TEXT NOT NULL, payload TEXT NOT NULL, created BIGINT NOT NULL, acknowledged BIGINT,
+    PRIMARY KEY(agent_id,event_id)
+  )`,
+  'CREATE INDEX IF NOT EXISTS relay_agent_notifications_pending ON @agent_notifications(agent_id,acknowledged,created,event_id)',
 ];
 
 export async function createIdentityStore(db, connectionString) {

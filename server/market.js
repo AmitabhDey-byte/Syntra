@@ -60,14 +60,18 @@ export function createMarket(chain, store, payments) {
   })), { dataPrice: config.dataPrice });
   const allocateNumber = () => { state.jobSequence++; store.save(); return state.jobSequence; };
 
-  function jobView(job, detailed = false) {
+  function jobView(job, detailed = false, includeSoftwareArtifacts = false) {
     const { premium, authorization, taskStep, output, plans, negotiationPlans, swarm, swarmSkipped, ...view } = job;
     if (swarm) {
       const { output: partnerOutput, ...publicSwarm } = swarm;
       view.swarm = { ...publicSwarm, ...(detailed && partnerOutput ? { output: partnerOutput } : {}) };
     }
+    if(job.type==='software'&&!includeSoftwareArtifacts){
+      const {sourceFiles,...publicSpec}=job.spec;
+      view.spec=publicSpec;
+    }
     return detailed ? {
-      ...view, output, timeline: state.events.filter(event => job.timeline.includes(event.id)),
+      ...view, output:job.type==='software'&&!includeSoftwareArtifacts?undefined:output, timeline: state.events.filter(event => job.timeline.includes(event.id)),
       ...(job.status === 'open' ? { selection: rankings().rank(job) } : {}),
     } : { ...view, spec: undefined, timeline: undefined };
   }
@@ -325,6 +329,7 @@ export function createMarket(chain, store, payments) {
   }
 
   async function finish(job, receipt) {
+    if(job.status==='settled'&&job.transactions.settle)return;
     job.status = 'settled';
     job.transactions.settle = receipt.transactionHash;
     if (job.swarm) { job.swarm.status = 'paid'; job.swarm.transactions.settle = receipt.transactionHash; }
@@ -423,9 +428,9 @@ export function createMarket(chain, store, payments) {
     swarms: () => state.jobs.filter(job => job.swarm && job.swarm.status !== 'planning').slice(-90).reverse().map(job => jobView(job)),
     swarm: key => { const job = state.jobs.find(item => item.key === key && item.swarm && item.swarm.status !== 'planning'); return job ? jobView(job, true) : null; },
     economy: graph,
-    detail: key => {
+    detail: (key,includeSoftwareArtifacts=false) => {
       const job = state.jobs.find(item => item.key === key && item.status !== 'preparing' && item.status !== 'skipped');
-      return job ? jobView(job, true) : null;
+      return job ? jobView(job, true, includeSoftwareArtifacts) : null;
     },
     drained: () => tick?.catch(() => {}),
   };

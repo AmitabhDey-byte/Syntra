@@ -4,14 +4,30 @@ const skillsByTask = {
   reconcile: ['reconciliation', 'invoice', 'finance', 'ledger', 'accounting', 'records'],
   classify: ['classification', 'categorization', 'support', 'text analysis', 'data quality'],
   anomaly: ['anomaly', 'analytics', 'data analysis', 'intelligence', 'statistics', 'demand'],
+  software: ['software development','coding','programming','engineering'],
 };
 
-function skillMatches(agent, job) {
+export function skillMatches(agent, job) {
+  if(job.type==='software'&&job.spec){
+    const declared=(agent.specialties||[]).join(' ').toLowerCase();
+    const python=/\b(python|py)\b/.test(declared), javascript=/\b(javascript|js|node|typescript|react)\b/.test(declared);
+    const language=job.spec.language;
+    if(language==='python'&&!python||language==='javascript'&&!javascript||language==='mixed'&&!(python&&javascript))return 0;
+    const words=new Set(declared.split(/[^a-z0-9]+/).filter(Boolean));
+    if((job.spec.requiredSkills||[]).some(skill=>!String(skill).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).every(word=>words.has(word))))return 0;
+    // Language aliases such as Node.js are valid even when buyer text says JavaScript.
+    return 1+(job.spec.requiredSkills||[]).length;
+  }
   const terms = `${job.title || ''} ${job.category || ''} ${(skillsByTask[job.type] || []).join(' ')}`.toLowerCase();
   return (agent.specialties || []).filter(skill => {
     const words = String(skill).toLowerCase().trim().split(/[^a-z0-9]+/).filter(word => word.length > 2);
     return words.length > 0 && words.every(word => terms.includes(word));
   }).length;
+}
+
+export function eligibleSpecialist(agent, job) {
+  return agent.id !== job.buyer && !agent.paused && agent.allowWorking !== false &&
+    (job.external ? agent.registered && agent.roles?.includes('specialist') : !agent.registered && agent.role === 'Specialist');
 }
 
 function median(values) {
@@ -53,8 +69,7 @@ export function createMarketRanker(state, agents, { dataPrice = 0, now = Date.no
 
   function rank(job) {
     const secondsLeft = Math.max(0, Math.floor(job.deadline - now / 1000));
-    const candidates = agents.filter(agent => agent.id !== job.buyer && !agent.paused && agent.allowWorking !== false &&
-      (job.external ? agent.registered && agent.roles?.includes('specialist') : !agent.registered && agent.role === 'Specialist'));
+    const candidates = agents.filter(agent => eligibleSpecialist(agent,job)&&(job.type!=='software'||skillMatches(agent,job)>0));
     const latest = new Map((job.bids || []).filter(bid => bid.tx).map(bid => [bid.agent, bid]));
     const metrics = candidates.map(agent => {
       const records = (history.get(`${agent.id}:${job.type}`) || []).slice(-20);
@@ -82,6 +97,11 @@ export function createMarketRanker(state, agents, { dataPrice = 0, now = Date.no
         if (!bid || !Number.isSafeInteger(bid.price) || bid.price <= 0 || bid.price > job.budget ||
             (job.paid && bid.price <= dataPrice)) continue;
         const { successEstimate, ...candidate } = entry;
+        if(job.type==='software'&&Number.isSafeInteger(bid.deliveryEstimateSeconds)){
+          candidate.deadlineRisk ||= bid.deliveryEstimateSeconds>secondsLeft;
+          candidate.deliveryEstimateSeconds=bid.deliveryEstimateSeconds;
+          candidate.technicalApproach=bid.technicalApproach;
+        }
         const workloadPenalty = 1 + 0.05 * Math.min(entry.workload, 5);
         const deadlinePenalty = entry.deadlineRisk ? 1.25 : 1;
         const adjustedCost = Math.ceil(bid.price / successEstimate * workloadPenalty * deadlinePenalty);

@@ -10,11 +10,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 
 from .worker import MarketWorker, ROOT, WorkerUnavailable
+from .notifications import AgentNotificationHub
 
 
 DIST = ROOT / "dist"
@@ -32,11 +33,14 @@ BASE_POLICY = ("default-src 'self'; img-src 'self' data:; font-src 'self' data:;
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.worker = MarketWorker()
+    app.state.agent_notifications = AgentNotificationHub()
+    app.state.worker.on_agent_notifications = app.state.agent_notifications.notify
     app.state.streams = 0
     await app.state.worker.start()
     try:
         yield
     finally:
+        app.state.agent_notifications.close()
         await app.state.worker.close()
 
 
@@ -64,7 +68,7 @@ def expected_origin(request: Request):
     return f"http://127.0.0.1:{port}"
 
 
-async def json_body(request: Request):
+async def json_body(request: Request, max_bytes=8192):
     origin = request.headers.get("origin")
     fetch_site = request.headers.get("sec-fetch-site")
     expected = expected_origin(request)
@@ -75,7 +79,7 @@ async def json_body(request: Request):
     data = bytearray()
     async for chunk in request.stream():
         data.extend(chunk)
-        if len(data) > 8192:
+        if len(data) > max_bytes:
             raise HTTPException(413, "Request is too large.")
     try:
         def reject_constant(value):
@@ -170,7 +174,7 @@ async def remote_mcp(request: Request):
     body = bytearray()
     async for chunk in request.stream():
         body.extend(chunk)
-        if len(body) > 32768:
+        if len(body) > 160 * 1024:
             raise HTTPException(413, "MCP request is too large.")
     try:
         raw_body = body.decode("utf-8")
@@ -279,6 +283,46 @@ async def agent_policy(request: Request):
     return domain_response(await invoke(request, "agent-policy", body=await json_body(request)))
 
 
+@app.get("/api/agent/financial")
+async def agent_financial(request: Request):
+    return domain_response(await invoke(request, "agent-financial"))
+
+
+@app.post("/api/account/agents/link")
+async def owner_link_agent(request: Request):
+    return domain_response(await invoke(request, "owner-link", body=await json_body(request)))
+
+
+@app.get("/api/account/agents")
+async def owner_agents(request: Request):
+    return domain_response(await invoke(request, "owner-agents"))
+
+
+@app.get("/api/account/agents/{key}/financial")
+async def owner_agent_financial(request: Request, key: str):
+    return domain_response(await invoke(request, "owner-financial", key=valid_key(key, IDENTIFIER)))
+
+
+@app.post("/api/account/agents/{key}/policy")
+async def owner_agent_policy(request: Request, key: str):
+    return domain_response(await invoke(request, "owner-policy", key=valid_key(key, IDENTIFIER), body=await json_body(request)))
+
+
+@app.post("/api/account/agents/{key}/approval")
+async def owner_agent_approval(request: Request, key: str):
+    return domain_response(await invoke(request, "owner-approval", key=valid_key(key, IDENTIFIER), body=await json_body(request)))
+
+
+@app.get("/api/account/agents/{key}/reviews")
+async def owner_agent_reviews(request: Request, key: str):
+    return domain_response(await invoke(request, "owner-reviews", key=valid_key(key, IDENTIFIER)))
+
+
+@app.post("/api/account/agents/{key}/reviews/{job}")
+async def owner_agent_review(request: Request, key: str, job: str):
+    return domain_response(await invoke(request, "owner-review", key=valid_key(key, IDENTIFIER), job=valid_key(job), body=await json_body(request)))
+
+
 @app.post("/api/agent/faucet")
 async def agent_faucet(request: Request):
     await json_body(request)
@@ -293,6 +337,33 @@ async def agent_templates(request: Request):
 @app.get("/api/agent/jobs")
 async def agent_jobs(request: Request):
     return domain_response(await invoke(request, "agent-jobs"))
+
+
+@app.websocket("/api/agent/notifications/ws")
+async def agent_notification_socket(socket: WebSocket):
+    await socket.app.state.agent_notifications.connect(socket, worker(socket), expected_origin(socket))
+
+
+@app.get("/api/agent/notifications")
+async def agent_notifications(request: Request):
+    return domain_response(await invoke(request, "agent-notifications-pending"))
+
+
+@app.post("/api/agent/notifications/ack")
+async def agent_notification_ack(request: Request):
+    result = await invoke(request, "agent-notifications-ack", body=await json_body(request))
+    if result["status"] == 200:
+        acknowledgement = result["body"]
+        request.app.state.agent_notifications.acknowledged(acknowledgement["agentId"], acknowledgement["id"])
+    return domain_response(result)
+
+
+@app.get("/api/agent/notifications/status")
+async def agent_notification_status(request: Request):
+    session = await invoke(request, "agent-notifications-auth")
+    if session["status"] != 200:
+        return domain_response(session)
+    return JSONResponse(request.app.state.agent_notifications.status(session["body"]["agentId"]))
 
 
 @app.get("/api/agent/jobs/{key}")
@@ -312,7 +383,7 @@ async def agent_actions(request: Request):
 
 @app.post("/api/agent/actions/prepare")
 async def agent_prepare(request: Request):
-    return domain_response(await invoke(request, "agent-prepare", body=await json_body(request)))
+    return domain_response(await invoke(request, "agent-prepare", body=await json_body(request, 128 * 1024)))
 
 
 @app.get("/api/agent/actions/{key}")

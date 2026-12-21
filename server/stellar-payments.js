@@ -70,7 +70,7 @@ export class ParallelX402Dispatcher {
   }
 }
 
-export function makeStellarPayments(chain,store,origin,findJob,onExternalPayment){
+export function makeStellarPayments(chain,store,origin,findJob,onExternalPayment,finance){
   const {config}=chain;
   const guard=new SwarmBudgetGuard(store,config.n8n.cap);
   const nonces=store.state.stellarPaymentNonces ||= {};
@@ -83,13 +83,14 @@ export function makeStellarPayments(chain,store,origin,findJob,onExternalPayment
   const walletFor=job=>job.external?store.state.participants?.[job.worker]?.address:chain.accounts[job.worker]?.address;
   const fingerprint=payload=>createHash('sha256').update(payload.payload.transaction).digest('hex');
 
-  async function finish(entry,receipt){guard.mark(entry,'settled',{tx:receipt.transactionHash,block:receipt.blockNumber});return {success:true,network,transaction:receipt.transactionHash,payer:entry.payer};}
+  async function finish(entry,receipt){guard.mark(entry,'settled',{tx:receipt.transactionHash,block:receipt.blockNumber});finance?.spent(`x402:${entry.id}`,entry.amount);return {success:true,network,transaction:receipt.transactionHash,payer:entry.payer};}
+  function release(entry){guard.release(entry);if(entry.state==='released')finance?.release(`x402:${entry.id}`);}
   async function reconcile(entry){
     if(entry.state==='settled')return {success:true,network,transaction:entry.tx,payer:entry.payer};
     if(!entry.raw||!entry.hash)return null;
     let receipt=await chain.receiptFor(entry.hash);
     if(receipt?.status==='success')return finish(entry,receipt);
-    if(receipt?.status==='reverted'){guard.mark(entry,'released',{raw:null,hash:null});return fail('payment_reverted');}
+    if(receipt?.status==='reverted'){guard.mark(entry,'released',{raw:null,hash:null});finance?.release(`x402:${entry.id}`);return fail('payment_reverted');}
     // Re-broadcast exactly the same signed transaction, never a new authorization.
     if(Date.now()<entry.expiresAt){try{await chain.withWallet('operator',()=>chain.sendExternal(entry.raw));}catch{}return fail('payment_confirmation_pending');}
     // Absence from RPC history can be ambiguous. Keep the reservation for review.
@@ -105,16 +106,24 @@ export function makeStellarPayments(chain,store,origin,findJob,onExternalPayment
       if(old.payer!==payer||old.fingerprint!==fingerprintValue)return fail('payment_already_reserved');
       const result=await reconcile(old);if(result)return result;
     }
+    if(job.payment)return fail('payment_already_settled');
     if(job.status!=='assigned'||job.deadline<=Date.now()/1000)return fail('job_not_payable');
-    const entry=guard.tryReserve(job.key,payer,config.dataPrice,await chain.balanceAddress(payer));
-    if(!entry)return fail('wallet_or_daily_budget_exceeded');
-    guard.mark(entry,'reserved',{fingerprint:fingerprintValue,authorization:payload});
     const verifying=new FacilitatorScheme([signer],{rpcConfig});
     const verification=await verifying.verify(payload,accepts).catch(()=>null);
-    if(!verification?.isValid||verification.payer!==payer){guard.release(entry);return fail(verification?.invalidReason||'invalid_or_unavailable_payment_verification');}
+    if(!verification?.isValid||verification.payer!==payer)return fail(verification?.invalidReason||'invalid_or_unavailable_payment_verification');
     let nonce;
-    try{nonce=authorizationNonce(payload,payer);}catch{guard.release(entry);return fail('invalid_payment_nonce');}
-    if(nonces[nonce]&&nonces[nonce]!==job.key){guard.release(entry);return fail('authorization_already_used_for_another_job');}
+    try{nonce=authorizationNonce(payload,payer);}catch{return fail('invalid_payment_nonce');}
+    if(nonces[nonce]&&nonces[nonce]!==job.key)return fail('authorization_already_used_for_another_job');
+    const balance=await chain.balanceAddress(payer);
+    if(job.status!=='assigned'||job.deadline<=Date.now()/1000)return fail('job_not_payable');
+    if(job.external&&finance){
+      try{await finance.reservePayment(job,config.dataPrice);}
+      catch(error){return {...fail(error.message),status:error.status||402};}
+    }
+    if(job.status!=='assigned'||job.deadline<=Date.now()/1000){finance?.release(`x402:${job.key}`);return fail('job_not_payable');}
+    const entry=guard.tryReserve(job.key,payer,config.dataPrice,balance);
+    if(!entry){finance?.release(`x402:${job.key}`);return fail('wallet_or_daily_budget_exceeded');}
+    guard.mark(entry,'reserved',{fingerprint:fingerprintValue,authorization:payload});
     nonces[nonce]=job.key;store.save();
     return chain.withWallet('operator',async()=>{
       const recordingSigner={...signer,signTransaction:async(...args)=>{
@@ -130,10 +139,10 @@ export function makeStellarPayments(chain,store,origin,findJob,onExternalPayment
       if(entry.hash){
         const receipt=await chain.receiptFor(entry.hash).catch(()=>null);
         if(receipt?.status==='success')return finish(entry,receipt);
-        if(receipt?.status==='reverted'){guard.mark(entry,'released',{raw:null,hash:null});return fail('payment_reverted');}
+        if(receipt?.status==='reverted'){guard.mark(entry,'released',{raw:null,hash:null});finance?.release(`x402:${entry.id}`);return fail('payment_reverted');}
         return fail('payment_confirmation_pending');
       }
-      guard.release(entry);return fail(result?.errorReason||'payment_not_broadcast');
+      release(entry);return fail(result?.errorReason||'payment_not_broadcast');
     });
   }
   async function serve(key,header){
@@ -144,7 +153,7 @@ export function makeStellarPayments(chain,store,origin,findJob,onExternalPayment
     const payer=walletFor(job);if(!payer)return {status:403,body:{error:'No assigned wallet.'}};
     return dispatcher.dispatchSubtask(payer,async()=>{
       const result=await settle(job,payload,payer);
-      if(!result.success)return {status:result.errorReason.includes('pending')?503:402,body:{error:result.errorReason}};
+      if(!result.success)return {status:result.status||(result.errorReason.includes('pending')?503:402),body:{error:result.errorReason}};
       if(job.external&&!job.payment){const receipt=await chain.receiptFor(result.transaction);job.payment={tx:result.transaction,block:Number(receipt.blockNumber),amount:config.dataPrice,from:job.worker,to:'index'};store.save();if(onExternalPayment)await onExternalPayment(job,job.payment);}
       return {status:200,body:{records:job.premium},headers:{'Payment-Response':encodePaymentResponseHeader(result)}};
     });

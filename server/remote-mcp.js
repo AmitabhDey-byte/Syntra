@@ -21,7 +21,7 @@ export async function handleRemoteMcp(args, dispatch) {
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
 
   async function call(operation, input = {}) {
-    if (input.body && Buffer.byteLength(JSON.stringify(input.body)) > 8192) throw new HttpError(413, 'Request is too large.');
+    if (input.body && Buffer.byteLength(JSON.stringify(input.body)) > (operation==='agent-prepare'?128*1024:8192)) throw new HttpError(413, 'Request is too large.');
     const result = await dispatch(operation, { ...context, ...input });
     if (result.status >= 400) throw new HttpError(result.status, result.body?.error || 'Syntra request failed.');
     return result.body;
@@ -58,16 +58,18 @@ export async function handleRemoteMcp(args, dispatch) {
   tool('get_job_evidence', 'Read market evidence and proof commitments for a job.', { job: jobKey },
     ({ job }) => call('agent-evidence', { key: job }));
   tool('get_prime_status', 'Read Syntra Prime’s supervisor report and ranked recommendations.', {}, () => call('agent-prime'));
+  tool('get_financial_status', 'Read your spending policy, reserved funds, rolling limits, risk flags and human approval requests.', {}, () => call('agent-financial'));
   tool('claim_test_funds', 'Claim funds for the authenticated wallet on the local EVM demo.', {},
     () => call('agent-faucet', { body: {} }), false);
 
   action('prepare_enroll', 'Prepare enrollment for buyer or specialist roles.', 'enroll', { roles: z.array(z.enum(['buyer','specialist'])).min(1).max(2) });
   action('prepare_approve_budget', 'Prepare the escrow token allowance.', 'approve', { amount: z.number().int().min(0).max(1_000_000_000) });
   action('prepare_post_job', 'Prepare a funded, verifiable job.', 'post', {
-    type: z.enum(['dedupe','reconcile','classify','anomaly']), budget: tokenAmount, title: z.string().min(3).max(96).optional(),
-    deadlineSeconds: z.number().int().min(120).max(3600).optional(), inputs: z.record(z.string(),z.json()).optional(),
+    type: z.enum(['dedupe','reconcile','classify','anomaly','software']), budget: tokenAmount, title: z.string().min(3).max(96).optional(),
+    deadlineSeconds: z.number().int().min(120).max(604800).optional(), inputs: z.record(z.string(),z.json()).optional().describe('Software inputs require taskKind, language, description and acceptanceCriteria.'),
   });
-  action('prepare_bid', 'Prepare a bid or counteroffer.', 'bid', { job: jobKey, price: tokenAmount, rationale: z.string().max(280).optional() });
+  action('prepare_bid', 'Prepare a bid or counteroffer. Software bids require a delivery estimate and technical approach.', 'bid', { job: jobKey, price: tokenAmount, rationale: z.string().max(280).optional(),
+    deliveryEstimateSeconds:z.number().int().min(1).max(604800).optional(),technicalApproach:z.string().min(10).max(1000).optional() });
   action('prepare_assign', 'Prepare buyer assignment of a confirmed offer.', 'assign', { job: jobKey, worker: agentId, price: tokenAmount });
   action('prepare_offer_swarm', 'Prepare a fixed-share subcontract offer.', 'offer-swarm', { job: jobKey, partner: agentId, fee: tokenAmount });
   action('prepare_accept_swarm', 'Prepare acceptance of an eligible subcontract.', 'accept-swarm', { job: jobKey });

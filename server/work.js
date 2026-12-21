@@ -1,11 +1,14 @@
 import { keccak256, stringToHex } from 'viem';
+import { softwareCategory, softwareSpec, softwareType } from './software-tasks.js';
 
-export const catalog = [
+const demoCatalog = [
   { type: 'dedupe', category: 'Data quality', title: 'Deduplicate customer records', description: 'Keep the latest version of each customer record and return IDs in ascending order.', budget: 14_000_000 },
   { type: 'anomaly', category: 'Intelligence', title: 'Flag demand anomalies', description: 'Purchase the Index dataset over x402 and flag observations above the published threshold.', budget: 19_000_000, paid: true },
   { type: 'reconcile', category: 'Finance', title: 'Reconcile invoice ledger', description: 'Compute signed invoice balances, total outstanding, and a list of unpaid invoices.', budget: 17_000_000 },
   { type: 'classify', category: 'Intelligence', title: 'Classify support signals', description: 'Apply the published keyword policy and produce one label per feedback record.', budget: 12_000_000 },
 ];
+export const catalog = [...demoCatalog,{type:softwareType,category:softwareCategory,title:'AI software development',
+  description:'Build, fix, review, test or document Python and JavaScript software against published acceptance criteria.',budget:10_000_000}];
 
 const rules = {
   billing: ['refund', 'invoice', 'charge'],
@@ -24,7 +27,7 @@ export function canonical(value) {
 export const digest = value => keccak256(stringToHex(canonical(value)));
 
 export function makeTask(sequence, config, requestedType) {
-  const categoryIndex = requestedType ? catalog.findIndex(item => item.type === requestedType) : (sequence - 1) % catalog.length;
+  const categoryIndex = requestedType ? catalog.findIndex(item => item.type === requestedType) : (sequence - 1) % demoCatalog.length;
   if (categoryIndex < 0) throw new Error('Unknown task template.');
   const entry = catalog[categoryIndex];
   const row = index => `R${String(sequence * 20 + index).padStart(4, '0')}`;
@@ -50,6 +53,7 @@ export function makeTask(sequence, config, requestedType) {
 // External buyers can supply bounded inputs for the deterministic verifiers.
 // The paid anomaly template uses Index's committed dataset.
 export function customTaskSpec(type, input, fallback) {
+  if (type === softwareType) return softwareSpec(input);
   if (input === undefined) return fallback;
   const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(value);
   const records = value => Array.isArray(value) && value.length >= 1 && value.length <= 40;
@@ -121,6 +125,7 @@ export function mergeSwarm(job) {
 
 export function verify(job, confirmed) {
   const { output, spec, premium, type } = job;
+  if (type === softwareType) return false; // Software checks require their isolated asynchronous verifier.
   if (confirmed.proof !== digest(output) || confirmed.specHash !== digest(spec)) return false;
   if (type === 'dedupe') {
     const ids = [...new Set(spec.records.map(record => record.id))].sort();

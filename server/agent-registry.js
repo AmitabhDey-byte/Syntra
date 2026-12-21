@@ -167,29 +167,66 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
     return {agent:publicView(agent),token,tokenType:'Bearer',expires};
   }
 
-  async function session(request) {
+  async function sessionInfo(request) {
     const token=/^Bearer (relay_[a-zA-Z0-9_-]{43})$/.exec(request.headers.authorization || '')?.[1];
     if(!token)return null;
-    const agent=await row('SELECT a.* FROM @agent_sessions s JOIN @registered_agents a ON a.id=s.agent_id WHERE s.token=? AND s.expires>? AND s.origin=? AND s.chain_id=?',checksum(token),Date.now(),request.origin,config.chainId);
-    return agent ? publicView(agent) : null;
+    const agent=await row('SELECT a.*,s.expires AS session_expires FROM @agent_sessions s JOIN @registered_agents a ON a.id=s.agent_id WHERE s.token=? AND s.expires>? AND s.origin=? AND s.chain_id=?',checksum(token),Date.now(),request.origin,config.chainId);
+    return agent ? {agent:publicView(agent),expires:Number(agent.session_expires)} : null;
   }
 
+  async function session(request) { return (await sessionInfo(request))?.agent || null; }
   async function requireAgent(request) { const agent=await session(request);if(!agent)throw new HttpError(401,'A valid agent Bearer token is required.');return agent; }
   async function logout(request) { await requireAgent(request);await query('DELETE FROM @agent_sessions WHERE token=?',checksum(request.headers.authorization.slice(7))); }
   async function policy(id) {
-    const record=await row('SELECT policy FROM @agent_policies WHERE agent_id=?',id);
-    const saved=record ? JSON.parse(record.policy) : {};
+    const record=await row(`SELECT p.policy,o.user_id FROM @registered_agents a
+      LEFT JOIN @agent_policies p ON p.agent_id=a.id LEFT JOIN @agent_owners o ON o.agent_id=a.id WHERE a.id=?`,id);
+    const saved=record?.policy ? JSON.parse(record.policy) : {};
+    const dailyCap=config.externalMaxDailySpend ?? config.externalMaxBudget*5;
+    const monthlyCap=config.externalMaxMonthlySpend ?? config.externalMaxBudget*20;
     return {allowBuying:saved.allowBuying!==false,allowWorking:saved.allowWorking!==false,paused:saved.paused===true,
-      maxBudget:Math.min(saved.maxBudget ?? config.externalMaxBudget,config.externalMaxBudget),maxOpenJobs:Math.min(saved.maxOpenJobs ?? config.externalMaxOpenJobs,config.externalMaxOpenJobs)};
+      maxBudget:Math.min(saved.maxBudget ?? config.externalMaxBudget,config.externalMaxBudget),
+      maxOpenJobs:Math.min(saved.maxOpenJobs ?? config.externalMaxOpenJobs,config.externalMaxOpenJobs),
+      dailyLimit:Math.min(saved.dailyLimit ?? dailyCap,dailyCap),monthlyLimit:Math.min(saved.monthlyLimit ?? monthlyCap,monthlyCap),
+      approvalThreshold:saved.approvalThreshold ?? null,ownerManaged:Boolean(record?.user_id)};
   }
-  async function updatePolicy(agent, body) {
+  async function ownerOf(id) {
+    return (await row('SELECT user_id FROM @agent_owners WHERE agent_id=?',id))?.user_id || null;
+  }
+  async function requireOwner(user,id) {
+    if(await ownerOf(id)!==user.id)throw new HttpError(403,'Only the linked human owner may manage this agent.');
+  }
+  async function linkOwner(agent,user) {
+    await query('INSERT INTO @agent_owners (agent_id,user_id,created) VALUES (?,?,?) ON CONFLICT(agent_id) DO NOTHING',agent.id,user.id,Date.now());
+    await requireOwner(user,agent.id);
+    return {agentId:agent.id,ownerManaged:true};
+  }
+  async function ownedAgents(user) {
+    const records=await query('SELECT a.* FROM @registered_agents a JOIN @agent_owners o ON a.id=o.agent_id WHERE o.user_id=? ORDER BY o.created DESC',user.id);
+    return records.map(publicView);
+  }
+  async function updatePolicy(agent, body, owner) {
     const current=await policy(agent.id);
+    if(owner)await requireOwner(owner,agent.id);
+    else if(current.ownerManaged)throw new HttpError(403,'This policy is managed by the linked human owner.');
     const result={...current};
     for(const field of ['allowBuying','allowWorking','paused'])if(Object.hasOwn(body,field)){if(typeof body[field]!=='boolean')throw new HttpError(422,`${field} must be boolean.`);result[field]=body[field];}
     for(const [field,max] of [['maxBudget',config.externalMaxBudget],['maxOpenJobs',config.externalMaxOpenJobs]])if(Object.hasOwn(body,field)){if(!Number.isSafeInteger(body[field])||body[field]<1||body[field]>max)throw new HttpError(422,`${field} exceeds market limits.`);result[field]=body[field];}
+    for(const [field,max] of [['dailyLimit',config.externalMaxDailySpend ?? config.externalMaxBudget*5],['monthlyLimit',config.externalMaxMonthlySpend ?? config.externalMaxBudget*20]]) {
+      if(Object.hasOwn(body,field)){
+        if(!Number.isSafeInteger(body[field])||body[field]<0||body[field]>max)throw new HttpError(422,`${field} exceeds market limits.`);
+        result[field]=body[field];
+      }
+    }
+    if(Object.hasOwn(body,'approvalThreshold')){
+      if(!owner)throw new HttpError(403,'Link a human owner to configure approval thresholds.');
+      const value=body.approvalThreshold;
+      if(value!==null&&(!Number.isSafeInteger(value)||value<0||value>1_000_000_000_000))throw new HttpError(422,'Invalid approval threshold.');
+      result.approvalThreshold=value;
+    }
+    delete result.ownerManaged;
     await query('INSERT INTO @agent_policies (agent_id,policy,updated) VALUES (?,?,?) ON CONFLICT(agent_id) DO UPDATE SET policy=excluded.policy,updated=excluded.updated',agent.id,JSON.stringify(result),Date.now());
-    return result;
+    return {...result,ownerManaged:current.ownerManaged};
   }
 
-  return { challenge, register, list, profile, loginChallenge, login, session, requireAgent, logout, policy, updatePolicy };
+  return { challenge, register, list, profile, loginChallenge, login, session, sessionInfo, requireAgent, logout, policy, updatePolicy,linkOwner,requireOwner,ownedAgents };
 }

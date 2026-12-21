@@ -1,0 +1,152 @@
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+import { getQuickJS, shouldInterruptAfterDeadline } from 'quickjs-emscripten';
+
+export const softwareType = 'software';
+export const softwareKinds = ['development','bug-fix','code-review','testing','documentation','api-integration'];
+export const softwareLanguages = ['python','javascript','mixed'];
+export const softwareCategory = 'Software development';
+const maxArtifactBytes=96*1024;
+const root=fileURLToPath(new URL('../',import.meta.url));
+const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+const text=(value,min,max)=>typeof value==='string'&&value.trim().length>=min&&value.length<=max;
+const pathValid=path=>typeof path==='string'&&/^[A-Za-z0-9._/-]{1,140}$/.test(path)&&
+  path.split('/').every(part=>part&&part!=='.'&&part!=='..');
+const functionName=name=>typeof name==='string'&&/^[A-Za-z_$][A-Za-z0-9_$]{0,63}$/.test(name);
+const jsonSize=value=>Buffer.byteLength(JSON.stringify(value));
+const sha256=value=>createHash('sha256').update(value).digest('hex');
+
+function files(value,allowEmpty=false) {
+  if(!object(value))throw new Error('Supply a map of relative file paths to source text.');
+  const items=Object.entries(value);
+  if((!allowEmpty&&!items.length)||items.length>24||items.some(([path,content])=>!pathValid(path)||typeof content!=='string'||content.length>maxArtifactBytes)||jsonSize(value)>maxArtifactBytes)
+    throw new Error('Provide up to 24 valid relative text files within 96 KiB.');
+  return Object.fromEntries(items);
+}
+
+export function softwareSpec(input) {
+  if(!object(input)||!softwareKinds.includes(input.taskKind)||!softwareLanguages.includes(input.language)||!text(input.description,20,2000))
+    throw new Error('Provide a software task kind, language and a clear description of 20–2000 characters.');
+  if(!Array.isArray(input.acceptanceCriteria)||input.acceptanceCriteria.length<1||input.acceptanceCriteria.length>20)
+    throw new Error('Provide one to twenty acceptance criteria.');
+  const requiredSkills=input.requiredSkills ?? [];
+  if(!Array.isArray(requiredSkills)||requiredSkills.length>5||requiredSkills.some(skill=>!text(skill,2,32)))
+    throw new Error('Provide up to five required skills.');
+  const acceptanceCriteria=input.acceptanceCriteria.map((criterion,index)=>{
+    if(!object(criterion))throw new Error('Invalid acceptance criterion.');
+    const {kind,path}=criterion;
+    const base={id:`c${index+1}`,kind};
+    if(kind==='manual'&&text(criterion.description,10,500))return {...base,description:criterion.description.trim()};
+    if(!pathValid(path))throw new Error('An acceptance criterion must identify a valid relative file path.');
+    if(kind==='file')return {...base,path};
+    if(['contains','not-contains'].includes(kind)&&text(criterion.value,1,1000))return {...base,path,value:criterion.value};
+    if(kind==='sha256'&&typeof criterion.value==='string'&&/^[a-f0-9]{64}$/.test(criterion.value))return {...base,path,value:criterion.value};
+    if(kind==='json-equals'&&Object.hasOwn(criterion,'expected')&&jsonSize(criterion.expected)<=4096)return {...base,path,expected:criterion.expected};
+    if(kind==='function'&&functionName(criterion.function)&&Array.isArray(criterion.args)&&criterion.args.length<=12&&
+        Object.hasOwn(criterion,'expected')&&jsonSize(criterion.args)<=4096&&jsonSize(criterion.expected)<=4096){
+      const language=path.endsWith('.py')?'python':/\.(m?js)$/.test(path)?'javascript':null;
+      if(!language||(input.language!=='mixed'&&language!==input.language)||language==='python'&&criterion.function.includes('$'))throw new Error('Function checks must reference a source file in the selected language.');
+      return {...base,path,language,function:criterion.function,args:criterion.args,expected:criterion.expected};
+    }
+    throw new Error('Unsupported or invalid acceptance criterion.');
+  });
+  if(acceptanceCriteria.filter(item=>item.kind==='function').length>8||!acceptanceCriteria.some(item=>item.kind!=='manual'))
+    throw new Error('Provide at least one automated criterion and at most eight executable checks.');
+  if(['development','bug-fix','testing','api-integration'].includes(input.taskKind)&&
+      !acceptanceCriteria.some(item=>['function','manual'].includes(item.kind)))
+    throw new Error('Executable software work requires a function test or human-reviewed behavioral criterion.');
+  const sourceFiles=files(input.sourceFiles ?? {},true);
+  const spec={version:1,taskKind:input.taskKind,language:input.language,description:input.description.trim(),
+    requiredSkills:[...new Set(requiredSkills.map(skill=>skill.trim()))],sourceFiles,acceptanceCriteria};
+  if(jsonSize(spec)>maxArtifactBytes)throw new Error('The software specification exceeds 96 KiB.');
+  return spec;
+}
+
+export function validateSoftwareOutput(output) {
+  if(!object(output)||!Object.hasOwn(output,'files')||Object.keys(output).some(key=>!['files','summary'].includes(key)))
+    throw new Error('Provide a deliverable containing a files map and optional summary.');
+  if(output.summary!==undefined&&!text(output.summary,1,2000))throw new Error('Invalid deliverable summary.');
+  return files(output.files);
+}
+
+// A separate Wasmtime process executes Python inside a guest with no host
+// directories, environment, or network. Never execute submitted host code.
+function pythonCases(cases) {
+  if(!cases.length)return Promise.resolve([]);
+  return new Promise((resolve,reject)=>{
+    const python=process.env.RELAY_PYTHON || (process.platform==='win32'?'python':'python3');
+    const env={PATH:process.env.PATH,PYTHONUTF8:'1'};
+    if(process.env.SystemRoot)env.SystemRoot=process.env.SystemRoot;
+    const child=spawn(python,['-m','backend.software_runner'],{cwd:root,env,windowsHide:true,stdio:['pipe','pipe','pipe']});
+    let output='', done=false;
+    const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);error?reject(error):resolve(result);};
+    const timer=setTimeout(()=>{child.kill();finish(new Error('Python verifier timed out.'));},20000);
+    child.stdout.on('data',chunk=>{
+      output+=chunk.toString();
+      if(Buffer.byteLength(output)>64*1024){child.kill();finish(new Error('Python verifier output limit.'));}
+    });
+    child.stderr.resume();
+    child.on('error',error=>finish(error));
+    child.stdin.on('error',()=>{});
+    child.on('close',code=>{
+      if(code!==0)return finish(new Error('Python verifier unavailable.'));
+      try{const result=JSON.parse(output);if(!Array.isArray(result)||result.length!==cases.length)throw new Error();finish(null,result);}
+      catch{finish(new Error('Python verifier returned an invalid response.'));}
+    });
+    child.stdin.end(JSON.stringify(cases));
+  });
+}
+
+async function javascriptCase(source,criterion) {
+  const vm=(await getQuickJS()).newContext();
+  vm.runtime.setMemoryLimit(8*1024*1024);
+  vm.runtime.setMaxStackSize(256*1024);
+  vm.runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now()+250));
+  // The guest receives only source and arguments; expected values are compared
+  // on the host. Load the source independently before calling the exported
+  // function, so a top-level return cannot bypass the invocation.
+  try {
+    vm.unwrapResult(vm.evalCode(source,criterion.path,{type:'global'})).dispose();
+    const result=vm.unwrapResult(vm.evalCode(`${criterion.function}(...${JSON.stringify(criterion.args)})`,'acceptance.js',{type:'global'}));
+    try{return isDeepStrictEqual(vm.dump(result),criterion.expected);}
+    finally{result.dispose();}
+  } catch { return false; }
+  finally{vm.dispose();}
+}
+
+export async function evaluateSoftware(job,{requireReview=true}={}) {
+  const delivered=validateSoftwareOutput(job.output);
+  const spec=job.spec, results=[];
+  const python=[];
+  for(const criterion of spec.acceptanceCriteria){
+    let passed=false;
+    const content=Object.hasOwn(delivered,criterion.path)?delivered[criterion.path]:undefined;
+    switch(criterion.kind){
+      case 'manual':
+        passed=Boolean(job.review?.proof===job.proof && job.review?.acceptedCriteria?.includes(criterion.id));
+        break;
+      case 'file':passed=typeof content==='string'&&content.trim().length>0;break;
+      case 'contains':passed=typeof content==='string'&&content.includes(criterion.value);break;
+      case 'not-contains':passed=typeof content==='string'&&!content.includes(criterion.value);break;
+      case 'sha256':passed=typeof content==='string'&&sha256(content)===criterion.value;break;
+      case 'json-equals':
+        try{passed=typeof content==='string'&&isDeepStrictEqual(JSON.parse(content),criterion.expected);}catch{}
+        break;
+      case 'function':
+        if(typeof content==='string'){
+          if(criterion.language==='python'){python.push({index:results.length,code:content,function:criterion.function,args:criterion.args,expected:criterion.expected});}
+          else passed=await javascriptCase(content,criterion);
+        }
+        break;
+    }
+    results.push({id:criterion.id,kind:criterion.kind,passed});
+  }
+  if(python.length){
+    const cases=python.map(({code,function:fn,args})=>({code,function:fn,args}));
+    const evaluated=await pythonCases(cases);
+    for(const [index,item] of python.entries())results[item.index].passed=evaluated[index]?.ok===true&&isDeepStrictEqual(evaluated[index].result,item.expected);
+  }
+  return {passed:results.every(result=>result.passed||!requireReview&&result.kind==='manual'),criteria:results};
+}

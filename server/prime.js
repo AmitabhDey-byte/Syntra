@@ -33,6 +33,8 @@ export function createRelayPrime(market, engine, store, services, config, paymen
       }
     }
     for(const action of health.staleActions)incidents.push({level:'warning',kind:'stale-action',action:action.id,job:action.job,message:`${action.action} has been ${action.status} for ${Math.round(action.ageMs/1000)} seconds.`});
+    for(const alert of health.financialAlerts || [])incidents.push({level:'warning',...alert});
+    if(health.uncertainFinancialActions)incidents.push({level:'warning',kind:'financial-reconciliation',count:health.uncertainFinancialActions,message:'Expired or ambiguous monetary actions retain their spending reservations until the ledger is reconciled.'});
     if(health.lastError)incidents.push({level:'warning',kind:'engine-recovery',message:'The engine reported a recoverable market error.'});
     if(snapshot.status==='recovering')incidents.push({level:'warning',kind:'demo-recovery',message:'The demo engine is retrying an interrupted action.'});
     const spend={};

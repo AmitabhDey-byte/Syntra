@@ -25,6 +25,7 @@ class MarketWorker:
         self.revision = 0
         self.changed = asyncio.Condition()
         self.write_lock = asyncio.Lock()
+        self.on_agent_notifications = lambda agent_ids: None
 
     async def start(self):
         env = dict(os.environ)
@@ -56,6 +57,8 @@ class MarketWorker:
                         self.snapshot = message["data"]
                         self.revision += 1
                         self.changed.notify_all()
+                elif message.get("event") == "agent-notifications":
+                    self.on_agent_notifications(message["agentIds"])
                 elif future := self.pending.get(message.get("id")):
                     if not future.done():
                         future.set_result(message)

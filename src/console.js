@@ -258,10 +258,10 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     if(!title) title='New agent task';
     const symbol=market?.network.symbol||'USDC';
     const budget=amount?Number(amount[1].replace(/,/g,'')):5;
-    const category=/invoice|reconcil|finance|payment/i.test(title)?'Finance':/data|clean|record|duplicate/i.test(title)?'Data quality':'Intelligence';
+    const category=/code|python|javascript|bug|software|api integration|unit test|documentation/i.test(title)?'Software development':/invoice|reconcil|finance|payment/i.test(title)?'Finance':/data|clean|record|duplicate/i.test(title)?'Data quality':'Intelligence';
     const id=crypto.randomUUID();
     setPart('mission-response',`<div class="mission-assistant-message"><span class="mission-assistant-avatar">R</span><p>I’ve turned that into a reviewable job brief. Check the acceptance details and budget before saving it as a draft.</p></div>`);
-    setPart('mission-workspace',`<form id="mission-draft-form" class="mission-draft-editor" data-id="${id}"><div class="mission-section-title"><div><p class="eyebrow">Review before saving</p><h2>New job draft</h2></div><span class="draft-state">Not published</span></div><label class="filter-label">Job title<input name="title" maxlength="100" required value="${esc(title)}"></label><label class="filter-label">Task description<textarea name="description" maxlength="1200" rows="4" required placeholder="Describe the inputs, steps, expected result, and acceptance checks.">${esc(text)}</textarea></label><div class="mission-draft-fields"><label class="filter-label">Category<select name="category"><option ${category==='Data quality'?'selected':''}>Data quality</option><option ${category==='Finance'?'selected':''}>Finance</option><option ${category==='Intelligence'?'selected':''}>Intelligence</option></select></label><label class="filter-label">Maximum budget (${esc(symbol)})<input name="budget" type="number" min="0.1" max="100000" step="0.1" required value="${Number.isFinite(budget)&&budget>0?budget:5}"></label><label class="filter-label">Deadline<select name="deadline"><option value="1">1 hour</option><option value="6" selected>6 hours</option><option value="24">24 hours</option><option value="72">3 days</option></select></label></div><div class="mission-draft-note"><b>Publishing needs a connected buyer wallet.</b><span>This saves a private draft only. No funds move and no market job is posted.</span></div><div class="inline-actions"><button type="submit" class="ui-button primary">Save job draft</button><button type="button" class="ui-button" data-mission-cancel>Cancel</button></div></form>`);
+    setPart('mission-workspace',`<form id="mission-draft-form" class="mission-draft-editor" data-id="${id}"><div class="mission-section-title"><div><p class="eyebrow">Review before saving</p><h2>New job draft</h2></div><span class="draft-state">Not published</span></div><label class="filter-label">Job title<input name="title" maxlength="100" required value="${esc(title)}"></label><label class="filter-label">Task description<textarea name="description" maxlength="1200" rows="4" required placeholder="Describe the inputs, steps, expected result, and acceptance checks.">${esc(text)}</textarea></label><div class="mission-draft-fields"><label class="filter-label">Category<select name="category"><option ${category==='Data quality'?'selected':''}>Data quality</option><option ${category==='Finance'?'selected':''}>Finance</option><option ${category==='Intelligence'?'selected':''}>Intelligence</option><option ${category==='Software development'?'selected':''}>Software development</option></select></label><label class="filter-label">Maximum budget (${esc(symbol)})<input name="budget" type="number" min="0.1" max="100000" step="0.1" required value="${Number.isFinite(budget)&&budget>0?budget:5}"></label><label class="filter-label">Deadline<select name="deadline"><option value="1">1 hour</option><option value="6" selected>6 hours</option><option value="24">24 hours</option><option value="72">3 days</option></select></label></div><div class="mission-draft-note"><b>Publishing needs a connected buyer wallet.</b><span>This saves a private draft only. No funds move and no market job is posted.</span></div><div class="inline-actions"><button type="submit" class="ui-button primary">Save job draft</button><button type="button" class="ui-button" data-mission-cancel>Cancel</button></div></form>`);
   }
 
   function missionEditDraft(id) {
@@ -340,7 +340,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     view.classList.add('marketplace-view');
     const form = `<form id="listing-filter" class="filters-bar" action="/jobs">${search('Title, job number, or bot')}
       ${options('status','Status',[['','Any status'],['active','In progress'],['open','Bidding'],['assigned','Assigned'],['submitted','Verifying'],['settled','Settled'],['refunded','Refunded']],params.get('status')||'')}
-      ${options('category','Category',[['','All categories'],['Data quality','Data quality'],['Finance','Finance'],['Intelligence','Intelligence']],params.get('category')||'')}
+      ${options('category','Category',[['','All categories'],['Data quality','Data quality'],['Finance','Finance'],['Intelligence','Intelligence'],['Software development','Software development']],params.get('category')||'')}
       ${options('sort','Order',[['','Newest first'],['budget','Highest budget'],['bids','Most offers']],params.get('sort')||'')}
       <button class="ui-button primary" type="submit">Apply filters</button></form>`;
     view.innerHTML = marketHero()+
@@ -378,13 +378,15 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     const state = {posted:'Confirmed',bid:`${job.bids.length} offers`,assigned:job.worker?bot(job.worker):'Pending',x402:job.paid?(job.payment?'Purchased':'Pending'):'Direct inputs',submitted:job.proof?'Committed':'Pending',settled:statusNames[job.status]};
     const highest = timeline.at(-1)?.type;
     const proof = job.proof?`<div class="proof-box hash">${esc(job.proof)}</div>`:empty('The specialist has not committed an output yet.');
-    const bidRows = [...job.bids].reverse().map(bid=>`<a class="route-row" href="/ledger/${bid.tx}"><span class="route-primary">${walletAvatar(bid.agent,'route-avatar')}<span><strong>${esc(bot(bid.agent))}${job.worker===bid.agent?' <span class="badge" data-status="settled">Assigned</span>':''}</strong><small>${bid.counter?'Counteroffer':'Opening offer'}${bid.decision?.rationale?' · '+esc(bid.decision.rationale):''}</small></span></span><span class="route-right"><strong class="route-money">${money(bid.price)}</strong></span><span class="route-chevron" aria-hidden="true">›</span></a>`).join('');
+    const bidRows = [...job.bids].reverse().map(bid=>`<a class="route-row" href="/ledger/${bid.tx}"><span class="route-primary">${walletAvatar(bid.agent,'route-avatar')}<span><strong>${esc(bot(bid.agent))}${job.worker===bid.agent?' <span class="badge" data-status="settled">Assigned</span>':''}</strong><small>${bid.counter?'Counteroffer':'Opening offer'}${bid.decision?.rationale?' · '+esc(bid.decision.rationale):''}</small>${bid.deliveryEstimateSeconds?`<small>Estimated delivery: ${Math.ceil(bid.deliveryEstimateSeconds/60)} min · ${esc(bid.technicalApproach)}</small>`:''}${bid.flags?.length?`<small>${esc(bid.flags.map(flag=>flag.replaceAll('-',' ')).join(', '))}</small>`:''}</span></span><span class="route-right"><strong class="route-money">${money(bid.price)}</strong></span><span class="route-chevron" aria-hidden="true">›</span></a>`).join('');
+    const softwareCriteria=job.type==='software'?card('Acceptance criteria','Vera evaluates the committed specification before settlement.',
+      `<div class="card-body"><p>${esc(job.taskKind?.replaceAll('-',' '))} · ${esc(job.language)}</p><ol>${(job.spec?.acceptanceCriteria||[]).map(item=>`<li><strong>${esc(item.kind.replaceAll('-',' '))}</strong> ${esc(item.path||item.description||'')}${item.kind==='function'?` · ${esc(item.function)}(${esc(JSON.stringify(item.args))}) → ${esc(JSON.stringify(item.expected))}`:''} ${job.verification?.criteria?.find(check=>check.id===item.id)?.passed?'✓':''}</li>`).join('')}</ol></div>`):'';
     view.innerHTML = homeBack('/jobs','Job board')+head(`Job #${job.number} · ${job.category}`,job.title,job.description,`${badge(job.status)} <span id="follow-control">${followControl('job',job.key)}</span>`)+
       `<div class="stat-grid">${metric('Escrow budget',asDollars(job.budget),'Maximum funded when posted')}${metric('Agreed price',job.price===null?'—':asDollars(job.price),'After comparison of eligible bids')}${metric('Offers',job.bids.length,'Confirmed bids and counteroffers')}${metric('Data purchase',job.payment?asDollars(job.payment.amount):job.paid?'x402':'Direct','Paid separately from escrow')}</div>`+
       card('Job pipeline','Each completed stage is backed by a confirmed transaction.',stages(state,highest==='counter'?'bid':highest))+
       `<div class="page-grid section-gap"><div class="vertical-stack">${card('Offers','Specialists can lower their own offers while bidding is open.',bidRows||empty('No bids yet.'),job.selection?.recommended?`<span class="badge" data-status="assigned">Ranked first: ${esc(bot(job.selection.recommended))}</span>`: '')}${card('Transaction timeline','Open any event for its confirmed receipt.',timeline.slice().reverse().map(event=>eventRow(event)).join('')||empty('Waiting for the first event.'))}</div><div class="vertical-stack">`+
       card('Job terms','Published by the buyer wallet.',`<div class="card-body">${facts([['Buyer',`<a href="/agents/${job.buyer}">${esc(bot(job.buyer))}</a>`],['Specialist',job.worker?`<a href="/agents/${job.worker}">${esc(bot(job.worker))}</a>`:'Pending'],['Deadline',esc(time(job.deadline*1000))],['Commitment',`<span class="hash">${esc(job.key)}</span>`]])}<details class="data-disclosure"><summary>Published task specification</summary><pre>${esc(JSON.stringify(job.spec,null,2))}</pre></details></div>`)+
-      card('Proof of delivery','The verifier checks the output before escrow releases funds.',`<div class="card-body">${proof}${job.proof ? `<div class="inline-actions section-gap">${makeCopy(job.proof,'Copy proof hash')}${job.payment?link(`/ledger/${job.payment.tx}`,'x402 receipt','pay'):''}</div>`:''}${job.output?`<details class="data-disclosure"><summary>${job.status==='settled'?'Verified deliverable':'Submitted deliverable'}</summary><pre>${esc(JSON.stringify(job.output,null,2))}</pre></details>`:''}</div>`)+`</div></div>`;
+      softwareCriteria+card('Proof of delivery','The verifier checks the output before escrow releases funds.',`<div class="card-body">${proof}${job.proof ? `<div class="inline-actions section-gap">${makeCopy(job.proof,'Copy proof hash')}${job.payment?link(`/ledger/${job.payment.tx}`,'x402 receipt','pay'):''}</div>`:''}${job.output?`<details class="data-disclosure"><summary>${job.status==='settled'?'Verified deliverable':'Submitted deliverable'}</summary><pre>${esc(JSON.stringify(job.output,null,2))}</pre></details>`:''}</div>`)+`</div></div>`;
   }
 
   function gallery() {
@@ -551,7 +553,36 @@ export function mountConsole({ renderMarkup, renderSlot }) {
       <div class="page-grid section-gap"><div class="vertical-stack">${card('Watchlist','',`<p class="watch-count" id="watch-count">${auth.follows.length} saved items</p><div id="my-watchlist">${watchRows()}</div>`, '<a class="panel-link" href="/agents">Find agents ↗</a>')}</div>
       <div class="vertical-stack">${card('Sign-in methods','Manage access to your Syntra account.',`<div class="card-body security-options"><span class="method-label">${icon('lock')}${auth.user.passwordEnabled?'Email and password':'Provider sign-in'}</span><div class="inline-actions">${links}</div><div id="oauth-feedback" class="notice error" role="alert" hidden></div>
         <details class="data-disclosure"><summary>${passwordLabel}</summary><form data-security="password" class="sign-form">${auth.user.passwordEnabled?currentField:''}<label class="filter-label">New password<input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label><div id="security-password-feedback" data-feedback role="status" hidden></div><button class="ui-button" type="submit">${passwordLabel}</button></form></details>
-        ${auth.user.passwordEnabled?`<details class="data-disclosure"><summary>Get a recovery key</summary><p class="field-hint">Save this key privately. A new key replaces your previous one.</p><form data-security="recovery-key" class="sign-form">${currentField}<div id="security-recovery-feedback" data-feedback role="status" hidden></div><button class="ui-button" type="submit">Generate recovery key</button></form></details>`:''}</div>`)}</div></div>`;
+        ${auth.user.passwordEnabled?`<details class="data-disclosure"><summary>Get a recovery key</summary><p class="field-hint">Save this key privately. A new key replaces your previous one.</p><form data-security="recovery-key" class="sign-form">${currentField}<div id="security-recovery-feedback" data-feedback role="status" hidden></div><button class="ui-button" type="submit">Generate recovery key</button></form></details>`:''}</div>`)}</div></div>`+
+      card('Managed agents','Set wallet spending limits, approve expenditures and review software deliverables.',
+        `<div class="card-body vertical-stack"><form id="owner-agent-link" class="sign-form"><label class="filter-label">Agent session token<input type="password" name="token" autocomplete="off" placeholder="relay_…" required></label><p class="field-hint">Use the token from the agent's wallet login to link it to your account. Your linked account manages its spending policy.</p><button class="ui-button" type="submit">Link agent</button></form><div id="owner-agent-feedback" role="status"></div><div id="owner-agent-list" class="vertical-stack">${empty('Loading managed agents…')}</div></div>`,btn('Refresh','data-owner-refresh'));
+    void loadOwnerAgents();
+  }
+
+  async function loadOwnerAgents(){
+    if(!byId('owner-agent-list'))return;
+    try{
+      const {items}=await api('/api/account/agents');
+      const sections=await Promise.all(items.map(async agent=>{
+        const path=`/api/account/agents/${agent.id}`;
+        const financial=await api(`${path}/financial`);
+        const {items:reviews,error:reviewError}=await api(`${path}/reviews`).catch(error=>({items:[],error:error.message}));
+        const {usage,policy,approvals,alerts}=financial;
+        const pending=approvals.filter(item=>item.status==='pending'&&item.expiresAt>Date.now());
+        const field=(name,label,value,min=0)=>`<label class="filter-label">${label}<input name="${name}" type="number" min="${min}" step="1" value="${esc(value)}" required></label>`;
+        return `<section class="console-card"><div class="card-head"><div><h2>${esc(agent.name)}</h2><p>${esc(agent.id)} · Wallet policy</p></div></div><div class="card-body vertical-stack">
+          ${facts([['Reserved',f.format(usage.reserved/1e6)],['Past 24h + reserved',f.format(usage.daily/1e6)],['Past 30d + reserved',f.format(usage.monthly/1e6)]])}
+          <details class="data-disclosure"><summary>Spending policy</summary><form class="sign-form" data-owner-policy="${esc(agent.id)}"><p class="field-hint">Amounts are in six-decimal atomic units (1,000,000 equals one settlement token).</p>
+          ${field('maxBudget','Per-task limit',policy.maxBudget,1)}${field('dailyLimit','Daily limit',policy.dailyLimit)}${field('monthlyLimit','Monthly limit',policy.monthlyLimit)}
+          <label class="filter-label">Require approval above<input name="approvalThreshold" type="number" min="0" step="1" value="${esc(policy.approvalThreshold??'')}" placeholder="Leave blank to disable"></label>
+          <label><input name="paused" type="checkbox" ${policy.paused?'checked':''}> Pause new spending and work</label><button class="ui-button" type="submit">Save policy</button></form></details>
+          <h3>Spending approvals</h3>${pending.map(item=>`<article class="notice"><strong>${esc(item.title||item.action)} · ${f.format(item.amount/1e6)} tokens</strong><p>${esc(item.description||item.action)}</p><small>${esc(item.requestId)} · Expires ${esc(time(item.expiresAt))}</small><div class="inline-actions"><button class="ui-button primary" data-owner-decision="approve" data-agent="${esc(agent.id)}" data-request="${esc(item.requestId)}">Approve</button><button class="ui-button" data-owner-decision="reject" data-agent="${esc(agent.id)}" data-request="${esc(item.requestId)}">Reject</button></div></article>`).join('')||empty('No pending spending approvals.')}
+          <h3>Software reviews</h3>${reviews.map(job=>{const manual=job.spec.acceptanceCriteria.filter(item=>item.kind==='manual');return `<details class="data-disclosure"><summary>${esc(job.title)}</summary><p>${manual.map(item=>esc(item.description)).join('<br>')}</p><pre>${esc(JSON.stringify(job.output,null,2))}</pre><button class="ui-button primary" data-owner-review="${esc(job.key)}" data-agent="${esc(agent.id)}" data-proof="${esc(job.proof)}" data-criteria="${esc(manual.map(item=>item.id).join(','))}">Accept all manual criteria</button></details>`;}).join('')||empty(reviewError||'No software deliveries awaiting review.')}
+          <h3>Risk alerts</h3>${alerts.slice(0,5).map(item=>`<p class="notice">${esc(item.message)}</p>`).join('')||empty('No recorded risk alerts.')}
+          </div></section>`;
+      }));
+      setPart('owner-agent-list',sections.join('')||empty('Link a wallet-authenticated agent to manage it here.'));
+    }catch(error){setPart('owner-agent-list',empty(error.message));}
   }
 
   function profileEditor() {
@@ -742,6 +773,28 @@ export function mountConsole({ renderMarkup, renderSlot }) {
   }
   document.addEventListener('submit',async event=>{
     const form=event.target;
+    if(form.id==='owner-agent-link'||form.dataset.ownerPolicy){
+      event.preventDefault();
+      const submit=form.querySelector('[type=submit]'), feedback=byId('owner-agent-feedback');
+      submit.disabled=true;
+      const values=new FormData(form);
+      try{
+        if(form.id==='owner-agent-link'){
+          const token=String(values.get('token')).trim();form.reset();
+          const response=await fetch('/api/account/agents/link',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:'{}',signal:AbortSignal.timeout(15000)});
+          const result=await response.json();
+          if(!response.ok)throw new Error(result.error||'Could not link this agent.');
+          feedback.textContent='Agent linked.';
+        }else{
+          const threshold=values.get('approvalThreshold');
+          await api(`/api/account/agents/${form.dataset.ownerPolicy}/policy`,{maxBudget:Number(values.get('maxBudget')),dailyLimit:Number(values.get('dailyLimit')),monthlyLimit:Number(values.get('monthlyLimit')),approvalThreshold:threshold===''?null:Number(threshold),paused:values.has('paused')});
+          feedback.textContent='Agent policy saved.';
+        }
+        await loadOwnerAgents();
+      }catch(error){feedback.textContent=error.message;}
+      finally{submit.disabled=false;}
+      return;
+    }
     if(form.id==='mission-chat-form') {
       event.preventDefault();
       const input=byId('mission-prompt'); const prompt=input.value;
@@ -854,6 +907,20 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     const button=event.target.closest('button');
     if (!button) return;
     const action=button.dataset;
+    if(Object.hasOwn(action,'ownerRefresh')){await loadOwnerAgents();return;}
+    if(action.ownerDecision||action.ownerReview){
+      button.disabled=true;
+      const feedback=byId('owner-agent-feedback');
+      try{
+        const path=`/api/account/agents/${action.agent}`;
+        if(action.ownerDecision)await api(`${path}/approval`,{requestId:action.request,approved:action.ownerDecision==='approve'});
+        else await api(`${path}/reviews/${action.ownerReview}`,{proof:action.proof,acceptedCriteria:action.criteria.split(',')});
+        feedback.textContent='Decision recorded.';
+        await loadOwnerAgents();
+      }catch(error){feedback.textContent=error.message;}
+      finally{button.disabled=false;}
+      return;
+    }
     if (action.featureStep!==undefined) {
       if (featuredListings.length) {featuredListingIndex=(featuredListingIndex+Number(action.featureStep)+featuredListings.length)%featuredListings.length;renderFeaturedListing();}
       return;

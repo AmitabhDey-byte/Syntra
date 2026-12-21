@@ -9,7 +9,7 @@ import { toClientEvmSigner, toFacilitatorEvmSigner } from '@x402/evm';
 import { ExactEvmScheme } from '@x402/evm/exact/client';
 import { registerExactEvmScheme } from '@x402/evm/exact/facilitator';
 
-export function makePayments(chain, store, origin, findJob, onExternalPayment) {
+export function makePayments(chain, store, origin, findJob, onExternalPayment, finance) {
   const { config, publicClient } = chain;
   const network = `eip155:${config.chainId}`;
   const operator = chain.accounts.operator.address;
@@ -62,6 +62,8 @@ export function makePayments(chain, store, origin, findJob, onExternalPayment) {
         const verification = await facilitator.verify(payload, accepts);
         if (!verification.isValid) return {success:false,errorReason:verification.invalidReason};
         if (job.status !== 'assigned' || job.deadline <= Date.now()/1000) return {success:false,errorReason:'job_not_payable'};
+        if(finance)try{await finance.reservePayment(job,config.dataPrice);}catch(error){return {success:false,errorReason:error.message,status:error.status||402};}
+        if(job.status!=='assigned'||job.deadline<=Date.now()/1000){finance?.release(`x402:${job.key}`);return {success:false,errorReason:'job_not_payable'};}
         store.state.externalPaymentNonces[nonce] = job.key;
         job.authorization = payload; store.save();
       }
@@ -75,11 +77,23 @@ export function makePayments(chain, store, origin, findJob, onExternalPayment) {
     const entry = store.state.operations[`x402:${auth.nonce}`];
     const existing = entry ? await chain.receiptFor(entry.hash) : null;
     if (existing?.status === 'success') {
+      finance?.spent(`x402:${job.key}`,config.dataPrice);
       return { success: true, transaction: existing.transactionHash, network, payer: auth.from };
     }
+    if(job.external&&job.payment)return {success:false,errorReason:'payment_already_settled'};
     const verification = await facilitator.verify(payload, accepts);
-    if (!verification.isValid) return { success: false, errorReason: verification.invalidReason };
-    return facilitator.settle(payload, accepts);
+    if (!verification.isValid) {
+      if(!entry)finance?.release(`x402:${job.key}`);
+      return { success: false, errorReason: verification.invalidReason };
+    }
+    if(job.external&&finance&&!entry)try{await finance.reservePayment(job,config.dataPrice);}catch(error){return {success:false,errorReason:error.message,status:error.status||402};}
+    if(job.external&&!entry&&(job.status!=='assigned'||job.deadline<=Date.now()/1000)){
+      finance?.release(`x402:${job.key}`);return {success:false,errorReason:'job_not_payable'};
+    }
+    const result=await facilitator.settle(payload, accepts);
+    if(result.success)finance?.spent(`x402:${job.key}`,config.dataPrice);
+    else if(!store.state.operations[`x402:${auth.nonce}`]||existing?.status==='reverted')finance?.release(`x402:${job.key}`);
+    return result;
   }
 
   async function serve(key, header) {
@@ -93,7 +107,7 @@ export function makePayments(chain, store, origin, findJob, onExternalPayment) {
     const work = pendingSettlement.then(() => settle(job, payload));
     pendingSettlement = work.catch(() => {});
     const result = await work;
-    if (!result.success) return { status: 402, body: { error: result.errorReason || 'Payment declined.' } };
+    if (!result.success) return { status: result.status || 402, body: { error: result.errorReason || 'Payment declined.' } };
     if (job.external && !job.payment) {
       const receipt = await publicClient.getTransactionReceipt({ hash: result.transaction });
       if (receipt.status !== 'success') return {status:402,body:{error:'Payment was not confirmed.'}};

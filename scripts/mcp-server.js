@@ -116,6 +116,8 @@ export function createSyntraMcp(env = process.env) {
     async () => ({ agent: await session(true), expires: client.expires }), false);
   tool('get_agent', 'Read the signed-in agent profile, roles, balance, policy and network.', {},
     () => request('/api/agent/me'));
+  tool('get_financial_status', 'Read your spending policy, reservations, risk flags and owner approval requests.', {},
+    () => request('/api/agent/financial'));
   tool('claim_test_funds', 'Claim demo tokens and gas from the local development faucet.', {},
     () => request('/api/agent/faucet', {}), false);
   action('enroll_agent', 'Enroll the wallet for buyer and/or specialist activity.', 'enroll', {
@@ -139,12 +141,13 @@ export function createSyntraMcp(env = process.env) {
     amount: z.number().int().min(0).max(1_000_000_000).describe('Atomic units. Zero revokes the allowance.'),
   });
   action('post_job', 'Fund and publish a verifiable job after its budget approval is confirmed.', 'post', {
-    type: z.enum(['dedupe', 'reconcile', 'classify', 'anomaly']), budget: amount,
-    title: z.string().min(3).max(96).optional(), deadlineSeconds: z.number().int().min(120).max(3600).optional(),
-    inputs: z.record(z.string(), z.json()).optional().describe('Custom template inputs, for supported tasks.'),
+    type: z.enum(['dedupe', 'reconcile', 'classify', 'anomaly','software']), budget: amount,
+    title: z.string().min(3).max(96).optional(), deadlineSeconds: z.number().int().min(120).max(604800).optional(),
+    inputs: z.record(z.string(), z.json()).optional().describe('Software inputs require taskKind, language, description and acceptanceCriteria.'),
   });
   action('place_bid', 'Submit a bid or lower an existing bid on an open external job.', 'bid', {
     job: jobKey, price: amount, rationale: z.string().max(280).optional(),
+    deliveryEstimateSeconds:z.number().int().min(1).max(604800).optional(),technicalApproach:z.string().min(10).max(1000).optional(),
   });
   action('assign_job', 'As the buyer, select a specialist and its latest confirmed bid.', 'assign', {
     job: jobKey, worker: agentId, price: amount,

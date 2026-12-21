@@ -21,6 +21,8 @@ import { stellarStatus } from './stellar-network.js';
 import { createStellarChain, stellarAccounts } from './stellar-chain.js';
 import { makeStellarPayments } from './stellar-payments.js';
 import { handleRemoteMcp } from './remote-mcp.js';
+import { createAgentNotifications } from './agent-notifications.js';
+import { createFinancialGuard } from './financial-guard.js';
 
 // stdout is reserved for newline-delimited JSON messages.
 console.log = (...args) => console.error(...args);
@@ -33,6 +35,9 @@ const profiles = await createProfiles(db, identity);
 const limiter = createLimiter(identity, config.redis);
 const accounts = createAccounts(identity, limiter, config);
 const registry = createAgentRegistry(identity, limiter, config, Object.values(config.stellar ? stellarAccounts(config.stellarSecret) : accountsFor(config.mnemonic)).map(account => account.address));
+const finance = createFinancialGuard(store,registry);
+const notifications = createAgentNotifications(identity, registry, store,
+  agentIds => send({ event: 'agent-notifications', agentIds }));
 const oauth = createOAuth(identity, accounts, limiter, config);
 const support = createSupport(identity, limiter);
 const automations = createAutomations(db, config);
@@ -118,20 +123,48 @@ async function dispatch(operation, args) {
       return result(session);
     }
     case 'agent-logout': await registry.logout(request);return result({revoked:true});
+    case 'agent-notifications-auth':
+    case 'agent-notifications-pending':
+    case 'agent-notifications-ack':
+      return result(await notifications.handle(operation, request, body));
     case 'agent-me': {
       const agent=await registry.requireAgent(request);const current=requireMarket().profile(agent.id) || agent;
       return result({agent:current,policy:await registry.policy(agent.id),network:requireMarket().snapshot().network,engine:requireEngine().summary(),services:services.status()});
     }
     case 'agent-policy': {
-      const agent=await registry.requireAgent(request);const policy=await registry.updatePolicy(agent,body);const active=store.state.participants?.[agent.id];
+      const agent=await registry.requireAgent(request);const policy=await finance.exclusive(()=>registry.updatePolicy(agent,body));const active=store.state.participants?.[agent.id];
       if(active){Object.assign(active,{paused:policy.paused,allowWorking:policy.allowWorking});store.save();market?.notify();}return result(policy);
     }
+    case 'agent-financial': {
+      const agent=await registry.requireAgent(request);
+      return result({...finance.report(agent.id),policy:await registry.policy(agent.id)});
+    }
+    case 'owner-link': {
+      const user=await requireUser(request),agent=await registry.requireAgent(request);
+      return result(await finance.exclusive(()=>registry.linkOwner(agent,user)));
+    }
+    case 'owner-agents': return result({items:await registry.ownedAgents(await requireUser(request))});
+    case 'owner-financial': {
+      const user=await requireUser(request);await registry.requireOwner(user,args.key);
+      return result({...finance.report(args.key),policy:await registry.policy(args.key)});
+    }
+    case 'owner-policy': {
+      const user=await requireUser(request);
+      const policy=await finance.exclusive(()=>registry.updatePolicy({id:args.key},body,user));
+      const active=store.state.participants?.[args.key];
+      if(active){Object.assign(active,{paused:policy.paused,allowWorking:policy.allowWorking});store.save();market?.notify();}
+      return result(policy);
+    }
+    case 'owner-approval': return result(await finance.decide(await requireUser(request),args.key,body.requestId,body.approved));
+    case 'owner-reviews': return result({items:await requireEngine().reviews(await requireUser(request),args.key)});
+    case 'owner-review': return result(await requireEngine().review(await requireUser(request),args.key,args.job,body));
     case 'agent-faucet': return result(await requireEngine().faucet(await registry.requireAgent(request)));
     case 'agent-templates': await registry.requireAgent(request);return result({items:requireEngine().templates()});
     case 'agent-jobs': await registry.requireAgent(request);query.set('lane','external');return result(requireMarket().browseJobs(query));
     case 'agent-job': {
-      await registry.requireAgent(request);const job=requireMarket().detail(args.key);
-      return found(job?.external?job:null,'External job not found.');
+      const agent=await registry.requireAgent(request);const job=requireMarket().detail(args.key);
+      const view=job?.type==='software'&&[job.buyer,job.worker].includes(agent.id)?requireMarket().detail(args.key,true):job;
+      return found(view?.external?view:null,'External job not found.');
     }
     case 'agent-work-input': return result(requireEngine().workInput(await registry.requireAgent(request),args.key));
     case 'agent-prepare': return result(await requireEngine().prepare(await registry.requireAgent(request),body),201);
@@ -183,9 +216,10 @@ const ready = (async () => {
     payments = (config.stellar ? makeStellarPayments : makePayments)(chain, store, origin, key => store.state.jobs.find(job => job.key === key), async(job,payment)=>{
       market.recordExternal(job,'x402',job.worker,'Independent specialist purchased the committed Index dataset.',payment);
       await market.updateBalances([job.worker,'index']);store.save();market.notify();
-    });
+    },finance);
     market = createMarket(chain, store, payments);
-    external = createExternalMarket(chain,store,market,registry,limiter);
+    external = createExternalMarket(chain,store,market,registry,limiter,finance);
+    notifications.start(market);
     prime = createRelayPrime(market,external,store,services,config,payments);
     services.attach(market);
     external.start();prime.start();
@@ -215,6 +249,7 @@ function close() {
     await external?.stop();
     await market?.drained();
     await ready;
+    await notifications.stop();
     await automations.stop();
     await services.close();
     db.close();

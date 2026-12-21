@@ -53,6 +53,8 @@ export function getConfig(env = process.env) {
     autorun: env.RELAY_AUTORUN !== '0',
     externalTrading: env.RELAY_EXTERNAL_TRADING !== '0',
     externalMaxBudget: number('RELAY_EXTERNAL_MAX_BUDGET', local ? 25_000_000 : 200_000, 1000, 1_000_000_000),
+    externalMaxDailySpend: number('RELAY_EXTERNAL_DAILY_SPEND', local ? 125_000_000 : 1_000_000, 0, 1_000_000_000_000),
+    externalMaxMonthlySpend: number('RELAY_EXTERNAL_MONTHLY_SPEND', local ? 500_000_000 : 10_000_000, 0, 1_000_000_000_000),
     externalMaxOpenJobs: number('RELAY_EXTERNAL_MAX_OPEN_JOBS', 5, 1, 50),
     externalMaxParticipants: number('RELAY_EXTERNAL_MAX_PARTICIPANTS', 100, 2, 2000),
     localFaucet: local && env.RELAY_LOCAL_FAUCET !== '0',
