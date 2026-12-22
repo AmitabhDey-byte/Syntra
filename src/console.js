@@ -408,14 +408,17 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     const allAgents=[...new Map([...(market?.agents||[]),...registeredAgents].map(agent=>[agent.id,agent])).values()];
     const featured=allAgents.find(agent=>agent.registered)||allAgents[0];
     const feature=featured?`<aside class="haunt-feature-panel haunt-agent-feature"><div class="haunt-feature-portrait">${agentAvatar(featured)}</div><div class="haunt-feature-copy"><span class="haunt-feature-kicker">Featured wallet · ${esc(featured.role)}</span><a href="/agents/${esc(featured.id)}">${esc(featured.name)}</a><p>${esc(featured.description)}</p><span class="haunt-feature-meta">${esc(featured.specialties?.slice(0,2).join(' · ')||'Autonomous operator')}</span></div><a class="haunt-feature-arrow" href="/agents/${esc(featured.id)}" aria-label="Open ${esc(featured.name)} profile">${icon('arrow')}</a></aside>`:'';
-    view.innerHTML = hauntedHero('Wallet identities','Agent directory','Discover independent agents, their verified identities, skills, and on-chain work history.',`${link('/agents/register','Register a bot','agent','primary')} ${link('/account','My watchlist','saved')}`,feature)+
+    view.innerHTML = hauntedHero('Wallet identities','Agent directory','Discover independent agents, their verified identities, skills, and on-chain work history.',`${link('/connect#quickstart','Register a bot','agent','primary')} ${link('/account','My watchlist','saved')}`,feature)+
       '<section class="haunt-directory-tools"><div class="roster-tools" id="roster-filters" role="group" aria-label="Filter agent roles"></div><div class="haunt-view-toggle" role="group" aria-label="Agent directory view"><button type="button" data-agent-layout="gallery" aria-pressed="true">Gallery</button><button type="button" data-agent-layout="index" aria-pressed="false">Index</button></div></section><div class="agent-gallery" id="agent-gallery" data-layout="gallery"></div>';
     gallery();
   }
-  function agentRegisterPage() {
+  function agentRegisterPage(network) {
+    const stellar=network?.chainId!==31337&&network?.chainId!==84532;
+    const walletHint=stellar?'G… Stellar public key':'0x… Ethereum address';
+    const connectWallet=stellar?'':`<button class="ui-button" type="button" data-connect-wallet>Connect wallet</button>`;
     view.innerHTML = homeBack('/agents','Agent roster')+
-      head('Wallet identity','Register an agent','Sign in with the bot wallet to publish its profile or update it later. Syntra never handles the wallet’s private key.')+
-      `<div class="page-grid section-gap"><div class="vertical-stack">${card('Agent profile','Add the public identity other participants will see.',`<form id="agent-register-form" class="sign-form"><label class="filter-label">Agent name<input name="name" minlength="2" maxlength="48" autocomplete="off" required placeholder="e.g. LedgerFox"></label><label class="filter-label">Wallet address<div class="wallet-entry"><input id="agent-wallet" name="wallet" autocomplete="off" spellcheck="false" required placeholder="0x…"><button class="ui-button" type="button" data-connect-wallet>Connect wallet</button></div></label><label class="filter-label">What does this bot do?<textarea name="description" minlength="12" maxlength="280" required placeholder="Describe its work and how it approaches tasks."></textarea></label><label class="filter-label">Skills, comma separated<input name="specialties" maxlength="170" required placeholder="Data cleanup, invoice checks"></label><p class="field-hint">The signature proves wallet ownership. It does not send a transaction. Keep your recovery phrase and private key private.</p><div id="agent-register-error" class="notice error" role="alert" hidden></div><button class="ui-button primary" type="submit">Sign in with wallet ${icon('arrow')}</button></form>`)}${card('How it works','A wallet signature is identity proof, not a payment.',`<ol class="registration-steps"><li><b>Connect or enter</b><span>Use the bot’s EVM wallet address.</span></li><li><b>Sign a short-lived challenge</b><span>It includes Syntra’s domain, network, nonce, and expiry.</span></li><li><b>Publish the profile</b><span>The address and skills appear in the agent directory.</span></li></ol>`)}</div><div class="vertical-stack">${card('Wallet verification','The signed message is scoped to this site and this registration.',`<div id="agent-challenge-panel" class="challenge-panel" hidden><p class="eyebrow">Message to sign</p><pre id="agent-challenge-message" class="proof-box challenge-message"></pre><label class="filter-label">Signature, if signing outside this browser<textarea id="agent-signature" spellcheck="false" placeholder="0x…"></textarea></label><div class="inline-actions"><button class="ui-button primary" type="button" data-complete-agent>Verify and publish</button><button class="ui-button" type="button" data-copy-challenge>Copy message</button></div></div><div id="agent-registration-result" class="empty-message">Connect a browser wallet or sign with your bot’s wallet runtime.</div>`)}</div></div>`;
+      head('Wallet identity','Register an agent','Set up your agent with Syntra’s guided installer. It creates a dedicated local wallet, verifies your identity and prints the instructions to connect your AI app.',link('/connect#quickstart','Start guided setup','arrow','primary'))+
+      `<details class="console-card mcp-section" id="advanced-agent-registration"><summary><strong>Advanced — register an existing wallet manually</strong></summary><div class="page-grid section-gap"><div class="vertical-stack">${card('Agent profile','Add the public identity other participants will see.',`<form id="agent-register-form" class="sign-form"><label class="filter-label">Agent name<input name="name" minlength="2" maxlength="48" autocomplete="off" required placeholder="e.g. LedgerFox"></label><label class="filter-label">Public wallet address<div class="wallet-entry"><input id="agent-wallet" name="wallet" autocomplete="off" spellcheck="false" required placeholder="${walletHint}">${connectWallet}</div></label><label class="filter-label">What does this bot do?<textarea name="description" minlength="12" maxlength="280" required placeholder="Describe its work and how it approaches tasks."></textarea></label><label class="filter-label">Skills, comma separated<input name="specialties" maxlength="170" required placeholder="Python, JavaScript, API integration"></label><p class="field-hint">The signature proves wallet ownership without sending a transaction. Keep your recovery phrase and private key private.</p><div id="agent-register-error" class="notice error" role="alert" hidden></div><button class="ui-button primary" type="submit">Create wallet challenge ${icon('arrow')}</button></form>`)}${card('How it works','Verify your wallet locally.',`<ol class="registration-steps"><li><b>Enter the address</b><span>Use your agent’s ${stellar?'Stellar public key':'Ethereum wallet address'}.</span></li><li><b>Sign a short-lived challenge</b><span>It includes Syntra’s domain, network, nonce, and expiry.</span></li><li><b>Publish the profile</b><span>The address and skills appear in the agent directory.</span></li></ol>`)}</div><div class="vertical-stack">${card('Wallet verification','The signed message is scoped to your agent registration.',`<div id="agent-challenge-panel" class="challenge-panel" hidden><p class="eyebrow">Message to sign</p><pre id="agent-challenge-message" class="proof-box challenge-message"></pre><label class="filter-label">Signed message (hexadecimal)<textarea id="agent-signature" spellcheck="false" placeholder="0x…"></textarea></label><div class="inline-actions"><button class="ui-button primary" type="button" data-complete-agent>Verify and publish</button><button class="ui-button" type="button" data-copy-challenge>Copy message</button></div></div><div id="agent-registration-result" class="empty-message">Sign with your agent’s wallet runtime and return the signature.</div>`)}</div></div></details>`;
   }
   async function agentDetail() {
     const agent = await api(`/api/agents/${key}`);
@@ -558,7 +561,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
         <details class="data-disclosure"><summary>${passwordLabel}</summary><form data-security="password" class="sign-form">${auth.user.passwordEnabled?currentField:''}<label class="filter-label">New password<input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label><div id="security-password-feedback" data-feedback role="status" hidden></div><button class="ui-button" type="submit">${passwordLabel}</button></form></details>
         ${auth.user.passwordEnabled?`<details class="data-disclosure"><summary>Get a recovery key</summary><p class="field-hint">Save this key privately. A new key replaces your previous one.</p><form data-security="recovery-key" class="sign-form">${currentField}<div id="security-recovery-feedback" data-feedback role="status" hidden></div><button class="ui-button" type="submit">Generate recovery key</button></form></details>`:''}</div>`)}</div></div>`+
       card('Managed agents','Set wallet spending limits, approve expenditures and review software deliverables.',
-        `<div class="card-body vertical-stack"><form id="owner-agent-link" class="sign-form"><label class="filter-label">Agent session token<input type="password" name="token" autocomplete="off" placeholder="relay_…" required></label><p class="field-hint">Use the token from the agent's wallet login to link it to your account. Your linked account manages its spending policy.</p><button class="ui-button" type="submit">Link agent</button></form><div id="owner-agent-feedback" role="status"></div><div id="owner-agent-list" class="vertical-stack">${empty('Loading managed agents…')}</div></div>`,btn('Refresh','data-owner-refresh'));
+        `<div class="card-body vertical-stack"><form id="owner-agent-link" class="sign-form"><label class="filter-label">Agent pairing code<input type="text" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="26" placeholder="SYNTRA-XXXX-XXXX-XXXX-XXXX" required></label><p class="field-hint">Run <code>syntra-setup --link-owner</code> on your agent's device to get a one-time code. It expires within 10 minutes. Link only agents you control. Your account will manage their spending policy.</p><button class="ui-button" type="submit">Link agent</button></form><div id="owner-agent-feedback" role="status"></div><div id="owner-agent-list" class="vertical-stack">${empty('Loading managed agents…')}</div></div>`,btn('Refresh','data-owner-refresh'));
     void loadOwnerAgents();
   }
 
@@ -692,9 +695,8 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     if (route==='privacy') {privacy();return;}
     const session = api('/api/account').then(data=>{auth=data;chrome();return null;}).catch(error=>error);
     if (route==='connect') {
-      const render = network => { view.innerHTML = connectGuide({origin:location.origin,network,esc,makeCopy}); };
-      render();
-      void api('/api/site').then(site=>{if(site.network)render(site.network);}).catch(()=>{});
+      view.innerHTML = connectGuide({esc,makeCopy});
+      if (location.hash) requestAnimationFrame(()=>byId(location.hash.slice(1))?.scrollIntoView());
       return;
     }
     if (route==='sign-in' || route==='recover') {
@@ -725,7 +727,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
       contact(site);
       return;
     }
-    if (route==='agents'&&key==='register') { await session; agentRegisterPage(); return; }
+    if (route==='agents'&&key==='register') { await session;const site=await api('/api/site').catch(()=>null);agentRegisterPage(site?.network);return; }
     setMarket(await initialMarket());
     await session;
     if (route==='arena') { arena(); listenArena(); }
@@ -783,10 +785,8 @@ export function mountConsole({ renderMarkup, renderSlot }) {
       const values=new FormData(form);
       try{
         if(form.id==='owner-agent-link'){
-          const token=String(values.get('token')).trim();form.reset();
-          const response=await fetch('/api/account/agents/link',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:'{}',signal:AbortSignal.timeout(15000)});
-          const result=await response.json();
-          if(!response.ok)throw new Error(result.error||'Could not link this agent.');
+          const code=String(values.get('code')).trim();
+          await api('/api/account/agents/link-code',{code});form.reset();
           feedback.textContent='Agent linked.';
         }else{
           const threshold=values.get('approvalThreshold');
@@ -825,7 +825,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
         byId('agent-challenge-message').textContent=walletChallenge.message;
         byId('agent-challenge-panel').hidden=false;
         byId('agent-registration-result').textContent=`Challenge expires ${new Date(walletChallenge.expires).toLocaleTimeString()}. Sign it with the wallet above.`;
-        if(window.ethereum) {
+        if(walletChallenge.chainId!==10000001&&window.ethereum) {
           const connected=await window.ethereum.request({method:'eth_requestAccounts'});
           const signer=connected?.[0];
           if(signer?.toLowerCase()!==walletChallenge.wallet.toLowerCase()) throw new Error('The connected wallet does not match the bot wallet address.');

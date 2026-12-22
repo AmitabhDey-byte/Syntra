@@ -3,6 +3,19 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "syntra-setup": "scripts/mcp-setup.js"
+  },
+  "files": [
+    "scripts/mcp-setup.js",
+    "scripts/mcp-config.js",
+    "scripts/mcp-server.js",
+    "scripts/mcp-token.js",
+    "scripts/agent-client.js",
+    "server/stellar-payments.js",
+    "server/work.js",
+    "server/software-tasks.js"
+  ],
   "engines": {
     "node": ">=22.13"
   },
@@ -18,6 +31,7 @@
     "stellar:status": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/stellar-status.js",
     "stellar:build": "cargo build --manifest-path contracts/stellar/Cargo.toml --locked --target wasm32v1-none --release",
     "mcp": "node --env-file-if-exists=.env.mcp.local scripts/mcp-server.js",
+    "mcp:setup": "node scripts/mcp-setup.js --repo",
     "wallets": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/wallets.js",
     "demo:agents": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/community-demo.js",
     "predemo:n8n": "npm run build:ui",

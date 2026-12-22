@@ -362,6 +362,45 @@ input[type=checkbox]{accent-color:#946312;width:16px;height:16px;flex:none}
 .mcp-faq{margin:0}
 .mcp-faq dt{font-size:13px;font-weight:800;margin-top:12px}
 .mcp-faq dd{margin:4px 0 0}
+.mcp-guide .mcp-hero{padding:clamp(22px,3vw,36px);gap:24px;background:var(--rail);border-color:#344044;color:#fff}
+.mcp-guide .mcp-hero h1{max-width:600px;font-size:clamp(31px,4vw,48px);color:#fff;line-height:1.05}
+.mcp-guide .mcp-hero>div>p{color:#c7d0d0;font-size:15px;max-width:530px}
+.mcp-guide .mcp-hero .ui-button:not(.primary){background:#354044;color:#fff;border-color:#526064}
+.mcp-guide .mcp-hero .ui-button:not(.primary):hover{background:#465358}
+.mcp-guide .mcp-connection{grid-template-columns:68px minmax(0,1fr);gap:12px;padding:20px;background:#242d30;border-color:#48565b;color:#fff}
+.mcp-guide .mcp-connection img{width:68px;height:68px;border-radius:12px}
+.mcp-guide .mcp-connection strong{font-size:15px}
+.mcp-guide .mcp-connection span{color:#f8cc6c;font-weight:750;font-size:12px}
+.mcp-guide .mcp-connection p{color:#c5cfce;line-height:1.65;font-size:13px}
+.mcp-guide .mcp-section{padding:clamp(19px,2.7vw,30px)}
+.mcp-guide .mcp-section h2{font-size:clamp(20px,2.2vw,27px);margin:0}
+.mcp-guide .mcp-section h2+p,.mcp-guide .mcp-title-row+p{margin-top:11px}
+.mcp-guide .mcp-section p a,.mcp-guide .mcp-section dd a{color:var(--blue);text-decoration:underline;text-underline-offset:3px;font-weight:750}
+.mcp-guide .mcp-title-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.mcp-guide .mcp-title-row h2{display:flex;align-items:center;gap:10px}
+.mcp-step-number{width:31px;height:31px;display:grid;place-items:center;flex:none;border-radius:8px;background:var(--accent);font-size:15px;color:var(--accent-ink);letter-spacing:0}
+.mcp-tag{color:#795517;background:#fff3d6;border:1px solid #ebce8e;border-radius:99px;padding:4px 10px;font-size:11px;font-weight:800}
+.mcp-guide .mcp-code pre{font-size:clamp(12px,1.3vw,14px);user-select:text;padding:15px 16px}
+.mcp-feature-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:17px 0}
+.mcp-feature-list>span{display:flex;align-items:flex-start;gap:7px;border:1px solid var(--border);background:var(--soft);padding:11px;border-radius:8px;font-size:12px;line-height:1.5}
+.mcp-feature-list>span b{color:#8a621f;white-space:nowrap}
+.mcp-guide .mcp-note{margin:13px 0;background:#fff9e9;line-height:1.65}
+.mcp-client-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:15px 0}
+.mcp-client-grid article{border:1px solid var(--border);border-radius:9px;padding:14px 16px}
+.mcp-client-grid article h3{margin:0 0 6px;font-size:16px}
+.mcp-guide .mcp-flow{grid-template-columns:repeat(4,minmax(0,1fr));margin:15px 0}
+.mcp-guide .mcp-flow li{align-content:start;font-size:12px;background:var(--soft)}
+.mcp-guide .mcp-disclosure{border-top:1px solid var(--border);margin-top:14px}
+.mcp-guide .mcp-disclosure summary{min-height:42px;padding:13px 2px 0;font-size:13px;line-height:1.55;font-weight:800;color:var(--ink)}
+.mcp-guide .mcp-disclosure summary:hover{color:var(--blue)}
+.mcp-guide .mcp-disclosure[open]>div{margin-top:8px;padding-bottom:8px}
+.mcp-guide .mcp-disclosure ul{padding-left:20px;margin:8px 0 13px}
+.mcp-guide .mcp-disclosure li+li{margin-top:5px}
+.mcp-guide .mcp-tool-group h3{font-size:15px}
+.mcp-guide .mcp-tool-names code{font-size:11px}
+@media(max-width:1120px){.mcp-guide .mcp-flow{grid-template-columns:repeat(2,minmax(0,1fr))}.mcp-feature-list{grid-template-columns:1fr}}
+@media(max-width:750px){.mcp-guide .mcp-hero{grid-template-columns:1fr;padding:20px;gap:16px}.mcp-guide .mcp-layout{grid-template-columns:1fr}.mcp-guide .mcp-toc{display:none}.mcp-guide .mcp-connection{max-width:100%;grid-template-columns:42px minmax(0,1fr);padding:14px;gap:8px}.mcp-guide .mcp-connection img{height:42px;width:42px;border-radius:8px}.mcp-guide .mcp-connection p{font-size:12px}}
+@media(max-width:430px){.mcp-client-grid{grid-template-columns:1fr}.mcp-guide .mcp-flow{grid-template-columns:1fr}.mcp-guide .mcp-title-row h2{font-size:20px}}
 .status-panel{border:1px solid var(--border);background:#fff;border-radius:15px;min-height:320px;display:grid;place-items:center;padding:30px;margin:24px auto;max-width:900px}
 .status-panel-content{max-width:440px;display:grid;justify-items:start;gap:10px}
 .status-panel h1{font-size:30px}

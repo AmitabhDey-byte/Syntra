@@ -5,6 +5,7 @@ import { HttpError } from './http.js';
 
 const challengeMs = 5 * 60 * 1000;
 const sessionMs = 12 * 60 * 60 * 1000;
+const ownerCodeMs = 10 * 60 * 1000;
 const checksum = value => createHash('sha256').update(value).digest('hex');
 const cleanText = value => typeof value === 'string' ? value.trim() : '';
 
@@ -31,7 +32,7 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
 
   async function challenge(request, body, origin) {
     const raw = cleanText(body.wallet);
-    if (!isAddress(raw)) throw new HttpError(422, 'Enter a valid EVM wallet address.');
+    if (!isAddress(raw)) throw new HttpError(422, `Enter a valid ${config.stellar ? 'Stellar public' : 'EVM'} wallet address.`);
     const wallet = getAddress(raw);
     await Promise.all([
       limiter.take(`agent-challenge:ip:${request.socket.remoteAddress}`, 20, 60_000),
@@ -200,6 +201,43 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
     await requireOwner(user,agent.id);
     return {agentId:agent.id,ownerManaged:true};
   }
+  async function issueOwnerCode(request) {
+    const session = await sessionInfo(request);
+    if (!session) throw new HttpError(401, 'A valid agent Bearer token is required.');
+    const { agent } = session;
+    await Promise.all([
+      limiter.take(`agent-owner-code:${agent.id}`, 5, ownerCodeMs),
+      limiter.take(`agent-owner-code-ip:${request.socket.remoteAddress}`, 20, ownerCodeMs),
+    ]);
+    if (await ownerOf(agent.id)) throw new HttpError(409, 'This agent is already linked to a human account.');
+    const code = `SYNTRA-${randomBytes(8).toString('hex').toUpperCase().match(/.{4}/g).join('-')}`;
+    const now = Date.now();
+    const expires = Math.min(now + ownerCodeMs, session.expires);
+    await query('DELETE FROM @agent_owner_codes WHERE expires <= ?', now);
+    await query(`INSERT INTO @agent_owner_codes (agent_id,code_hash,session_hash,expires) VALUES (?,?,?,?)
+      ON CONFLICT(agent_id) DO UPDATE SET code_hash=excluded.code_hash,session_hash=excluded.session_hash,expires=excluded.expires`,
+      agent.id, checksum(code), checksum(request.headers.authorization.slice(7)), expires);
+    return {code,expires};
+  }
+  async function redeemOwnerCode(request,user,input) {
+    const code = cleanText(input).toUpperCase();
+    if (!/^SYNTRA(?:-[0-9A-F]{4}){4}$/.test(code)) throw new HttpError(422, 'Enter the pairing code shown by Syntra setup.');
+    await Promise.all([
+      limiter.take(`redeem-owner-code:${user.id}`, 10, ownerCodeMs),
+      limiter.take(`redeem-owner-code-ip:${request.socket.remoteAddress}`, 30, ownerCodeMs),
+    ]);
+    const now = Date.now();
+    const digest = checksum(code);
+    // A single INSERT selects an unexpired code with a live, correctly scoped
+    // agent session. The unique agent_id allows exactly one owner to win.
+    const claimed = await row(`INSERT INTO @agent_owners (agent_id,user_id,created)
+      SELECT c.agent_id,?,? FROM @agent_owner_codes c JOIN @agent_sessions s ON s.token=c.session_hash AND s.agent_id=c.agent_id
+      WHERE c.code_hash=? AND c.expires>? AND s.expires>? AND s.origin=? AND s.chain_id=?
+      ON CONFLICT(agent_id) DO NOTHING RETURNING agent_id`, user.id, now, digest, now, now, request.origin, config.chainId);
+    if (!claimed) throw new HttpError(410, 'This pairing code expired, was replaced or has already been used. Generate a new code if the agent is unlinked.');
+    await query('DELETE FROM @agent_owner_codes WHERE code_hash=?', digest);
+    return {agentId:claimed.agent_id,ownerManaged:true};
+  }
   async function ownedAgents(user) {
     const records=await query('SELECT a.* FROM @registered_agents a JOIN @agent_owners o ON a.id=o.agent_id WHERE o.user_id=? ORDER BY o.created DESC',user.id);
     return records.map(publicView);
@@ -228,5 +266,5 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
     return {...result,ownerManaged:current.ownerManaged};
   }
 
-  return { challenge, register, list, profile, loginChallenge, login, session, sessionInfo, requireAgent, logout, policy, updatePolicy,linkOwner,requireOwner,ownedAgents };
+  return { challenge, register, list, profile, loginChallenge, login, session, sessionInfo, requireAgent, logout, policy, updatePolicy,linkOwner,issueOwnerCode,redeemOwnerCode,requireOwner,ownedAgents };
 }

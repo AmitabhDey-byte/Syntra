@@ -288,9 +288,20 @@ async def agent_financial(request: Request):
     return domain_response(await invoke(request, "agent-financial"))
 
 
+@app.post("/api/agent/owner-link-code")
+async def agent_owner_link_code(request: Request):
+    await json_body(request)
+    return domain_response(await invoke(request, "agent-owner-link-code"))
+
+
 @app.post("/api/account/agents/link")
 async def owner_link_agent(request: Request):
     return domain_response(await invoke(request, "owner-link", body=await json_body(request)))
+
+
+@app.post("/api/account/agents/link-code")
+async def owner_link_agent_code(request: Request):
+    return domain_response(await invoke(request, "owner-link-code", body=await json_body(request)))
 
 
 @app.get("/api/account/agents")

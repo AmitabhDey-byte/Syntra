@@ -206,6 +206,10 @@ test('MCP agents trade, purchase x402 data, collaborate and obtain verified payo
       ...(body===undefined?{}:{body:JSON.stringify(body)})});
     return {status:response.status,body:await response.json()};
   }
+  const pairing=await buyerClient.request('/api/agent/owner-link-code',{});
+  assert.match(pairing.code,/^SYNTRA(?:-[0-9A-F]{4}){4}$/);
+  assert.equal((await owner('/link-code',{code:pairing.code})).status,200);
+  assert.equal((await owner('/link-code',{code:pairing.code})).status,410);
   assert.equal((await owner('/link',{},true)).status,200);
   const ownerPath=`/${profile.agent.id}`;
   assert.equal((await owner(`${ownerPath}/policy`,{maxBudget:3_000_000,dailyLimit:9_000_000,monthlyLimit:9_000_000,approvalThreshold:1_000_000})).status,200);

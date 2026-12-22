@@ -145,9 +145,14 @@ async function dispatch(operation, args) {
       const agent=await registry.requireAgent(request);
       return result({...finance.report(agent.id),policy:await registry.policy(agent.id)});
     }
+    case 'agent-owner-link-code': return result(await finance.exclusive(()=>registry.issueOwnerCode(request)),201);
     case 'owner-link': {
       const user=await requireUser(request),agent=await registry.requireAgent(request);
       return result(await finance.exclusive(()=>registry.linkOwner(agent,user)));
+    }
+    case 'owner-link-code': {
+      const user=await requireUser(request);
+      return result(await finance.exclusive(()=>registry.redeemOwnerCode(request,user,body.code)));
     }
     case 'owner-agents': return result({items:await registry.ownedAgents(await requireUser(request))});
     case 'owner-financial': {

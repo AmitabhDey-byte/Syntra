@@ -64,6 +64,12 @@ const agentTables = [
     user_id TEXT NOT NULL REFERENCES @users(id), created BIGINT NOT NULL
   )`,
   'CREATE INDEX IF NOT EXISTS relay_agent_owners_user ON @agent_owners(user_id)',
+  `CREATE TABLE IF NOT EXISTS @agent_owner_codes (
+    agent_id TEXT PRIMARY KEY REFERENCES @registered_agents(id) ON DELETE CASCADE,
+    code_hash TEXT UNIQUE NOT NULL, session_hash TEXT NOT NULL REFERENCES @agent_sessions(token) ON DELETE CASCADE,
+    expires BIGINT NOT NULL
+  )`,
+  'CREATE INDEX IF NOT EXISTS relay_agent_owner_codes_expiry ON @agent_owner_codes(expires)',
   `CREATE TABLE IF NOT EXISTS @agent_notifications (
     agent_id TEXT NOT NULL REFERENCES @registered_agents(id) ON DELETE CASCADE,
     event_id TEXT NOT NULL, payload TEXT NOT NULL, created BIGINT NOT NULL, acknowledged BIGINT,

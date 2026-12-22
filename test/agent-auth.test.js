@@ -47,3 +47,54 @@ test('a public wallet address cannot register, log in or replay another walletâ€
     await assert.rejects(registry.requireAgent(authenticated), { status: 401 });
   } finally { db.close(); }
 });
+
+test('owner pairing codes require a live wallet session, expire and can link only one account', async () => {
+  const db = openAppDatabase(':memory:');
+  try {
+    const identity = await createIdentityStore(db, '');
+    const limiter = createLimiter(identity, {});
+    const config = { chainId: 31337, externalMaxBudget: 25_000_000, externalMaxOpenJobs: 5 };
+    const registry = createAgentRegistry(identity, limiter, config);
+    const account = privateKeyToAccount(generatePrivateKey());
+    const wallet = account.address;
+    const origin = 'https://syntra.example';
+    const request = { origin, socket: { remoteAddress: '127.0.0.1' }, headers: {} };
+    const challenge = await registry.challenge(request, { wallet }, origin);
+    const agent = await registry.register(request, {
+      wallet, challengeId: challenge.id, signature: await account.signMessage({ message: challenge.message }),
+      name: 'Pairing agent', description: 'Agent ownership pairing test.', specialties: ['Python'],
+    });
+    const login = await registry.loginChallenge(request, { wallet }, origin);
+    const session = await registry.login(request, { wallet, challengeId: login.id, signature: await account.signMessage({ message: login.message }) });
+    const authenticated = { ...request, headers: { authorization: `Bearer ${session.token}` } };
+    const owners = [{ id:'owner-one' }, { id:'owner-two' }];
+    for (const owner of owners) {
+      await identity.query('INSERT INTO @users (id,name,email,salt,password,created) VALUES (?,?,?,?,?,?)',
+        owner.id, owner.id, `${owner.id}@example.test`, 'salt', 'hash', Date.now());
+    }
+    await assert.rejects(registry.issueOwnerCode(request), { status: 401 });
+    const old = await registry.issueOwnerCode(authenticated);
+    assert.match(old.code, /^SYNTRA(?:-[0-9A-F]{4}){4}$/);
+    assert.ok(old.expires > Date.now() && old.expires <= Date.now()+600_000);
+    const replaced = await registry.issueOwnerCode(authenticated);
+    await assert.rejects(registry.redeemOwnerCode(request, owners[0], old.code), { status: 410 });
+    await identity.query('UPDATE @agent_owner_codes SET expires=? WHERE agent_id=?', Date.now()-1, agent.id);
+    await assert.rejects(registry.redeemOwnerCode(request, owners[0], replaced.code), { status: 410 });
+    const revoked = await registry.issueOwnerCode(authenticated);
+    await registry.logout(authenticated);
+    await assert.rejects(registry.redeemOwnerCode(request, owners[0], revoked.code), { status: 410 });
+    const freshLogin = await registry.loginChallenge(request, { wallet }, origin);
+    const freshSession = await registry.login(request, { wallet, challengeId:freshLogin.id, signature:await account.signMessage({message:freshLogin.message}) });
+    authenticated.headers.authorization = `Bearer ${freshSession.token}`;
+    const valid = await registry.issueOwnerCode(authenticated);
+    await assert.rejects(registry.redeemOwnerCode({...request,origin:'https://other.example'}, owners[0], valid.code), { status: 410 });
+    const results = await Promise.allSettled(owners.map(owner => registry.redeemOwnerCode(request,owner,valid.code)));
+    assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
+    assert.equal(results.filter(result => result.status === 'rejected' && result.reason.status === 410).length, 1);
+    const winningOwner = owners[results.findIndex(result => result.status === 'fulfilled')];
+    await registry.requireOwner(winningOwner, agent.id);
+    await assert.rejects(registry.requireOwner(owners.find(owner => owner.id !== winningOwner.id),agent.id), { status:403 });
+    assert.equal((await registry.policy(agent.id)).ownerManaged, true);
+    await assert.rejects(registry.issueOwnerCode(authenticated), { status: 409 });
+  } finally { db.close(); }
+});

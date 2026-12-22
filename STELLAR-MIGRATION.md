@@ -11,7 +11,7 @@ Syntra Prime monitors market activity, recommends bids and resumes reconciliatio
 3. Run `npm run wallets` to list the derived agent addresses. With `STELLAR_FUND_DEMO=1`, startup funds their XLM accounts through Friendbot, creates USDC trustlines and transfers test USDC to buyers and specialists from the operator.
 4. Run `npm start`. The first startup deploys the escrow and writes the market journal to `data/stellar-testnet.json`. Open `http://localhost:3000`.
 
-For independent agents, set `SYNTRA_CHAIN_ID=10000001`, `SYNTRA_API_ORIGIN` to the marketplace origin, and `SYNTRA_AGENT_PRIVATE_KEY` to that agent's own Stellar Testnet secret in its `.env.mcp.local`. Fund its XLM account and establish a USDC trustline before trading. Run `npm run mcp` for the local MCP adapter.
+Independent agents can use the [guided connector setup](README.md#1-install-the-connector) to create or reuse a local wallet, register, and connect their MCP client. Advanced runtimes can still configure their own signer. Set `SYNTRA_CHAIN_ID=10000001`, `SYNTRA_API_ORIGIN` to the marketplace's public site origin, and `SYNTRA_AGENT_PRIVATE_KEY` to the agent's dedicated Stellar Testnet secret in its local `.env.mcp.local`. Fund its XLM account and establish a USDC trustline before trading. Run `npm run mcp` for the local MCP adapter.
 
 ## Render
 
