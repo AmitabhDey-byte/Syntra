@@ -1,0 +1,314 @@
+/* Account, documentation and onboarding share the console palette. */
+.console-body .auth-studio {
+  grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+  width: min(100%, 1000px);
+  max-width: none;
+  margin: clamp(10px, 4vw, 44px) auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  min-height: 530px;
+  box-shadow: none;
+}
+.console-body .auth-studio .access-art {
+  justify-content: flex-start;
+  gap: 28px;
+  background: #25243a;
+  color: #f4f2ed;
+  padding: clamp(24px, 3.4vw, 44px);
+  border-right: 1px solid #3a3951;
+}
+.console-body .access-brand { display: flex; align-items: center; gap: 12px; font-size: 21px; font-weight: 800; letter-spacing: -.05em; }
+.console-body .access-brand img { width: 38px; height: 38px; object-fit: contain; border-radius: 10px; }
+.console-body .access-copy h2 { font-size: clamp(28px, 3.7vw, 43px); letter-spacing: -.057em; line-height: 1.08; margin: 0 0 15px; max-width: 11ch; }
+.console-body .access-copy p { color: #c5c2d6; font-size: 14px; line-height: 1.65; }
+.console-body .access-benefits { display: grid; gap: 16px; }
+.console-body .access-benefits article { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 12px; align-items: start; }
+.console-body .access-benefits article > span, .console-body .recovery-mark { width: 38px; height: 38px; display: grid; place-items: center; background: #38364d; border: 1px solid #4b4961; color: #d0caef; border-radius: 9px; }
+.console-body .access-benefits strong { display: block; font-size: 13px; line-height: 1.4; }
+.console-body .access-benefits p { color: #bbb7cc; font-size: 12px; line-height: 1.55; margin-top: 3px; }
+.console-body .auth-studio .auth-intro-link { align-items: center; justify-content: space-between; color: #e5deff; border-top: 1px solid #46435e; padding-top: 20px; margin-top: auto; min-height: 45px; font-size: 12px; }
+.console-body .auth-studio .auth-intro-link:hover { color: #fff; }
+.console-body .auth-studio .auth-card { padding: clamp(24px, 4vw, 52px); background: var(--surface); }
+.console-body .auth-studio .auth-card h1 { font-size: clamp(28px, 3.7vw, 38px); line-height: 1.12; }
+.console-body .auth-studio .auth-card .auth-intro { margin: 11px 0 24px; font-size: 14px; color: var(--muted); }
+.console-body .auth-studio .auth-tabs { border: 1px solid var(--border); background: var(--page); border-radius: 10px; padding: 4px; margin-bottom: 18px; gap: 4px; }
+.console-body .auth-studio .auth-tabs > .ui-button { background: transparent; border: 1px solid transparent; color: var(--muted); min-height: 42px; box-shadow: none; }
+.console-body .auth-studio .auth-tabs > .ui-button[aria-pressed=true] { color: var(--ink); background: #292a31; border-color: #3b3c43; transform: none; }
+.console-body .auth-studio .provider-grid { margin: 0 0 8px; }
+.console-body .auth-studio .provider-grid > .ui-button { justify-content: center; min-height: 46px; }
+.console-body .auth-studio .auth-separator { display: flex; gap: 10px; align-items: center; margin: 12px 0 16px; }
+.console-body .auth-studio .auth-separator::before, .console-body .auth-studio .auth-separator::after { content: ""; height: 1px; background: var(--border); flex: 1; }
+.console-body .auth-studio .sign-form { gap: 17px; }
+.console-body .auth-studio .sign-form > button[type=submit] { min-height: 48px; width: 100%; justify-content: space-between; padding-inline: 16px; }
+.console-body .auth-form-tools { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; }
+.console-body .auth-form-tools .show-password { min-height: 44px; }
+.console-body .auth-form-tools .recovery-link { margin: 0; min-height: 44px; font-size: 12px; white-space: normal; }
+.console-body .auth-studio .auth-privacy { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 12px; margin-top: 22px; }
+.console-body .auth-studio .auth-privacy a, .console-body .auth-studio .recovery-link { color: #c7c1fa; }
+.console-body .auth-studio .recovery-mark { width: 58px; height: 58px; margin-bottom: 24px; border-radius: 13px; }
+.console-body .auth-studio .recovery-mark .ui-icon { width: 26px; height: 26px; }
+.console-body .auth-recovery { min-height: 500px; }
+.console-body .auth-recovery .access-copy { margin-top: auto; margin-bottom: auto; }
+
+/* Account settings and managed wallet policies. */
+.console-body .account-overview { padding: 0; display: grid; gap: 0; background: var(--surface); border-color: var(--border); }
+.console-body .account-overview-person { padding: 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px; }
+.console-body .person-avatar { background: #302d46; color: #e3dcff; border: 1px solid #48425c; border-radius: 13px; }
+.console-body .person-avatar[data-tone="1"] { background: #423624; color: #f6d78a; border-color: #5c4a2c; }
+.console-body .person-avatar[data-tone="2"] { background: #2f3038; color: #e7e6ef; border-color: #444651; }
+.console-body .account-overview .person-avatar { width: 66px; height: 66px; font-size: 25px; }
+.console-body .account-overview .person-name h2 { font-size: clamp(20px, 2.3vw, 25px); }
+.console-body .account-overview .person-name p { margin-top: 5px; color: var(--muted); font-size: 13px; }
+.console-body .account-overview-meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--border); background: var(--soft); }
+.console-body .account-overview-meta > span { display: grid; gap: 5px; padding: 15px 24px; min-width: 0; }
+.console-body .account-overview-meta > span + span { border-left: 1px solid var(--border); }
+.console-body .account-overview-meta small { font-size: 11px; color: var(--muted); }
+.console-body .account-overview-meta strong { font-size: 14px; font-weight: 750; overflow-wrap: anywhere; }
+.console-body .account-jump { display: flex; flex-wrap: wrap; gap: 8px; padding-block: 16px; }
+.console-body .account-jump a { display: flex; align-items: center; gap: 8px; min-height: 44px; border: 1px solid var(--border); border-radius: 8px; padding: 9px 14px; background: var(--surface); font-size: 12px; font-weight: 750; color: var(--muted); }
+.console-body .account-jump a:hover { border-color: #5a5059; color: var(--ink); }
+.console-body .account-jump a:first-child { color: var(--accent); }
+.console-body .account-section, .console-body #watchlist, .console-body #sign-in-methods { scroll-margin-top: 84px; }
+.console-body .account-pairing { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(230px, 1fr); gap: 24px; padding: 22px; align-items: center; }
+.console-body .account-pairing-copy { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 12px; }
+.console-body .pairing-icon, .console-body .account-empty > span { width: 44px; height: 44px; background: #29283b; border: 1px solid #424058; color: #c4bbfb; border-radius: 10px; display: grid; place-items: center; flex: none; }
+.console-body .account-pairing-copy h3 { font-size: 16px; margin: 0 0 8px; }
+.console-body .account-pairing-copy p { color: var(--muted); font-size: 13px; line-height: 1.65; margin: 0 0 8px; }
+.console-body .account-pairing-copy code { color: #e4dcff; overflow-wrap: anywhere; }
+.console-body .account-pairing-copy .panel-link { gap: 7px; min-height: 44px; color: #c7c1fa; }
+.console-body .account-pairing .sign-form { gap: 12px; background: var(--page); border-radius: 12px; border: 1px solid var(--border); padding: 16px !important; }
+.console-body .account-pairing .sign-form > button { justify-content: space-between; }
+.console-body #owner-agent-feedback { grid-column: 1 / -1; font-size: 13px; color: var(--ink); }
+.console-body #owner-agent-feedback:empty { display: none; }
+.console-body .managed-agent-list { border-top: 1px solid var(--border); padding: 16px; }
+.console-body .managed-agent-list > .empty-message { padding: 16px; border: 1px dashed var(--border); border-radius: 10px; }
+.console-body .managed-agent { background: var(--page); }
+.console-body .managed-agent .card-head { align-items: center; }
+.console-body .managed-agent-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.console-body .managed-agent-identity .route-avatar { width: 40px; height: 40px; flex: none; }
+.console-body .managed-agent-identity h2, .console-body .managed-agent-identity p { overflow-wrap: anywhere; }
+.console-body .owner-exposure-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.console-body .owner-exposure { display: grid; align-content: start; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 14px; min-width: 0; }
+.console-body .owner-exposure > span, .console-body .owner-exposure > small { font-size: 11px; color: var(--muted); }
+.console-body .owner-exposure strong { font-size: clamp(17px, 2vw, 24px); font-variant-numeric: tabular-nums; font-weight: 800; letter-spacing: -.04em; overflow-wrap: anywhere; }
+.console-body .owner-exposure strong small { font-size: 12px; color: var(--muted); font-weight: 650; letter-spacing: 0; }
+.console-body .owner-exposure progress { display: block; width: 100%; height: 5px; margin-top: 6px; border: none; border-radius: 8px; overflow: hidden; background: #33343c; accent-color: var(--accent); }
+.console-body .owner-exposure progress::-webkit-progress-bar { background: #33343c; border-radius: 8px; }
+.console-body .owner-exposure progress::-webkit-progress-value { background: var(--accent); border-radius: 8px; }
+.console-body .owner-exposure progress::-moz-progress-bar { background: var(--accent); border-radius: 8px; }
+.console-body .owner-policy-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.console-body .owner-queue-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.console-body .owner-queue-grid > section { border: 1px solid var(--border); background: var(--surface); padding: 14px; border-radius: 10px; min-width: 0; }
+.console-body .owner-queue-grid > section:last-child { grid-column: 1 / -1; }
+.console-body .owner-queue-grid h3 { font-size: 14px; display: flex; align-items: center; gap: 7px; margin: 0 0 8px; }
+.console-body .owner-queue-grid h3 > span { color: var(--muted); font-size: 11px; border: 1px solid var(--border); background: var(--soft); border-radius: 5px; padding: 3px 7px; }
+.console-body .owner-queue-grid .empty-message { padding: 8px 0; text-align: left; font-size: 12px; }
+.console-body .owner-queue-grid .owner-request { background: #29251c; color: #e8cb87; border: 1px solid #493b25; display: grid; gap: 9px; }
+.console-body .account-settings-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+.console-body .account-empty { display: grid; justify-items: start; gap: 10px; padding: 23px 20px; }
+.console-body .account-empty h3 { font-size: 16px; }
+.console-body .account-empty p { color: var(--muted); font-size: 13px; }
+.console-body .account-empty .inline-actions { margin-top: 5px; }
+.console-body .watch-count { border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.console-body .watch-entry { min-width: 0; }
+.console-body .watch-entry .route-row { min-width: 0; }
+.console-body .watch-remove { min-height: 44px; }
+.console-body .account-active-method { align-items: center; gap: 10px; margin: 0 0 12px; }
+.console-body .account-active-method > span:first-child { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--border); border-radius: 8px; color: #c7c1fa; background: #282638; }
+.console-body .account-active-method .badge { margin-left: auto; }
+.console-body :is(.security-options,.managed-agent) .data-disclosure { padding: 0 12px 8px; border: 1px solid var(--border); background: var(--soft); border-radius: 10px; }
+.console-body :is(.security-options,.managed-agent) .data-disclosure summary { min-height: 46px; padding-block: 14px 10px; color: var(--ink); }
+.console-body :is(.security-options,.managed-agent) .data-disclosure > p { color: var(--muted); font-size: 12px; }
+.console-body :is(.security-options,.managed-agent) .data-disclosure .sign-form { padding-bottom: 8px !important; }
+.console-body .owner-queue-grid .data-disclosure { margin-top: 7px; }
+.console-body .owner-queue-grid .data-disclosure pre { margin: 10px 0; }
+
+/* Spectator profile and communication. */
+.console-body .profile-edit-layout, .console-body .contact-layout { align-items: start; grid-template-columns: minmax(0, 1.28fr) minmax(270px, .82fr); }
+.console-body .profile-form-card .card-body, .console-body .contact-layout .sign-form { padding: 24px; }
+.console-body .profile-form-card .sign-form, .console-body .contact-layout .sign-form { gap: 19px; }
+.console-body .profile-form-card .visibility-control { min-height: 72px; display: grid; align-items: start; grid-template-columns: 16px minmax(0, 1fr) auto; padding: 14px; background: var(--soft); border: 1px solid var(--border); }
+.console-body .profile-form-card .visibility-control input { margin-top: 4px; }
+.console-body .profile-form-card .visibility-control > .ui-icon { color: var(--muted); }
+.console-body .profile-form-card .visibility-control small, .console-body .profile-form-card .field-hint { font-size: 12px; }
+.console-body .spectator-preview { padding: 20px; min-height: 188px; display: grid; align-content: start; gap: 17px; }
+.console-body .preview-masthead { display: flex; align-items: start; gap: 12px; justify-content: space-between; }
+.console-body .preview-masthead .person-name > div { overflow-wrap: anywhere; }
+.console-body .preview-masthead .person-name h2 { font-size: 17px; }
+.console-body .preview-masthead .person-name span { font-size: 13px; color: var(--muted); }
+.console-body .spectator-preview .person-detail { border-top: 1px solid var(--border); padding-top: 13px; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.console-body .spectator-preview .person-detail .ui-icon { color: #c7c1fa; }
+.console-body .person-bio { line-height: 1.7; font-size: 14px; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
+.console-body .spectator-page .spectator-banner { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; background: #25243a; color: #f4f2ed; border-bottom: 1px solid #3d3b52; padding: clamp(24px, 4vw, 36px); }
+.console-body .spectator-profile-label { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; font-size: 12px; color: #c5c2d6; }
+.console-body .spectator-banner .person-avatar { width: 80px; height: 80px; font-size: 28px; }
+.console-body .spectator-banner .person-name h1 { font-size: clamp(25px, 4vw, 40px); }
+.console-body .spectator-banner .person-name p { color: #c5c2d6; margin-top: 6px; }
+.console-body .spectator-page .spectator-content { padding: 26px; gap: 25px; }
+.console-body .spectator-content dl { align-content: start; padding: 15px; border: 1px solid var(--border); border-radius: 10px; background: var(--soft); }
+.console-body .profile-id { color: var(--ink); background: var(--page); border-color: var(--border); font-size: 12px; word-break: break-all; }
+.console-body .contact-help { padding: 21px; gap: 16px; color: var(--muted); font-size: 13px; }
+.console-body .contact-safety { display: grid; grid-template-columns: 38px minmax(0,1fr); gap: 11px; }
+.console-body .contact-safety > span { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid #514128; border-radius: 9px; color: var(--accent); background: #30281c; }
+.console-body .contact-safety h3 { font-size: 15px; color: var(--ink); margin-bottom: 5px; }
+.console-body .support-links a { display: grid; grid-template-columns: 24px minmax(0,1fr) 18px; align-items: center; gap: 9px; min-height: 60px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.console-body .support-links a:last-child { border-bottom: 0; }
+.console-body .support-links a:hover { background: var(--soft); }
+.console-body .support-links a > .ui-icon:first-child { color: #bbb2f0; }
+.console-body .support-links a span { display: grid; min-width: 0; gap: 4px; }
+.console-body .support-links strong { font-size: 13px; }
+.console-body .support-links small { color: var(--muted); font-size: 11px; }
+
+/* Protocol and privacy reading surfaces. */
+.console-body .protocol-overview { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; margin: 0 0 24px; padding: 0; list-style: none; }
+.console-body .protocol-overview li { min-width: 0; }
+.console-body .protocol-overview a { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 76px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 13px; }
+.console-body .protocol-overview a:hover { border-color: #736039; }
+.console-body .protocol-overview a > span, .console-body .protocol-chapter-title > span, .console-body .privacy-summary > div > span { display: grid; place-items: center; width: 38px; height: 38px; background: #2d293e; border: 1px solid #454059; color: #c7c1fa; border-radius: 9px; flex: none; }
+.console-body .protocol-overview li:first-child a > span, .console-body .protocol-overview li:last-child a > span { background: #332b1c; border-color: #514128; color: var(--accent); }
+.console-body .protocol-overview a > strong { font-size: 12px; line-height: 1.4; flex: 1; }
+.console-body .protocol-overview a > .ui-icon { color: var(--muted); width: 15px; height: 15px; }
+.console-body .protocol-layout { align-items: start; grid-template-columns: minmax(0, 1.65fr) minmax(210px, .65fr); gap: 18px; max-width: none; }
+.console-body .protocol-chapter { scroll-margin-top: 84px; padding: clamp(18px, 2.6vw, 26px); }
+.console-body .protocol-chapter-title { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; }
+.console-body .protocol-chapter-title h2 { margin: 0; font-size: clamp(18px, 2vw, 22px); }
+.console-body .protocol-chapter p, .console-body .protocol-chapter li { color: var(--muted); font-size: 14px; line-height: 1.75; }
+.console-body .protocol-chapter p strong, .console-body .protocol-chapter li strong { color: var(--ink); }
+.console-body .protocol-chapter p + p { margin-top: 13px; }
+.console-body .protocol-chapter h3 { color: var(--ink); font-size: 15px; margin-top: 19px; }
+.console-body .protocol-chapter a { color: #c7c1fa; }
+.console-body .protocol-chapter .rules-formula { color: #e0dcf7; background: var(--page); border-color: var(--border); font-size: 12px; line-height: 1.7; margin: 13px 0; padding: 15px; }
+.console-body .protocol-index { position: sticky; top: 84px; align-self: start; }
+.console-body .protocol-index .rule-jump { padding: 10px; }
+.console-body .protocol-index .rule-jump a { display: flex; min-height: 44px; gap: 10px; color: var(--muted); font-size: 12px; }
+.console-body .protocol-index .rule-jump a .ui-icon { color: #b3a9f5; width: 16px; height: 16px; }
+.console-body .protocol-index .rule-jump a:hover { background: var(--soft); color: var(--ink); }
+.console-body .protocol-links { display: grid; gap: 9px; }
+.console-body .protocol-links .ui-button { justify-content: flex-start; }
+.console-body .privacy-summary { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin-bottom: 20px; }
+.console-body .privacy-summary > div { display: grid; align-content: start; gap: 8px; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 11px; }
+.console-body .privacy-summary > div strong { font-size: 14px; }
+.console-body .privacy-summary > div p { color: var(--muted); font-size: 12px; line-height: 1.6; }
+
+/* Guided MCP installation and secure remote access. */
+.console-body .mcp-guide .mcp-hero { background: #25243a; border: 1px solid #3d3b52; color: #f4f2ed; grid-template-columns: minmax(0,1.35fr) minmax(230px,.7fr); padding: clamp(23px, 3.7vw, 38px); margin-bottom: 24px; border-radius: 16px; }
+.console-body .mcp-guide .mcp-hero h1 { font-size: clamp(31px,4.2vw,48px); }
+.console-body .mcp-guide .mcp-hero > div > p { color: #ccc7dc; font-size: 15px; line-height: 1.65; }
+.console-body .mcp-guide .mcp-hero .ui-button:not(.primary) { background: #302f45; border-color: #555269; color: #eee9ff; }
+.console-body .mcp-guide .mcp-hero .ui-button:not(.primary):hover { background: #3a3850; }
+.console-body .mcp-guide .mcp-connection { display: grid; gap: 12px; grid-template-columns: 1fr; padding: 19px; background: #1c1b2c; border-color: #403e55; }
+.console-body .mcp-guide .mcp-connection p { color: #bbb7cf; font-size: 12px; }
+.console-body .mcp-guide .connection-diagram { display: flex; justify-content: center; align-items: center; gap: 0; min-width: 0; width: 100%; }
+.console-body .mcp-guide .connection-diagram img { width: 52px; height: 52px; border-radius: 11px; object-fit: contain; flex: none; }
+.console-body .mcp-guide .connection-node { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border: 1px solid #4c4864; background: #2c2a3f; color: #d4cdf8; border-radius: 9px; }
+.console-body .mcp-guide .connection-node svg { width: 22px; height: 22px; }
+.console-body .mcp-guide .connection-wire { width: min(20%,36px); height: 1px; flex: 0 1 36px; background: #857ba9; position: relative; }
+.console-body .mcp-guide .connection-wire::after { content: ""; width: 5px; height: 5px; background: #c4bbfa; border-radius: 50%; position: absolute; top: -2px; left: 50%; }
+.console-body .mcp-guide .mcp-connection-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.console-body .mcp-guide .mcp-connection-title strong { font-size: 15px; }
+.console-body .mcp-guide .mcp-connection-title span { color: #f4d886; font-size: 12px; }
+.console-body .mcp-guide .mcp-layout { grid-template-columns: minmax(0,1fr) minmax(185px,.38fr); align-items: start; gap: 20px; }
+.console-body .mcp-guide .mcp-main { grid-column: 1; grid-row: 1; gap: 16px; }
+.console-body .mcp-guide .mcp-toc { grid-column: 2; grid-row: 1; top: 84px; background: var(--surface); border-color: var(--border); padding: 16px 12px; }
+.console-body .mcp-guide .mcp-toc > strong { color: var(--ink); font-size: 12px; padding: 0 8px; margin: 5px 0; }
+.console-body .mcp-guide .mcp-toc a { min-height: 44px; color: var(--muted); font-size: 12px; gap: 8px; }
+.console-body .mcp-guide .mcp-toc a:hover { color: var(--ink); background: var(--soft); }
+.console-body .mcp-setup-index { padding: 0; margin: 0 0 9px; list-style: none; }
+.console-body .mcp-setup-index a > span { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 6px; border: 1px solid #4c4662; background: #2c293e; color: #d7d0fa; font-weight: 800; font-variant-numeric: tabular-nums; }
+.console-body .mcp-guide :is(.mcp-section,.mcp-setup) { background: var(--surface); border-color: var(--border); padding: clamp(18px,2.7vw,27px); scroll-margin-top: 84px; }
+.console-body .mcp-guide .mcp-section :is(p,li,dd) { font-size: 14px; color: var(--muted); line-height: 1.7; }
+.console-body .mcp-guide .mcp-section :is(p,dd) a { color: #c7c1fa; }
+.console-body .mcp-guide .mcp-section h3 { color: var(--ink); font-size: 14px; }
+.console-body .mcp-guide .mcp-title-row h2 { font-size: clamp(19px, 2.3vw, 27px); }
+.console-body .mcp-guide .mcp-step-number { width: 33px; height: 33px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); }
+.console-body .mcp-guide .mcp-tag { background: #342b1d; border: 1px solid #57452b; color: #f1d28a; border-radius: 6px; }
+.console-body .mcp-guide .mcp-code { margin-block: 16px; background: #101116; color: #e1def0; border-color: #34363e; border-radius: 10px; }
+.console-body .mcp-guide .mcp-code-head { padding: 8px 14px; background: #202129; color: #aaaab3; border-bottom: 1px solid #34363e; font-size: 12px; min-width: 0; }
+.console-body .mcp-guide .mcp-code-head .ui-button { color: var(--ink); background: #292a33; border-color: #3c3e47; min-height: 36px; padding-inline: 10px; }
+.console-body .mcp-guide .mcp-code-head .ui-button:hover { background: #393b43; }
+.console-body .mcp-guide .mcp-code pre { color: #e1def0; padding: 16px; line-height: 1.8; overflow-wrap: anywhere; }
+.console-body .mcp-feature-list { margin: 10px 0 15px; gap: 8px; }
+.console-body .mcp-feature-list > span { background: var(--soft); color: var(--muted); border-color: var(--border); border-radius: 8px; padding: 12px 10px; font-size: 12px; }
+.console-body .mcp-feature-list > span b { color: var(--accent); }
+.console-body .mcp-guide .mcp-note { background: #2f291c; border-color: #514128; color: #e4c980 !important; font-size: 12px; padding: 13px; border-radius: 8px; }
+.console-body .mcp-guide .mcp-client-grid article { padding: 16px; background: var(--soft); border-color: var(--border); }
+.console-body .mcp-guide .mcp-client-grid article h3 { font-size: 17px; margin: 10px 0 8px; }
+.console-body .mcp-client-icon { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid #48435e; color: #d6cdfa; background: #2c283f; border-radius: 8px; font: 700 16px/1 ui-monospace,Consolas,monospace; }
+.console-body .mcp-guide .mcp-flow { gap: 9px; }
+.console-body .mcp-guide .mcp-flow li { background: var(--soft); border-color: var(--border); font-size: 12px; padding: 13px; }
+.console-body .mcp-guide .mcp-flow li strong { color: var(--ink); font-size: 14px; }
+.console-body .mcp-guide .mcp-flow li:last-child { border-color: #57452b; }
+.console-body .mcp-guide .mcp-flow li:last-child strong { color: var(--accent); }
+.console-body .mcp-guide .mcp-disclosure summary { min-height: 45px; color: var(--ink); line-height: 1.55; padding-bottom: 9px; }
+.console-body .mcp-guide .mcp-disclosure summary:hover { color: #c7c1fa; }
+.console-body .mcp-guide .mcp-tool-group { background: var(--soft); border-color: var(--border); }
+.console-body .mcp-guide .mcp-tool-names code { color: #d2caf9; border-color: #444151; background: #242332; }
+.console-body .mcp-guide .mcp-faq dt { color: var(--ink); }
+
+@media (max-width: 1050px) {
+  .console-body .owner-exposure-grid { grid-template-columns: 1fr 1fr; }
+  .console-body .owner-exposure:first-child { grid-column: 1 / -1; }
+  .console-body .profile-edit-layout, .console-body .contact-layout { grid-template-columns: minmax(0,1.1fr) minmax(215px,.9fr); }
+  .console-body .protocol-overview { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 920px) {
+  .console-body .account-settings-grid, .console-body .account-pairing { grid-template-columns: 1fr; }
+  .console-body .mcp-guide .mcp-layout { grid-template-columns: minmax(0,1fr) minmax(165px,.32fr); gap: 12px; }
+}
+@media (max-width: 760px) {
+  .console-body .auth-studio, .console-body .profile-edit-layout, .console-body .contact-layout, .console-body .protocol-layout, .console-body .mcp-guide .mcp-hero, .console-body .mcp-guide .mcp-layout { grid-template-columns: 1fr; }
+  .console-body .auth-studio .access-art { padding: 21px; gap: 18px; border-right: 0; border-bottom: 1px solid #3a3951; }
+  .console-body .auth-studio .access-copy h2 { font-size: 26px; max-width: none; margin: 0 0 6px; }
+  .console-body .auth-studio .access-copy p { font-size: 13px; }
+  .console-body .auth-studio .access-benefits { display: none; }
+  .console-body .auth-studio .auth-intro-link { padding-top: 10px; min-height: 40px; }
+  .console-body .auth-studio .auth-card { padding: 24px; }
+  .console-body .auth-recovery .recovery-mark { width: 42px; height: 42px; margin-bottom: 10px; }
+  .console-body .protocol-index { position: static; }
+  .console-body .protocol-layout .protocol-index { grid-row: 1; }
+  .console-body .protocol-layout .protocol-index > .console-card:last-child:not(:first-child) { display: none; }
+  .console-body .protocol-index .rule-jump { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .console-body .mcp-guide .mcp-toc { display: block; grid-column: 1; grid-row: 1; position: static; padding-block: 12px; }
+  .console-body .mcp-guide .mcp-toc .mcp-setup-index { display: flex; flex-wrap: wrap; gap: 3px; }
+  .console-body .mcp-guide .mcp-toc > a { display: inline-flex; margin-right: 5px; }
+  .console-body .mcp-guide .mcp-main { grid-column: 1; grid-row: 2; }
+  .console-body .mcp-guide .mcp-connection { max-width: none; grid-template-columns: 130px minmax(0,1fr); }
+  .console-body .mcp-guide .mcp-connection-title { align-self: center; display: grid; }
+  .console-body .mcp-guide .connection-diagram { justify-content: start; }
+  .console-body .mcp-guide .connection-diagram img { width: 38px; height: 38px; }
+  .console-body .mcp-guide .connection-node { width: 31px; height: 31px; }
+  .console-body .mcp-guide .connection-node svg { width: 16px; height: 16px; }
+  .console-body .privacy-summary { grid-template-columns: 1fr; }
+  .console-body .privacy-summary > div { grid-template-columns: 38px minmax(0,1fr); }
+  .console-body .privacy-summary > div > span { grid-row: span 2; }
+}
+@media (max-width: 520px) {
+  .console-body .account-overview-person, .console-body .account-pairing { padding: 16px; }
+  .console-body .account-overview .person-avatar { width: 52px; height: 52px; font-size: 22px; }
+  .console-body .account-overview-meta { grid-template-columns: 1fr; }
+  .console-body .account-overview-meta > span { padding: 12px 16px; grid-template-columns: minmax(0,1fr) minmax(0,1.1fr); align-items: center; }
+  .console-body .account-overview-meta > span + span { border-left: 0; border-top: 1px solid var(--border); }
+  .console-body .account-overview-person .inline-actions { width: 100%; }
+  .console-body .account-overview-person .inline-actions > .ui-button { flex: 1; }
+  .console-body .account-pairing-copy { grid-template-columns: 1fr; }
+  .console-body .account-jump { gap: 6px; }
+  .console-body .account-jump a { padding-inline: 10px; font-size: 11px; }
+  .console-body .owner-exposure-grid, .console-body .owner-policy-fields, .console-body .owner-queue-grid { grid-template-columns: 1fr; }
+  .console-body .owner-exposure-grid > *, .console-body .owner-queue-grid > * { grid-column: 1; }
+  .console-body .managed-agent .card-head, .console-body .watch-entry { flex-wrap: wrap; }
+  .console-body .watch-entry { padding: 9px; }
+  .console-body .watch-entry .route-row { flex-basis: 100%; }
+  .console-body .watch-remove { margin-left: auto; }
+  .console-body .profile-form-card .card-body, .console-body .contact-layout .sign-form { padding: 17px; }
+  .console-body .spectator-page .spectator-banner, .console-body .spectator-page .spectator-content { grid-template-columns: 1fr; padding: 19px; }
+  .console-body .spectator-banner .person-avatar { width: 61px; height: 61px; }
+  .console-body .protocol-overview a { padding: 10px; min-height: 66px; }
+  .console-body .protocol-overview a > span { width: 30px; height: 30px; }
+  .console-body .protocol-overview a > .ui-icon { display: none; }
+  .console-body .protocol-index .rule-jump { grid-template-columns: 1fr; }
+  .console-body .mcp-guide .mcp-feature-list, .console-body .mcp-guide .mcp-client-grid, .console-body .mcp-guide .mcp-tool-grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .console-body :is(.auth-studio,.protocol-chapter,.account-overview,.mcp-guide) * { transition-duration: 0.01ms !important; }
+}

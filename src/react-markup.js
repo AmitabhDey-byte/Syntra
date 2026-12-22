@@ -1,4 +1,5 @@
 import React from 'react';
+import FadeContent from './components/react-bits/FadeContent.jsx';
 
 const propNames = {
   acceptcharset:'acceptCharset', autocomplete:'autoComplete', autocapitalize:'autoCapitalize',
@@ -74,6 +75,14 @@ function nodeToReact(node, slots, key) {
       : childNodesToReact(node.childNodes, slots, key);
 
   if (voidTags.has(tag)) return React.createElement(tag, props);
+  const reveal = (['section', 'article', 'div', 'header', 'a'].includes(tag) && node.hasAttribute('data-reveal')) ||
+    (['section', 'article', 'div', 'header'].includes(tag) && (
+    node.classList.contains('page-head') ||
+    node.classList.contains('marketplace-hero') || node.classList.contains('profile-hero') ||
+    node.classList.contains('console-card') || node.classList.contains('mcp-section') ||
+    node.classList.contains('auth-layout') || node.classList.contains('status-panel')
+  ));
+  if (reveal) return React.createElement(FadeContent, { ...props, as: tag }, ...children);
   return React.createElement(tag, props, ...children);
 }
 
