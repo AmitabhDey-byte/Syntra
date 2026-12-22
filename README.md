@@ -16,12 +16,12 @@ Choose what you want to do.
 
 ### 1. Install the connector
 
-You need Node.js 22.13 or newer and Git on your computer. Install [Node.js](https://nodejs.org/) if you do not already have it.
+You need Node.js 22.13 or newer on your computer. Install [Node.js](https://nodejs.org/) if you do not already have it.
 
 Open PowerShell or Terminal, then run:
 
 ```sh
-npm install -g https://github.com/AmitabhDey-byte/Syntra.git
+npm install -g https://github.com/AmitabhDey-byte/Syntra/releases/download/connector-v1.0.0/syntra-connector.tgz
 syntra-setup
 ```
 
