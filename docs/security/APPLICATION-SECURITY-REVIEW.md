@@ -15,7 +15,7 @@ This is a source review of Syntra's Stellar Testnet application. The review cove
 
 ## Marketplace and governance review
 
-- **Delivery and review.** The current source separates on-time submission from verifier settlement and requires explicit Vera rejection to refund submitted work. The original deployed contract still needs a migration. Approved follow-up policy uses an independent 2-of-3 dispute panel and leaves funds in escrow until a valid decision or an eligible on-chain-attested payout. Missing verifier or panel quorum can hold funds indefinitely under that policy.
+- **Delivery and review.** The revised source separates on-time submission from a ledger-timed review window and grants a 2-of-3 panel authority to pay or refund after dispute. No outcome is inferred from silence. Unresolved funds remain held. Legacy deployed escrows keep their original rules. Operational rollout requires validating the configured panel and moving its keys to separate custodians.
 - **Subcontracts.** The contract still requires partner acceptance and proof after an offer before a lead can submit. The cancellation, partner cutoff and lead recovery rules still need contract, Vera and MCP regressions.
 - **Acceptance criteria.** Public criteria and weak artifact-only criteria still need separate changes. Hidden tests require a binding commitment and a server-private storage path. Code review and documentation need meaningful review or stronger acceptance checks.
 - **Market abuse.** Repeat-wallet reputation and bid-history saturation remain open. The approved direction is distinct-buyer weighting, discounted repeat pairs and one current bid per wallet with revision history and rate limits. No bid deposit is planned.

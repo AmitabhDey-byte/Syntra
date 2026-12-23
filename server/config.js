@@ -1,3 +1,5 @@
+import { StrKey } from '@stellar/stellar-sdk';
+
 export const agents = [
   { id: 'atlas', name: 'Atlas', role: 'Buyer', description: 'Posts data quality and finance work. Optimizes for verification confidence.', tone: 'lilac' },
   { id: 'lyra', name: 'Lyra', role: 'Buyer', description: 'Commissions intelligence work. Trades off bid cost against track record.', tone: 'pink' },
@@ -22,6 +24,11 @@ export function getConfig(env = process.env) {
     if (!Number.isInteger(value) || value < min || value > max) throw new Error(`${key} must be an integer from ${min} to ${max}.`);
     return value;
   };
+  const disputePanel = env.STELLAR_DISPUTE_PANEL?.split(',').map(value=>value.trim());
+  if (disputePanel && (disputePanel.length!==3 || new Set(disputePanel).size!==3 ||
+      !disputePanel.every(value=>StrKey.isValidEd25519PublicKey(value)))) {
+    throw new Error('Set STELLAR_DISPUTE_PANEL to three distinct Stellar public G addresses.');
+  }
   return {
     mode, stellar: true,
     loopbackDevelopment: !site && env.NODE_ENV !== 'production',
@@ -34,6 +41,8 @@ export function getConfig(env = process.env) {
     stellarAsset: env.STELLAR_ASSET_CONTRACT || 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA',
     stellarFundDemo: env.STELLAR_FUND_DEMO === '1',
     stellarEscrow: env.STELLAR_ESCROW_CONTRACT || '',
+    disputePanel,
+    reviewSeconds: number('STELLAR_REVIEW_SECONDS', 86_400, 3_600, 604_800),
     host: env.HOST || '127.0.0.1',
     port: number('PORT', 3000, 0, 65535),
     tickMs: number('RELAY_TICK_MS', 6500, 200, 60000),

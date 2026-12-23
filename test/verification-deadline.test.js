@@ -122,3 +122,36 @@ test('both Vera flows project a journaled rejection once, including before the d
     assert.deepEqual(f.calls,[]);
   }
 });
+
+test('expired review enters dispute and holds escrow until a confirmed panel receipt arrives',async t=>{
+  for (const external of [true,false]) {
+    const f=fixture(external);
+    t.after(()=>f.engine.stop());
+    f.onchain.reviewDeadline=Math.floor(Date.now()/1000)-10;
+    f.chain.ledgerTime=async()=>f.onchain.reviewDeadline;
+    let confirmedReceipt=null;
+    f.chain.disputeReceipt=async()=>confirmedReceipt;
+    f.chain.escrow=async(_key,_actor,action)=>{
+      f.calls.push(action);
+      assert.equal(action,'openDispute');
+      f.onchain.status=6;
+      return {tx:transaction,block:15};
+    };
+    const tick=external?()=>f.engine.pump():()=>f.market.step();
+    await tick();
+    assert.equal(f.job.status,'disputed');
+    assert.deepEqual(f.calls,['openDispute']);
+    assert.equal(f.job.transactions.refund,undefined);
+    if(external)await assert.rejects(f.engine.review({agent:f.buyer.id},f.buyer.id,key,
+      {proof:f.job.proof,acceptedCriteria:['c2']}),{status:409});
+    f.onchain.status=4;
+    f.onchain.resolutionLedger=21;
+    if(external)await tick();
+    else await assert.rejects(tick(),/confirmed/i);
+    assert.equal(f.job.status,'disputed');
+    confirmedReceipt={status:'success',transactionHash:transaction,blockNumber:21};
+    await tick();
+    assert.equal(f.job.status,'settled');
+    assert.equal(f.job.transactions.settle,transaction);
+  }
+});

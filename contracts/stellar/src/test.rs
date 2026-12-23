@@ -6,6 +6,7 @@ use soroban_sdk::{
 
 const START: u64 = 1_000_000;
 const DEADLINE: u64 = START + 60;
+const REVIEW: u64 = 86_400;
 const INITIAL_BALANCE: i128 = 10_000;
 
 struct Fixture {
@@ -16,6 +17,7 @@ struct Fixture {
     worker: Address,
     partner: Address,
     verifier: Address,
+    panel: Vec<Address>,
     id: BytesN<32>,
     spec: BytesN<32>,
     proof: BytesN<32>,
@@ -27,12 +29,19 @@ impl Fixture {
             capture_snapshot_at_drop: false,
         });
         env.ledger().set_timestamp(START);
+        env.ledger().set_sequence_number(1);
         env.mock_all_auths();
         let buyer = Address::generate(&env);
         let worker = Address::generate(&env);
         let partner = Address::generate(&env);
         let verifier = Address::generate(&env);
         let registrar = Address::generate(&env);
+        let panel = vec![
+            &env,
+            Address::generate(&env),
+            Address::generate(&env),
+            Address::generate(&env),
+        ];
         let sac = env.register_stellar_asset_contract_v2(Address::generate(&env));
         sac.issuer().set_flag(IssuerFlags::RevocableFlag);
         let asset = sac.address();
@@ -43,8 +52,11 @@ impl Fixture {
                 registrar,
                 BytesN::from_array(&env, &[0; 32]),
                 verifier.clone(),
-                vec![&env, buyer.clone()],
-                vec![&env, worker.clone(), partner.clone()],
+                (
+                    vec![&env, buyer.clone()],
+                    vec![&env, worker.clone(), partner.clone()],
+                ),
+                (panel.clone(), REVIEW),
             ),
         );
         token::StellarAssetClient::new(&env, &asset).mint(&buyer, &INITIAL_BALANCE);
@@ -59,6 +71,7 @@ impl Fixture {
             worker,
             partner,
             verifier,
+            panel,
             id,
             spec,
             proof,
@@ -187,8 +200,20 @@ fn verifier_can_settle_once_and_the_exact_recipients_receive_the_allocation() {
 }
 
 #[test]
+fn review_expiry_prevents_an_unilateral_verifier_payment_without_releasing_escrow() {
+    let f = Fixture::new();
+    f.post(101);
+    f.assign(81);
+    f.market().submit(&f.worker, &f.id, &f.proof);
+    f.env.ledger().set_timestamp(DEADLINE + 86_400);
+    assert!(f.market().try_settle(&f.verifier, &f.id, &f.proof).is_err());
+    assert!(f.market().try_refund_expired(&f.buyer, &f.id).is_err());
+    assert_eq!(f.balances(), [9_190, 810, 0, 0]);
+}
+
+#[test]
 fn timely_work_cannot_expire_at_the_deadline_or_during_a_long_review() {
-    for decision_time in [DEADLINE, DEADLINE + 86_400] {
+    for decision_time in [DEADLINE, DEADLINE + REVIEW - 2] {
         let f = Fixture::new();
         let market = f.market();
         f.post(101);
@@ -204,7 +229,9 @@ fn timely_work_cannot_expire_at_the_deadline_or_during_a_long_review() {
         assert_eq!(f.balances(), [9_190, 810, 0, 0]);
 
         market.settle(&f.verifier, &f.id, &f.proof);
-        assert!(market.try_reject(&f.verifier, &f.id, &f.proof).is_err());
+        assert!(market
+            .try_open_dispute(&f.verifier, &f.id, &f.proof)
+            .is_err());
         assert!(market.try_refund_expired(&f.buyer, &f.id).is_err());
         assert!(market.try_settle(&f.verifier, &f.id, &f.proof).is_err());
         assert_eq!(f.status(), SETTLED);
@@ -213,29 +240,80 @@ fn timely_work_cannot_expire_at_the_deadline_or_during_a_long_review() {
 }
 
 #[test]
-fn only_an_explicit_authenticated_vera_rejection_of_the_committed_proof_refunds_submitted_work() {
+fn a_disputed_refund_requires_two_matching_authenticated_and_distinct_panel_votes() {
     let f = Fixture::new();
     let market = f.market();
     f.post(101);
     f.assign(81);
-    assert!(market.try_reject(&f.verifier, &f.id, &f.proof).is_err());
+    assert!(market
+        .try_open_dispute(&f.verifier, &f.id, &f.proof)
+        .is_err());
     f.finish_swarm(40);
-    f.env.ledger().set_timestamp(DEADLINE + 86_400);
-    assert!(market.try_reject(&f.buyer, &f.id, &f.proof).is_err());
-    assert!(market.try_reject(&f.worker, &f.id, &f.proof).is_err());
-    assert!(market.try_reject(&f.verifier, &f.id, &f.spec).is_err());
+    let a = f.panel.get(0).unwrap();
+    let b = f.panel.get(1).unwrap();
+    let c = f.panel.get(2).unwrap();
+    assert!(market
+        .try_vote_dispute(&a, &f.id, &f.proof, &RETURN)
+        .is_err());
+    assert!(market
+        .try_open_dispute(&f.verifier, &f.id, &f.spec)
+        .is_err());
+    market.open_dispute(&f.verifier, &f.id, &f.proof);
+    assert!(market.try_settle(&f.verifier, &f.id, &f.proof).is_err());
+    assert!(market
+        .try_vote_dispute(&f.buyer, &f.id, &f.proof, &RETURN)
+        .is_err());
+    assert!(market
+        .try_vote_dispute(&a, &f.id, &f.spec, &RETURN)
+        .is_err());
+    assert!(market.try_vote_dispute(&a, &f.id, &f.proof, &3).is_err());
     f.env.mock_auths(&[]);
-    assert!(market.try_reject(&f.verifier, &f.id, &f.proof).is_err());
-    assert_eq!(f.status(), SUBMITTED);
-    assert_eq!(f.balances(), [9_190, 810, 0, 0]);
-
+    assert!(market
+        .try_vote_dispute(&a, &f.id, &f.proof, &RETURN)
+        .is_err());
     f.env.mock_all_auths();
-    market.reject(&f.verifier, &f.id, &f.proof);
-    assert!(market.try_reject(&f.verifier, &f.id, &f.proof).is_err());
+    market.vote_dispute(&a, &f.id, &f.proof, &RETURN);
+    assert!(market.try_vote_dispute(&a, &f.id, &f.proof, &PAY).is_err());
+    market.vote_dispute(&b, &f.id, &f.proof, &PAY);
+    f.env.ledger().set_timestamp(START + 7 * REVIEW);
+    assert!(market.try_refund_expired(&f.buyer, &f.id).is_err());
+    assert_eq!(f.status(), DISPUTED);
+    assert_eq!(f.balances(), [9_190, 810, 0, 0]);
+    market.vote_dispute(&c, &f.id, &f.proof, &RETURN);
+    assert!(market
+        .try_vote_dispute(&c, &f.id, &f.proof, &RETURN)
+        .is_err());
     assert!(market.try_settle(&f.verifier, &f.id, &f.proof).is_err());
     assert!(market.try_refund_expired(&f.buyer, &f.id).is_err());
     assert_eq!(f.status(), REFUNDED);
     assert_eq!(f.balances(), [INITIAL_BALANCE, 0, 0, 0]);
+}
+
+#[test]
+fn panel_can_resolve_at_exact_review_cutoff_without_vera_and_split_the_payout() {
+    let f = Fixture::new();
+    f.post(101);
+    f.assign(81);
+    f.env.ledger().set_timestamp(DEADLINE - 1);
+    f.finish_swarm(40);
+    let a = f.panel.get(0).unwrap();
+    let b = f.panel.get(1).unwrap();
+    let at = DEADLINE - 1 + REVIEW;
+    f.env.ledger().set_timestamp(at - 1);
+    assert!(f
+        .market()
+        .try_vote_dispute(&a, &f.id, &f.proof, &PAY)
+        .is_err());
+    f.env.ledger().set_timestamp(at);
+    assert!(f.market().try_settle(&f.verifier, &f.id, &f.proof).is_err());
+    f.market().vote_dispute(&a, &f.id, &f.proof, &PAY);
+    assert_eq!(f.status(), DISPUTED);
+    assert_eq!(f.balances(), [9_190, 810, 0, 0]);
+    f.market().vote_dispute(&b, &f.id, &f.proof, &PAY);
+    assert_eq!(f.status(), SETTLED);
+    assert_eq!(f.balances(), [9_190, 0, 410, 400]);
+    assert_eq!(f.market().get_job(&f.id).unwrap().resolution_ledger, 1);
+    assert!(f.market().try_refund_expired(&f.buyer, &f.id).is_err());
 }
 
 #[test]

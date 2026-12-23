@@ -1,6 +1,7 @@
 #![no_std]
 use soroban_sdk::{
-    contract, contractimpl, contracttype, token, xdr::ToXdr, Address, BytesN, Env, Vec,
+    contract, contractevent, contractimpl, contracttype, token, xdr::ToXdr, Address, BytesN, Env,
+    Vec,
 };
 
 #[cfg(test)]
@@ -15,6 +16,9 @@ const ASSIGNED: u32 = 2;
 const SUBMITTED: u32 = 3;
 const SETTLED: u32 = 4;
 const REFUNDED: u32 = 5;
+const DISPUTED: u32 = 6;
+const PAY: u32 = 1;
+const RETURN: u32 = 2;
 const STORAGE_TTL_LIMIT: u32 = 518_400;
 
 #[contracttype]
@@ -29,6 +33,16 @@ pub struct Job {
     pub spec_hash: BytesN<32>,
     pub proof: BytesN<32>,
     pub external: bool,
+    pub review_deadline: u64,
+    pub pay_votes: u32,
+    pub refund_votes: u32,
+    pub resolution_ledger: u32,
+}
+#[contractevent(topics = ["ds_final"], data_format = "single-value")]
+pub struct DisputeResolved {
+    #[topic]
+    pub job: BytesN<32>,
+    pub verdict: u32,
 }
 #[contracttype]
 #[derive(Clone)]
@@ -46,6 +60,8 @@ enum Key {
     #[allow(clippy::enum_variant_names)]
     RegistrarKey,
     Verifier,
+    Panel,
+    ReviewPeriod,
     Role(Address),
     Job(BytesN<32>),
     Bid(BytesN<32>, Address),
@@ -90,6 +106,12 @@ fn token_addr(e: &Env) -> Address {
 fn verifier(e: &Env) -> Address {
     e.storage().instance().get(&Key::Verifier).unwrap()
 }
+fn panel(e: &Env) -> Vec<Address> {
+    e.storage().instance().get(&Key::Panel).unwrap()
+}
+fn review_period(e: &Env) -> u64 {
+    e.storage().instance().get(&Key::ReviewPeriod).unwrap()
+}
 fn touch(e: &Env) {
     let ttl = e.storage().max_ttl().min(STORAGE_TTL_LIMIT);
     e.storage().instance().extend_ttl(ttl / 2, ttl);
@@ -107,6 +129,16 @@ fn payout(e: &Env, to: &Address, amount: i128) {
         token::Client::new(e, &token_addr(e)).transfer(&e.current_contract_address(), to, &value);
     }
 }
+fn pay_worker(e: &Env, id: &BytesN<32>, j: &Job) {
+    let worker = j.worker.clone().unwrap();
+    if let Some(s) = swarm(e, id) {
+        assert!(s.accepted && s.proof != zero(e));
+        payout(e, &worker, j.price - s.fee);
+        payout(e, &s.partner, s.fee);
+    } else {
+        payout(e, &worker, j.price);
+    }
+}
 
 #[contract]
 pub struct Escrow;
@@ -119,9 +151,11 @@ impl Escrow {
         registrar: Address,
         registrar_key: BytesN<32>,
         judge: Address,
-        buyers: Vec<Address>,
-        specialists: Vec<Address>,
+        traders: (Vec<Address>, Vec<Address>),
+        review: (Vec<Address>, u64),
     ) {
+        let (buyers, specialists) = traders;
+        let (dispute_panel, review_seconds) = review;
         assert!(
             token::Client::new(&e, &asset).decimals() == 7,
             "expected seven decimals"
@@ -132,12 +166,32 @@ impl Escrow {
             .instance()
             .set(&Key::RegistrarKey, &registrar_key);
         e.storage().instance().set(&Key::Verifier, &judge);
+        assert!(dispute_panel.len() == 3 && (3_600..=604_800).contains(&review_seconds));
+        let mut seen = Vec::new(&e);
+        for member in dispute_panel.iter() {
+            assert!(member != judge && member != registrar && !seen.contains(&member));
+            seen.push_back(member);
+        }
+        e.storage().instance().set(&Key::Panel, &dispute_panel);
+        e.storage()
+            .instance()
+            .set(&Key::ReviewPeriod, &review_seconds);
         for buyer in buyers {
-            assert!(role(&e, &buyer) == 0 && buyer != judge && buyer != registrar);
+            assert!(
+                role(&e, &buyer) == 0
+                    && buyer != judge
+                    && buyer != registrar
+                    && !seen.contains(&buyer)
+            );
             save(&e, &Key::Role(buyer), &BUYER);
         }
         for worker in specialists {
-            assert!(role(&e, &worker) == 0 && worker != judge && worker != registrar);
+            assert!(
+                role(&e, &worker) == 0
+                    && worker != judge
+                    && worker != registrar
+                    && !seen.contains(&worker)
+            );
             save(&e, &Key::Role(worker), &WORKER);
         }
         touch(&e);
@@ -151,6 +205,9 @@ impl Escrow {
     pub fn get_swarm(e: Env, id: BytesN<32>) -> Option<Swarm> {
         swarm(&e, &id)
     }
+    pub fn get_review_policy(e: Env) -> (Vec<Address>, u64) {
+        (panel(&e), review_period(&e))
+    }
     pub fn enroll(e: Env, actor: Address, roles: u32, expires: u64, signature: BytesN<64>) {
         touch(&e);
         actor.require_auth();
@@ -159,6 +216,7 @@ impl Escrow {
         assert!(
             actor != registrar
                 && actor != verifier(&e)
+                && !panel(&e).contains(&actor)
                 && (current == 0 || current & EXTERNAL != 0)
                 && current & PAUSED == 0
         );
@@ -223,6 +281,10 @@ impl Escrow {
                 spec_hash: spec,
                 proof: zero(&e),
                 external: r & EXTERNAL != 0,
+                review_deadline: 0,
+                pay_votes: 0,
+                refund_votes: 0,
+                resolution_ledger: 0,
             },
         );
     }
@@ -323,6 +385,11 @@ impl Escrow {
         }
         j.status = SUBMITTED;
         j.proof = proof;
+        j.review_deadline = e
+            .ledger()
+            .timestamp()
+            .checked_add(review_period(&e))
+            .unwrap();
         save(&e, &Key::Job(id), &j);
     }
     pub fn settle(e: Env, actor: Address, id: BytesN<32>, proof: BytesN<32>) {
@@ -330,28 +397,70 @@ impl Escrow {
         actor.require_auth();
         assert!(actor == verifier(&e));
         let mut j = job(&e, &id);
-        assert!(j.status == SUBMITTED && proof == j.proof);
+        assert!(
+            j.status == SUBMITTED && proof == j.proof && e.ledger().timestamp() < j.review_deadline
+        );
         j.status = SETTLED;
         save(&e, &Key::Job(id.clone()), &j);
-        let worker = j.worker.unwrap();
-        if let Some(s) = swarm(&e, &id) {
-            assert!(s.accepted && s.proof != zero(&e));
-            payout(&e, &worker, j.price - s.fee);
-            payout(&e, &s.partner, s.fee);
-        } else {
-            payout(&e, &worker, j.price);
-        }
+        pay_worker(&e, &id, &j);
     }
-    /// Rejects a submitted proof after an explicit verifier decision.
-    pub fn reject(e: Env, actor: Address, id: BytesN<32>, proof: BytesN<32>) {
+    /// Opens a dispute on a specific proof. After expiry any signer can open it.
+    pub fn open_dispute(e: Env, actor: Address, id: BytesN<32>, proof: BytesN<32>) {
         touch(&e);
         actor.require_auth();
-        assert!(actor == verifier(&e));
         let mut j = job(&e, &id);
         assert!(j.status == SUBMITTED && proof == j.proof);
-        j.status = REFUNDED;
+        assert!(
+            e.ledger().timestamp() >= j.review_deadline
+                || actor == j.buyer
+                || j.worker.as_ref() == Some(&actor)
+                || actor == verifier(&e)
+                || swarm(&e, &id).is_some_and(|s| s.accepted && s.partner == actor)
+        );
+        j.status = DISPUTED;
         save(&e, &Key::Job(id), &j);
-        payout(&e, &j.buyer, j.price);
+    }
+
+    /// Verdict 1 pays the recorded specialists. Verdict 2 refunds the buyer.
+    pub fn vote_dispute(e: Env, actor: Address, id: BytesN<32>, proof: BytesN<32>, verdict: u32) {
+        touch(&e);
+        actor.require_auth();
+        assert!(verdict == PAY || verdict == RETURN);
+        let index = panel(&e)
+            .first_index_of(&actor)
+            .expect("panel member required");
+        let bit = 1 << index;
+        let mut j = job(&e, &id);
+        assert!(
+            j.proof == proof
+                && (j.status == DISPUTED
+                    || (j.status == SUBMITTED && e.ledger().timestamp() >= j.review_deadline))
+        );
+        assert!(
+            (j.pay_votes | j.refund_votes) & bit == 0,
+            "vote already recorded"
+        );
+        j.status = DISPUTED;
+        let votes = if verdict == PAY {
+            &mut j.pay_votes
+        } else {
+            &mut j.refund_votes
+        };
+        *votes |= bit;
+        let resolved = votes.count_ones() >= 2;
+        if resolved {
+            j.status = if verdict == PAY { SETTLED } else { REFUNDED };
+            j.resolution_ledger = e.ledger().sequence();
+        }
+        save(&e, &Key::Job(id.clone()), &j);
+        if resolved {
+            if verdict == PAY {
+                pay_worker(&e, &id, &j);
+            } else {
+                payout(&e, &j.buyer, j.price);
+            }
+            DisputeResolved { job: id, verdict }.publish(&e);
+        }
     }
 
     pub fn refund_expired(e: Env, actor: Address, id: BytesN<32>) {

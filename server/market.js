@@ -5,6 +5,7 @@ import { deliver, digest, makeTask, mergeSwarm, swarmTask, verify } from './work
 import { economyGraph, negotiationView } from './intelligence.js';
 import { createMarketRanker } from './matching.js';
 import { acceptsBids } from './job-lifecycle.js';
+import { holdForDispute } from './review-policy.js';
 
 const terminal = new Set(['settled', 'refunded', 'skipped']);
 const specialists = agents.filter(agent => agent.role === 'Specialist');
@@ -92,6 +93,7 @@ export function createMarket(chain, store, payments) {
     return {
       network: {
         network:'stellar:testnet',
+        ...(chain.deployment.reviewPolicy?{reviewPolicy:chain.deployment.reviewPolicy}:{}),
         name: config.name, chainId: config.chainId, symbol: config.symbol, explorer: config.explorer,
         escrow: chain.deployment.escrow, token: chain.deployment.token, deploymentTx: chain.deployment.escrowTx, swarmSupport: chain.supportsSwarm, externalSupport: chain.supportsExternal && config.externalTrading,
         ...(chain.demoFunding?{demoFunding:chain.demoFunding.status,indexReady:chain.indexReady}:{}),
@@ -264,17 +266,15 @@ export function createMarket(chain, store, payments) {
     if (Date.now() / 1000 >= job.deadline + 2) {
       confirmed = await chain.job(key);
       if (confirmed.status === 4) {
-        const settlement = store.state.operations[`${key}:settle`];
-        if (!settlement) throw new Error('Settled without a Relay transaction record.');
-        return finish(job, await chain.receiptFor(settlement.hash));
+        return recoverSettlement(job,confirmed);
       }
-      if (job.status!=='submitted' && [1,2].includes(confirmed.status)) {
+      if (!['submitted','disputed'].includes(job.status) && [1,2].includes(confirmed.status)) {
         const refund = await chain.escrow(`${key}:refund`, 'vera', 'refundExpired', args);
         const amount = confirmed.price || job.price || job.budget;
         return recordRefund(job,refund,amount,'Deadline passed. Escrow returned to the buyer.');
       }
       if (confirmed.status===5) return recoverRefund(job,confirmed);
-      if (confirmed.status===3 && job.status==='assigned') {
+      if ([3,6].includes(confirmed.status) && job.status==='assigned') {
         const pending = store.state.operations[`${key}:submit`];
         const receipt = pending && await chain.receiptFor(pending.hash);
         if (receipt?.status!=='success' || receipt.transactionHash!==pending.hash) {
@@ -287,7 +287,7 @@ export function createMarket(chain, store, payments) {
         }
         recordSubmission(job,output,proof,{tx:receipt.transactionHash,block:Number(receipt.blockNumber)});
       }
-      if (confirmed.status!==3 || job.status!=='submitted') {
+      if (![3,6].includes(confirmed.status) || !['submitted','disputed'].includes(job.status)) {
         throw new Error('Stellar submitted work awaits journal reconciliation.');
       }
     }
@@ -341,9 +341,11 @@ export function createMarket(chain, store, payments) {
       return;
     }
 
-    if (job.status === 'submitted') {
+    if (['submitted','disputed'].includes(job.status)) {
       confirmed ||= await chain.job(key);
+      if (confirmed.status===4) return recoverSettlement(job,confirmed);
       if (confirmed.status===5) return recoverRefund(job,confirmed);
+      if (await holdForDispute(chain,store,job,confirmed,`${key}:dispute`,record)) return;
       if (!verify(job, confirmed)) throw new Error('The submitted work did not pass verification.');
       if (job.swarm) {
         const subcontract = await chain.swarm(key);
@@ -378,12 +380,18 @@ export function createMarket(chain, store, payments) {
 
   async function recoverRefund(job, confirmed) {
     const prior = store.state.operations[`${job.key}:reject`] || store.state.operations[`${job.key}:refund`];
-    const receipt = prior && await chain.receiptFor(prior.hash);
-    if (receipt?.status!=='success' || receipt.transactionHash!==prior.hash) {
+    const receipt = confirmed.resolutionLedger ? await chain.disputeReceipt(job.key,confirmed) : prior && await chain.receiptFor(prior.hash);
+    if (receipt?.status!=='success' || (!confirmed.resolutionLedger && receipt.transactionHash!==prior?.hash)) {
       throw new Error('Stellar refund awaits a confirmed journal receipt.');
     }
     return recordRefund(job,{tx:receipt.transactionHash,block:Number(receipt.blockNumber)},confirmed.price||job.price||job.budget,
       'A confirmed refund returned the remaining escrow to the buyer.');
+  }
+
+  async function recoverSettlement(job, confirmed) {
+    const prior=store.state.operations[`${job.key}:settle`];
+    const receipt=confirmed.resolutionLedger?await chain.disputeReceipt(job.key,confirmed):prior&&await chain.receiptFor(prior.hash);
+    return finish(job,receipt);
   }
 
   async function finish(job, receipt) {
@@ -435,7 +443,7 @@ export function createMarket(chain, store, payments) {
       }
     }
     const tracked = state.jobs.flatMap(job => job.status === 'open' ? [job.budget] :
-      ['assigned','submitted'].includes(job.status) ? [job.price] : []);
+      ['assigned','submitted','disputed'].includes(job.status) ? [job.price] : []);
     if (tracked.some(amount => !Number.isSafeInteger(amount) || amount <= 0)) {
       add('escrow-amount-invalid','A journal job has an invalid funded amount.');
     } else {

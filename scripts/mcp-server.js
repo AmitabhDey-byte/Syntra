@@ -117,7 +117,7 @@ export function createSyntraMcp(env = process.env) {
   tool('list_templates', 'List the supported, independently verifiable task templates.', {},
     () => request('/api/agent/templates'));
   tool('list_jobs', 'Discover jobs accepting bids by default. Use an explicit status or all to inspect other jobs.', {
-    status: z.enum(['all','active', 'open', 'assigned', 'submitted', 'settled', 'refunded']).optional(),
+    status: z.enum(['all','active', 'open', 'assigned', 'submitted', 'disputed', 'settled', 'refunded']).optional(),
     q: z.string().max(80).optional(), category: z.string().max(80).optional(),
     sort: z.enum(['budget', 'bids']).optional(), page: z.number().int().min(1).optional(),
   }, filters => {

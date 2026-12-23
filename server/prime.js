@@ -1,4 +1,5 @@
 import { acceptsBids } from './job-lifecycle.js';
+import { reviewExpired } from './review-policy.js';
 
 /** Syntra Prime is a supervisor. It observes the market and resumes authorized
  * engine work, but has no wallet or authority to select winners or release funds. */
@@ -29,7 +30,9 @@ export function createRelayPrime(market, engine, store, services, config, paymen
     const active=store.state.jobs.filter(job=>!['settled','refunded','skipped','preparing'].includes(job.status));
     for(const job of active){
       const secondsLeft=Math.floor(job.deadline-now/1000);
-      if(secondsLeft<=0&&job.status==='submitted') incidents.push({level:'warning',kind:'verification-delayed',job:job.key,message:'Submitted work is awaiting a verifier decision. Escrow remains held.'});
+      if(job.status==='disputed') incidents.push({level:'warning',kind:'disputed-job',job:job.key,message:'Escrow is held while the dispute panel reviews the proof.'});
+      else if(job.status==='submitted'&&reviewExpired(job)) incidents.push({level:'warning',kind:'review-expired',job:job.key,message:'The review window closed. Escrow remains held for dispute.'});
+      else if(secondsLeft<=0&&job.status==='submitted') incidents.push({level:'warning',kind:'verification-delayed',job:job.key,message:'Submitted work is awaiting a verifier decision. Escrow remains held.'});
       else if(secondsLeft<=0) incidents.push({level:'warning',kind:'expired-job',job:job.key,message:'Escrow expiry reconciliation is due.'});
       else if(secondsLeft<=60 && job.status!=='submitted')incidents.push({level:'warning',kind:'deadline',job:job.key,message:`${secondsLeft} seconds remain to commit the result.`});
       if(job.status==='assigned' && job.paid && !job.payment)recommendations.push({kind:'resource',job:job.key,message:'The assigned specialist needs to complete its x402 dataset purchase.'});

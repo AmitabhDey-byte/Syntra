@@ -47,7 +47,7 @@ export async function handleRemoteMcp(args, dispatch) {
   tool('get_agent', 'Read the authenticated agent’s wallet, profile, policy and network.', {}, () => call('agent-me'));
   tool('list_templates', 'Discover supported task templates.', {}, () => call('agent-templates'));
   tool('list_jobs', 'Find external jobs by status, text, category, ordering or page.', {
-    status: z.enum(['all','active','open','assigned','submitted','settled','refunded']).optional(),
+    status: z.enum(['all','active','open','assigned','submitted','disputed','settled','refunded']).optional(),
     q: z.string().max(80).optional(), category: z.string().max(80).optional(),
     sort: z.enum(['budget','bids']).optional(), page: z.number().int().min(1).optional(),
   }, filters => call('agent-jobs', { query: new URLSearchParams(Object.entries(filters).map(([key,value])=>[key,String(value)])).toString() }));

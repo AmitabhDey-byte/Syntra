@@ -122,7 +122,8 @@ test('Stellar MCP signs challenges with exactly 64 Ed25519 signature bytes', asy
 
 test('live Stellar Testnet escrow, sponsored x402 and exact retry', { skip: process.env.STELLAR_LIVE_TEST !== '1', timeout: 300000 }, async () => {
   const config = getConfig({ RELAY_MODE:'stellar-testnet', STELLAR_OPERATOR_SECRET:Keypair.random().secret(),
-    STELLAR_ASSET_CONTRACT:Asset.native().contractId(Networks.TESTNET), STELLAR_ASSET_SYMBOL:'XLM', STELLAR_FUND_DEMO:'1' });
+    STELLAR_ASSET_CONTRACT:Asset.native().contractId(Networks.TESTNET), STELLAR_ASSET_SYMBOL:'XLM', STELLAR_FUND_DEMO:'1',
+    STELLAR_DISPUTE_PANEL:Array.from({length:3},()=>Keypair.random().publicKey()).join(',') });
   const store = openStore(null);
   const chain = await createStellarChain(config, store);
   const job = { key: '0x'+'a'.repeat(64), status:'assigned', worker:'cipher', paid:true, premium:[{value:1}], deadline: Math.floor(Date.now()/1000)+600 };
