@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createExternalMarket } from '../server/external-market.js';
+import { createFinancialGuard } from '../server/financial-guard.js';
+import { createMarket } from '../server/market.js';
+import { openStore } from '../server/storage.js';
+import { softwareSpec } from '../server/software-tasks.js';
+import { digest } from '../server/work.js';
+
+const key = '0x' + 'a'.repeat(64);
+const transaction = '0x' + 'b'.repeat(64);
+
+function fixture(external) {
+  const store = openStore(null);
+  const buyer = {id:'atlas',address:'buyer-wallet'};
+  const worker = {id:'cipher',address:'worker-wallet'};
+  const spec = external ? softwareSpec({
+    taskKind:'documentation',language:'javascript',description:'Write the usage instructions for the example.',
+    acceptanceCriteria:[{kind:'contains',path:'README.md',value:'Usage'},{kind:'manual',description:'Confirm the usage instructions are clear.'}],
+  }) : {records:[]};
+  const output = external ? {files:{'README.md':'Usage instructions'}} : [];
+  const job = {external,key,buyer:buyer.id,worker:worker.id,status:'submitted',type:external?'software':'dedupe',
+    budget:10_000,price:5_000,deadline:Math.floor(Date.now()/1000)-120,title:'Deadline test',spec,output,
+    proof:digest(output),timeline:[],transactions:{}};
+  store.state.jobs.push(job);
+  store.state.participants = {[buyer.id]:buyer,[worker.id]:worker};
+  const registry = {requireOwner:async(user,id)=>assert.equal(user.agent,id)};
+  const calls = [];
+  const onchain = {status:3,buyer:buyer.address,worker:worker.address,budget:job.budget,price:job.price,
+    deadline:job.deadline,proof:job.proof,specHash:digest(spec)};
+  const chain = {
+    config:{stellar:true,local:false,autorun:false},
+    balance:async()=>0,balanceAddress:async()=>0,
+    job:async()=>onchain,
+    escrow:async(_key,_actor,action)=>{
+      calls.push(action);
+      onchain.status = action==='settle'?4:5;
+      return {tx:transaction,block:15};
+    },
+  };
+  const market = createMarket(chain,store,{});
+  const engine = createExternalMarket(chain,store,market,registry,{take:async()=>{}},createFinancialGuard(store,registry));
+  return {buyer,chain,onchain,job,market,engine,calls,store};
+}
+
+test('bundled Vera settles verified Stellar work after the delivery deadline',async()=>{
+  const f = fixture(false);
+  await f.market.step();
+  await f.market.step();
+  assert.deepEqual(f.calls,['settle']);
+  assert.equal(f.job.status,'settled');
+  assert.equal(f.store.state.events.filter(event=>event.type==='settled').length,1);
+});
+
+test('an authoritative submitted state prevents a timeout refund even when the local job still looks assigned',async t=>{
+  for (const external of [false,true]) {
+    const f = fixture(external);
+    t.after(()=>f.engine.stop());
+    f.job.status='assigned';
+    if (external) await f.engine.pump();
+    else await assert.rejects(f.market.step(),/submitted/i);
+    assert.deepEqual(f.calls,[]);
+    assert.equal(f.job.status,'assigned');
+  }
+});
+
+test('bundled Vera recovers a confirmed timely submission from its journal before settling',async()=>{
+  const f = fixture(false);
+  f.job.status='assigned';
+  delete f.job.output;
+  delete f.job.proof;
+  f.store.state.operations[`${key}:submit`] = {hash:transaction};
+  f.chain.receiptFor = async()=>({status:'success',transactionHash:transaction,blockNumber:13});
+  await f.market.step();
+  await f.market.step();
+  assert.deepEqual(f.calls,['settle']);
+  assert.deepEqual(f.store.state.events.map(event=>event.type),['submitted','settled']);
+  assert.equal(f.job.transactions.submit,transaction);
+});
+
+test('a failing automated check does not act as a Vera rejection',async t=>{
+  const f = fixture(true);
+  t.after(()=>f.engine.stop());
+  f.job.output={files:{'README.md':'Incomplete'}};
+  f.job.proof=f.onchain.proof=digest(f.job.output);
+  await f.engine.review({agent:f.buyer.id},f.buyer.id,key,{proof:f.job.proof,acceptedCriteria:['c2']});
+  await f.engine.pump();
+  assert.equal(f.job.verification.passed,false);
+  assert.equal(f.job.status,'submitted');
+  assert.deepEqual(f.calls,[]);
+});
+
+test('missing manual review leaves escrow held, then exact late approval permits settlement',async t=>{
+  const f = fixture(true);
+  t.after(()=>f.engine.stop());
+  await f.engine.pump();
+  assert.deepEqual(f.calls,[]);
+  assert.equal(f.job.status,'submitted');
+  const owner = {agent:f.buyer.id};
+  await assert.rejects(f.engine.review(owner,f.buyer.id,key,{proof:digest('different'),acceptedCriteria:['c2']}),{status:422});
+  await f.engine.review(owner,f.buyer.id,key,{proof:f.job.proof,acceptedCriteria:['c2']});
+  await f.engine.pump();
+  await f.engine.pump();
+  assert.deepEqual(f.calls,['settle']);
+  assert.equal(f.job.status,'settled');
+});
+
+test('both Vera flows project a journaled rejection once, including before the delivery cutoff',async t=>{
+  for (const external of [true,false]) {
+    const f = fixture(external);
+    t.after(()=>f.engine.stop());
+    f.job.deadline=f.onchain.deadline=Math.floor(Date.now()/1000)+60;
+    f.onchain.status=5;
+    f.store.state.operations[`${key}:${external?'external:':''}reject`] = {hash:transaction};
+    f.chain.receiptFor = async()=>({status:'success',transactionHash:transaction,blockNumber:17});
+    const tick=external?()=>f.engine.pump():()=>f.market.step();
+    await tick();
+    await tick();
+    assert.equal(f.job.status,'refunded');
+    assert.equal(f.job.transactions.refund,transaction);
+    assert.equal(f.store.state.events.filter(event=>event.type==='refunded').length,1);
+    assert.deepEqual(f.calls,[]);
+  }
+});

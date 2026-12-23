@@ -1,8 +1,8 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { setTimeout as delay } from 'node:timers/promises';
 import { Address, Asset, Contract, Horizon, Keypair, Networks, Operation, StrKey, TransactionBuilder, nativeToScVal, scValToNative, rpc, xdr } from '@stellar/stellar-sdk';
 import { agents } from './config.js';
+import { createStellarTransactions } from './stellar-transactions.js';
 
 const passphrase = Networks.TESTNET;
 const addr = value => new Address(value).toScVal();
@@ -59,19 +59,12 @@ export async function createStellarChain(config, store) {
   const network = await server.getNetwork();
   if (network.passphrase !== passphrase) throw new Error('Configured Stellar RPC does not serve Testnet.');
   const accounts = stellarAccounts(config.stellarSecret);
-  const { deployment, operations } = store.state;
+  const {deployment}=store.state;
   if (deployment.operator && deployment.operator !== accounts.operator.address) throw new Error('Saved Stellar state belongs to a different operator.');
   if (deployment.token && deployment.token !== config.stellarAsset) throw new Error('Saved Stellar market has a different settlement asset.');
   deployment.operator = accounts.operator.address;
   deployment.token = config.stellarAsset;
-  const queues = new Map();
-
-  function exclusive(id, task) {
-    const next = (queues.get(id) || Promise.resolve()).catch(()=>{}).then(task);
-    queues.set(id,next);
-    next.finally(()=>{if(queues.get(id)===next)queues.delete(id);}).catch(()=>{});
-    return next;
-  }
+  const transactions=createStellarTransactions(server,store,accounts);
   async function ensureAccount(address) {
     try { return await server.getAccount(address); }
     catch (error) {
@@ -86,40 +79,7 @@ export async function createStellarChain(config, store) {
     const tx = new TransactionBuilder(account,{fee:'1000',networkPassphrase:passphrase}).addOperation(operation).setTimeout(120).build();
     return soroban ? server.prepareTransaction(tx) : tx;
   }
-  async function receiptFor(hash) {
-    const result = await server.getTransaction(hash.replace(/^0x/,''));
-    if (result.status === 'NOT_FOUND') return null;
-    const envelope = result.envelopeXdr;
-    let from = null;
-    try { if(envelope)from=TransactionBuilder.fromXDR(envelope.toXDR('base64'),passphrase).source; } catch {}
-    return { status: result.status === 'SUCCESS' ? 'success':'reverted', transactionHash:hash, blockNumber:result.ledger,
-      from, to:deployment.escrow || null, contractAddress:deployment.escrow || null, gasUsed:0n, returnValue:result.returnValue ? scValToNative(result.returnValue) : null };
-  }
-  async function sendExternal(raw) {
-    await store.flush?.({requireWriter:true});
-    const transaction=TransactionBuilder.fromXDR(raw,passphrase);
-    const hash=hex(transaction.hash());
-    const result=await server.sendTransaction(transaction);
-    if(!['PENDING','DUPLICATE'].includes(result.status))throw new Error(`Stellar RPC submission: ${result.status}`);
-    return hash;
-  }
-  async function transact(key,id,operation,soroban=true) {
-    return exclusive(id,async()=>{
-      let entry=operations[key];
-      if(!entry){
-        const tx=await build(accounts[id].address,operation,soroban); tx.sign(accounts[id].keypair);
-        entry=operations[key]={hash:hex(tx.hash()),raw:tx.toXDR()}; store.save();
-      }
-      let receipt=await receiptFor(entry.hash);
-      if(!receipt){
-        try{await sendExternal(entry.raw);}catch(error){receipt=await receiptFor(entry.hash);if(!receipt)throw error;}
-        for(let i=0;!receipt&&i<45;i++){await delay(1000);receipt=await receiptFor(entry.hash);}
-      }
-      if(!receipt)throw new Error(`Stellar transaction awaiting confirmation: ${entry.hash}`);
-      if(receipt.status!=='success')throw new Error(`Stellar transaction failed: ${entry.hash}`);
-      return {tx:receipt.transactionHash,block:receipt.blockNumber,address:receipt.returnValue,returnValue:receipt.returnValue};
-    });
-  }
+  const transact=(key,id,operation,soroban=true)=>transactions.transact(key,id,address=>build(address,operation,soroban));
   async function read(contract, fn, args) {
     const source=await server.getAccount(accounts.operator.address);
     const tx=new TransactionBuilder(source,{fee:'100',networkPassphrase:passphrase}).addOperation(new Contract(contract).call(fn,...args)).setTimeout(30).build();
@@ -137,7 +97,7 @@ export async function createStellarChain(config, store) {
     const map={post:()=>['post',[id,bytes(args[1]),amount(args[2]),u64(args[3])]],bid:()=>['bid',[id,amount(args[1])]],
       assign:()=>['assign',[id,addr(args[1]),amount(args[2])]],offerSwarm:()=>['offer_swarm',[id,addr(args[1]),amount(args[2])]],
       acceptSwarm:()=>['accept_swarm',[id]],submitSwarm:()=>['submit_swarm',[id,bytes(args[1])]],submit:()=>['submit',[id,bytes(args[1])]],
-      settle:()=>['settle',[id,bytes(args[1])]],refundExpired:()=>['refund_expired',[id]],
+      settle:()=>['settle',[id,bytes(args[1])]],reject:()=>['reject',[id,bytes(args[1])]],refundExpired:()=>['refund_expired',[id]],
       enrollParticipant:()=>['enroll',[uint(args[0]),u64(args[1]),bytes(args[2])]]};
     const [name,values]=map[fn]();
     return new Contract(deployment.escrow).call(name,addr(actor),...values);
@@ -196,11 +156,12 @@ export async function createStellarChain(config, store) {
     save:()=>store.save()});
   if(demoFunding.status==='paused')console.warn('[stellar demo funding paused]',JSON.stringify(demoFunding));
   else console.log('[stellar demo funding]',demoFunding.status);
-  return {config,accounts,deployment,balance,balanceAddress,token,escrow,receiptFor,sendExternal,withWallet:exclusive,close(){},supportsSwarm:true,supportsExternal:true,demoFunding,indexReady,
-    publicClient:{getTransactionReceipt:({hash})=>receiptFor(hash),getTransactionCount:async({address})=>BigInt((await server.getAccount(address)).sequenceNumber())},
+  return {config,accounts,deployment,balance,balanceAddress,token,escrow,...transactions,close(){},supportsSwarm:true,supportsExternal:true,demoFunding,indexReady,
+    async escrowBalanceStroops(){return BigInt(await read(deployment.token,'balance',[addr(deployment.escrow)]));},
+    publicClient:{getTransactionReceipt:({hash})=>transactions.receiptFor(hash),getTransactionCount:async({address})=>BigInt((await server.getAccount(address)).sequenceNumber())},
     async enrollment(address,roles,expires){const permit=vector([addr(deployment.escrow),addr(address),uint(roles),u64(expires)]).toXDR();return Buffer.from(accounts.operator.keypair.sign(permit)).toString('hex');},
     async participant(address){const r=Number(await read(deployment.escrow,'get_role',[addr(address)]));return {buyer:!!(r&1),specialist:!!(r&2),external:!!(r&4),suspended:!!(r&8)};},
-    async prepareExternal(address,contract,fn,args){const tx=await build(address,await operationFor(address,contract,fn,args));return {network:'stellar:testnet',chainId:config.chainId,xdr:tx.toXDR(),nonce:tx.sequence,expiresAt:Number(tx.timeBounds.maxTime)*1000,hash:hex(tx.hash())};},
+    async prepareExternal(address,contract,fn,args){const tx=await build(address,await operationFor(address,contract,fn,args));const {expiresAt,firstLedger}=await transactions.captureEnvelope(tx);return {network:'stellar:testnet',chainId:config.chainId,xdr:tx.toXDR(),nonce:tx.sequence,expiresAt,firstLedger,hash:hex(tx.hash())};},
     async validateExternal(raw,expected,address){const signed=TransactionBuilder.fromXDR(raw,passphrase);const unsigned=TransactionBuilder.fromXDR(expected.xdr,passphrase);
       if(signed.source!==address||hex(signed.hash())!==hex(unsigned.hash())||!signed.signatures.some(sig=>Keypair.fromPublicKey(address).verify(signed.hash(),sig.signature.value)))throw new Error('Signed Stellar transaction does not match prepared action.');return hex(signed.hash());},
     async job(key){const j=await read(deployment.escrow,'get_job',[bytes(key)]);if(!j)return {status:0};return {buyer:j.buyer,worker:j.worker||null,budget:Number(j.budget),price:Number(j.price),deadline:Number(j.deadline),status:Number(j.status),specHash:hex(j.spec_hash),proof:hex(j.proof)};},

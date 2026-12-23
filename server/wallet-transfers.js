@@ -146,7 +146,17 @@ export function createWalletTransfers({ identity, registry, walletAuth, config, 
     if (!(closedAt > Number(row.expires))) return row;
     result = await receipt(row.hash);
     if (result.known) return finalize(row, result.successful ? 'confirmed' : 'failed', result.successful ? null : 'Transaction failed on Stellar Testnet.');
-    if (result.absent) return finalize(row, 'expired', 'Transaction expired without a confirmed payment.');
+    if (result.absent) {
+      try {
+        const source = await horizon.loadAccount(row.source);
+        const envelope = TransactionBuilder.fromXDR(row.unsigned_xdr, passphrase);
+        // A missing hash may reflect pruned history. If the sequence was
+        // consumed, keep the intent visible until the payment is accounted for.
+        if (BigInt(source.sequenceNumber()) < BigInt(envelope.sequence)) {
+          return finalize(row, 'expired', 'Transaction expired without consuming its sequence.');
+        }
+      } catch { /* Unavailable account evidence leaves the transfer unresolved. */ }
+    }
     return row;
   }
 

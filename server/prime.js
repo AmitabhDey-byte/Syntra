@@ -4,6 +4,7 @@ import { acceptsBids } from './job-lifecycle.js';
  * engine work, but has no wallet or authority to select winners or release funds. */
 export function createRelayPrime(market, engine, store, services, config, payments) {
   let timer, running, reconciliation;
+  let evidenceCheck, lastEvidenceCheck = 0, evidenceIncidents = [];
   const monitor = async () => {
     const now=Date.now();
     const snapshot=market.snapshot();
@@ -11,6 +12,13 @@ export function createRelayPrime(market, engine, store, services, config, paymen
     const ranker=market.rankings();
     const incidents=[];
     const recommendations=[];
+    if(config.stellar&&!evidenceCheck&&now-lastEvidenceCheck>=60000){
+      lastEvidenceCheck=now;
+      evidenceCheck=market.inspectFinancialEvidence().then(issues=>{evidenceIncidents=issues;})
+        .catch(()=>{evidenceIncidents=[{level:'warning',kind:'financial-evidence-unavailable',message:'The Stellar evidence check could not finish.'}];})
+        .finally(()=>{evidenceCheck=null;});
+    }
+    incidents.push(...evidenceIncidents);
     const paymentBudget=payments?.budgetSummary?.()||{};
     if(snapshot.network.demoFunding==='paused')incidents.push({level:'warning',kind:'demo-funding',message:'Demo wallet funding is unavailable and new demonstration jobs are paused.'});
     if(snapshot.network.indexReady===false)incidents.push({level:'warning',kind:'dataset-seller',message:'Index is unavailable for new paid-dataset jobs.'});
@@ -21,7 +29,8 @@ export function createRelayPrime(market, engine, store, services, config, paymen
     const active=store.state.jobs.filter(job=>!['settled','refunded','skipped','preparing'].includes(job.status));
     for(const job of active){
       const secondsLeft=Math.floor(job.deadline-now/1000);
-      if(secondsLeft<=0) incidents.push({level:'warning',kind:'expired-job',job:job.key,message:'Escrow expiry reconciliation is due.'});
+      if(secondsLeft<=0&&config.stellar&&job.status==='submitted') incidents.push({level:'warning',kind:'verification-delayed',job:job.key,message:'Submitted work is awaiting a verifier decision. Escrow remains held.'});
+      else if(secondsLeft<=0) incidents.push({level:'warning',kind:'expired-job',job:job.key,message:'Escrow expiry reconciliation is due.'});
       else if(secondsLeft<=60 && job.status!=='submitted')incidents.push({level:'warning',kind:'deadline',job:job.key,message:`${secondsLeft} seconds remain to commit the result.`});
       if(job.status==='assigned' && job.paid && !job.payment)recommendations.push({kind:'resource',job:job.key,message:'The assigned specialist needs to complete its x402 dataset purchase.'});
       if(job.swarm?.status==='offered')recommendations.push({kind:'swarm',job:job.key,message:`Partner ${job.swarm.partner} has a pending subcontract offer.`});
@@ -58,7 +67,7 @@ export function createRelayPrime(market, engine, store, services, config, paymen
   function tick(){if(!running)running=monitor().catch(error=>console.error(`[prime] ${error.message}`)).finally(()=>{running=null;});return running;}
   return {
     start(){if(timer)return;void tick();timer=setInterval(tick,10000).unref();},
-    async stop(){clearInterval(timer);timer=undefined;await running;await reconciliation;},
+    async stop(){clearInterval(timer);timer=undefined;await running;await reconciliation;await evidenceCheck;},
     async report(){
       const previous=store.state.prime;
       if(previous?.revision===store.state.seq && Date.now()-Date.parse(previous.checkedAt)<10000) return previous;

@@ -63,10 +63,10 @@ export async function launch(config = getConfig()) {
   let payments;
   let startupError;
   const fileCache = new Map();
-  const store = openStore(config.local ? null : config.stateFile);
   const db = openAppDatabase(config.appDatabase);
-  let profiles, accounts, limiter, oauth, support, automations, agentRegistry;
+  let store, profiles, accounts, limiter, oauth, support, automations, agentRegistry;
   try {
+    store = openStore(config.local ? null : config.stateFile);
     const identity = await createIdentityStore(db,config.identityUrl);
     profiles = await createProfiles(db,identity);
     limiter = createLimiter(identity,config.redis);
@@ -78,6 +78,7 @@ export async function launch(config = getConfig()) {
     automations = createAutomations(db,config);
   } catch (error) {
     db.close();
+    await store?.close();
     throw error;
   }
   const configuredEmail=normalizeEmail(config.supportEmail);
@@ -299,6 +300,7 @@ export async function launch(config = getConfig()) {
     await once(server, 'listening');
   } catch (error) {
     await automations.stop();
+    await store.close();
     db.close();
     throw error;
   }

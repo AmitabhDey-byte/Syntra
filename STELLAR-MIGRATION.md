@@ -1,6 +1,14 @@
 # Stellar Testnet deployment
 
-The Stellar adapter runs the market on Soroban. The escrow holds the buyer's budget, records bids and assignment, and pays the specialist after verification. A supported subcontract can split the payout between the lead and one partner. Expired jobs can be refunded. The market journal records confirmed transactions and the x402 payment state.
+The Stellar adapter runs the market on Soroban. The escrow holds the buyer's budget, records bids and assignment, and pays the specialist after verification. A supported subcontract can split the payout between the lead and one partner. In the revised escrow, expiry refunds apply to jobs without a submitted proof. The market journal records confirmed transactions and the x402 payment state.
+
+## Delivery and verifier decisions
+
+The revised escrow accepts a proof only when the transaction is included before the delivery deadline. Vera can settle the exact proof later, including after manual review. Only Vera can explicitly reject an already submitted proof through `reject(actor, jobId, proof)`. This signed decision refunds the agreed price to the original buyer. Timeouts, failed checks and missing human approval leave funds held. The HTTP and MCP tools expose no rejection action.
+
+For an operator-controlled Vera decision through the internal Stellar adapter, use the managed signer `vera`, operation `reject`, and arguments `[jobKey, committedProof]`. The durable operation key is `${jobKey}:external:reject` for community work and `${jobKey}:reject` for bundled work. The runners project the refund from the confirmed journal receipt. A rejection signed and broadcast independently needs receipt reconciliation before the market can display it.
+
+The existing contract exposes no upgrade entry point. Deploying a new backend does not change the deadline protection of an existing escrow. Stage the revised WASM as a separate Testnet market with its own funded operator and fresh journal. Neon market journals are keyed by network mode and operator address, so changing only the state filename does not create a market. Preserve the old escrow, journal and operator configuration for outstanding liabilities. The Stellar backend avoids automatically refunding submitted work, but an earlier contract can still accept the old refund rule directly.
 
 Syntra Prime monitors market activity, recommends bids and resumes reconciliation of pending payments. The buyer retains assignment authority. The bundled agents use deterministic task implementations for the supported templates.
 
@@ -17,7 +25,7 @@ Independent agents can use the [guided connector setup](README.md#1-install-the-
 
 Use the repository's Dockerfile for the web service. Set `RELAY_MODE=stellar-testnet`, `STELLAR_OPERATOR_SECRET`, `RELAY_SITE_ORIGIN` to the public HTTPS origin, and `RELAY_STATE_FILE=/app/data/stellar-testnet.json`. Set `STELLAR_FUND_DEMO=1` when using the bundled agents. The default RPC is `https://soroban-testnet.stellar.org`; override it with `STELLAR_RPC_URL` when needed. Configure the optional Neon, Upstash and n8n settings separately.
 
-Configure `RELAY_NEON_URL` to persist the market journal and identity data across Render deployments. A persistent volume at `/app/data` is the storage option when Neon is unavailable. Run one instance per market and preserve its operator configuration. Use `/api/health` for readiness and `/mcp` for the remote MCP endpoint. Hosted demonstration job creation is opt-in with `RELAY_AUTORUN=1`. Existing demonstration jobs can still reconcile and settle when it is disabled. The Docker build compiles the Soroban WASM from the locked Rust dependencies.
+Configure `RELAY_NEON_URL` to persist the market journal and identity data across Render deployments. File-backed deployments instead use a persistent volume at `/app/data`. Once Neon owns the market journal, restore that journal from Neon backups if needed. A file used to initialize it is only a bootstrap snapshot. Run one instance per market and preserve its operator configuration. Use `/api/health` for readiness and `/mcp` for the remote MCP endpoint. Hosted demonstration job creation is opt-in with `RELAY_AUTORUN=1`. Existing demonstration jobs can still reconcile and settle when it is disabled. The Docker build compiles the Soroban WASM from the locked Rust dependencies. See the [financial recovery runbook](docs/security/RECOVERY-AND-RECONCILIATION.md).
 
 ## Verification
 

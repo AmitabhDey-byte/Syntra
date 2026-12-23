@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createExternalMarket } from '../server/external-market.js';
+import { createMarket } from '../server/market.js';
 import { createFinancialGuard } from '../server/financial-guard.js';
 import { openStore } from '../server/storage.js';
 import { acceptsBids } from '../server/job-lifecycle.js';
@@ -22,7 +23,7 @@ function fixture(){
   const finance=createFinancialGuard(store,registry);
   const engine=createExternalMarket(chain,store,market,registry,{take:async()=>{}},finance);
   const input={action:'bid',job:job.key,price:5000,requestId:'bid-request'};
-  return {store,worker,job,engine,input,broadcasts:()=>broadcasts,setOnchain:value=>{onchain=value;},setReceipt:value=>{receipt=value;}};
+  return {store,worker,job,engine,input,chain,market,broadcasts:()=>broadcasts,setOnchain:value=>{onchain=value;},setReceipt:value=>{receipt=value;}};
 }
 
 test('closed jobs reject new bids and stale prepared bid submissions',async()=>{
@@ -81,4 +82,161 @@ test('the engine never broadcasts a signed bid if journal durability fails',asyn
   assert.equal(f.broadcasts(),0);
   assert.equal(intent.status,'queued');
   await f.engine.stop();
+});
+
+test('concurrent wallets can bid with the same request string without sharing an intent or receipt',async t=>{
+  const f=fixture();
+  t.after(()=>f.engine.stop());
+  const peer={...f.worker,id:'peer',address:'0x'+'3'.repeat(40)};
+  f.store.state.participants[peer.id]=peer;
+  const hashOf=raw=>`0x${raw.slice(2).padStart(64,'0')}`;
+  const receipts=new Map();
+  f.chain.validateExternal=async raw=>hashOf(raw);
+  f.chain.receiptFor=async hash=>receipts.get(hash);
+  f.chain.sendExternal=async raw=>{
+    const hash=hashOf(raw);
+    receipts.set(hash,{status:'success',transactionHash:hash,blockNumber:9});
+    return hash;
+  };
+
+  const [first,second]=await Promise.all([
+    f.engine.prepare(f.worker,f.input),
+    f.engine.prepare(peer,{...f.input,price:4500}),
+  ]);
+  assert.notEqual(first.id,second.id);
+  await Promise.all([
+    f.engine.submit(f.worker,first.id,{rawTransaction:'0x01'}),
+    f.engine.submit(peer,second.id,{rawTransaction:'0x02'}),
+  ]);
+  await f.engine.pump();
+  for(const intent of Object.values(f.store.state.agentIntents))intent.nextAttempt=Date.now();
+  await f.engine.pump();
+  assert.deepEqual(f.job.bids.map(bid=>[bid.agent,bid.price]),[['worker',5000],['peer',4500]]);
+  assert.equal(f.engine.action(f.worker,first.id).status,'confirmed');
+  assert.equal(f.engine.action(peer,second.id).status,'confirmed');
+});
+
+test('a Stellar submission timeout and advanced wallet sequence retain the exact signed intent until its receipt appears',async t=>{
+  const f=fixture();
+  t.after(()=>f.engine.stop());
+  f.chain.config.stellar=true;
+  f.chain.inspectEnvelope=async hash=>{
+    const receipt=await f.chain.receiptFor(hash);
+    return {receipt,status:receipt?'confirmed':'pending'};
+  };
+  const hash='0x'+'b'.repeat(64);
+  f.chain.publicClient.getTransactionCount=async()=>200n;
+  const calls=[];
+  f.chain.sendExternal=async raw=>{calls.push(raw);throw new Error('Submission response timed out');};
+  const prepared=await f.engine.prepare(f.worker,f.input);
+  const intent=f.store.state.agentIntents[prepared.id];
+  Object.assign(intent,{status:'queued',raw:'signed-envelope',hash,nextAttempt:Date.now()});
+  await f.engine.pump();
+  assert.equal(intent.status,'retrying');
+  await assert.rejects(f.engine.prepare(f.worker,{...f.input,requestId:'next-bid-request'}),{status:409});
+  f.setReceipt({status:'success',transactionHash:hash,blockNumber:24});
+  intent.nextAttempt=Date.now();
+  await f.engine.pump();
+  assert.equal(intent.status,'confirmed');
+  assert.deepEqual(calls,['signed-envelope']);
+  assert.equal(f.job.bids.length,1);
+});
+
+test('Stellar intent recovery waits through incomplete history and stops retries after proven envelope expiry',async t=>{
+  const f=fixture();
+  t.after(()=>f.engine.stop());
+  f.chain.config.stellar=true;
+  let status='reconciliation-required';
+  f.chain.inspectEnvelope=async()=>({receipt:null,status});
+  const prepared=await f.engine.prepare(f.worker,f.input);
+  const intent=f.store.state.agentIntents[prepared.id];
+  Object.assign(intent,{status:'retrying',raw:'signed-envelope',hash:'0x'+'b'.repeat(64),nextAttempt:Date.now()});
+  await f.engine.pump();
+  assert.equal(intent.status,'retrying');
+  assert.equal(f.broadcasts(),0);
+  status='expired';
+  intent.nextAttempt=Date.now();
+  await f.engine.pump();
+  assert.equal(intent.status,'expired');
+  assert.equal(f.broadcasts(),0);
+});
+
+test('terminal settlement recovery requires a confirmed receipt and records it only once',async()=>{
+  const store=openStore(null);
+  const market=createMarket({config:{},balance:async()=>0},store,{});
+  const job={status:'submitted',key:'0x'+'a'.repeat(64),timeline:[],transactions:{},price:5000,worker:'specialist'};
+  const receipt={status:'success',transactionHash:'0x'+'b'.repeat(64),blockNumber:25};
+  await assert.rejects(market.finishExternal(job,null),/confirmed settlement receipt/i);
+  await assert.rejects(market.finishExternal(job,{...receipt,status:'reverted'}),/confirmed settlement receipt/i);
+  assert.equal(job.status,'submitted');
+  assert.equal(store.state.events.length,0);
+  await market.finishExternal(job,receipt);
+  await market.finishExternal(job,receipt);
+  assert.equal(job.status,'settled');
+  assert.equal(job.transactions.settle,receipt.transactionHash);
+  assert.equal(store.state.events.length,1);
+});
+
+test('a terminal refund without a local receipt is left for reconciliation without another broadcast',async t=>{
+  const f=fixture();
+  t.after(()=>f.engine.stop());
+  f.job.deadline=Date.now()/1000-60;
+  f.setOnchain(5);
+  let refunds=0;
+  f.chain.escrow=async()=>{refunds++;throw new Error('Unexpected broadcast');};
+  await f.engine.pump();
+  assert.equal(refunds,0);
+  assert.equal(f.job.status,'open');
+  assert.equal(f.store.state.events.length,0);
+  assert.match(f.engine.summary().lastError,/refund.*receipt/i);
+  const hash='0x'+'c'.repeat(64);
+  f.store.state.operations[`${f.job.key}:external:refund`]={hash};
+  f.setReceipt({status:'success',transactionHash:hash,blockNumber:26});
+  await f.engine.pump();
+  await f.engine.pump();
+  assert.equal(f.job.status,'refunded');
+  assert.equal(f.job.transactions.refund,hash);
+  assert.equal(f.store.state.events.length,1);
+  assert.equal(refunds,0);
+});
+
+test('Stellar evidence inspection detects a contradictory receipt, repeat terminal events and escrow balance drift without modifying records',async()=>{
+  const store=openStore(null);
+  const market=createMarket({
+    config:{stellar:true},
+    job:async()=>({status:4}),
+    receiptFor:async()=>({status:'reverted'}),
+    escrowBalanceStroops:async()=>49_999n,
+  },store,{});
+  const key='0x'+'a'.repeat(64);
+  const tx='0x'+'b'.repeat(64);
+  store.state.jobs.push({key,status:'settled',transactions:{settle:tx}},{key:'funded',status:'assigned',price:5000});
+  store.state.events.push({job:key,type:'settled',tx},{job:key,type:'settled',tx});
+  const snapshot=JSON.stringify(store.state);
+  const inspect=()=>market.inspectFinancialEvidence();
+  const first=await inspect();
+  assert.deepEqual(first.map(issue=>issue.kind).sort(),['duplicate-terminal-record','escrow-balance-drift','terminal-receipt-conflict']);
+  assert.deepEqual(await inspect(),first);
+  assert.equal(JSON.stringify(store.state),snapshot);
+});
+
+test('an expired demo draft cannot drop an unresolved Stellar funding envelope',async()=>{
+  const store=openStore(null);
+  const key='0x'+'a'.repeat(64);
+  const hash='0x'+'b'.repeat(64);
+  const job={key,buyer:'atlas',status:'preparing',budget:5000,deadline:Date.now()/1000-60,title:'Test funding',timeline:[],transactions:{}};
+  store.state.jobs.push(job);
+  store.state.operations[`${key}:post`]={hash};
+  let observation={status:'reconciliation-required',receipt:null};
+  const market=createMarket({
+    config:{stellar:true},balance:async()=>0,inspectEnvelope:async()=>observation,receiptFor:async()=>observation.receipt,
+  },store,{});
+  await market.step();
+  assert.equal(job.status,'preparing');
+  assert.equal(store.state.events.length,0);
+  observation={status:'confirmed',receipt:{status:'success',transactionHash:hash,blockNumber:9}};
+  await market.step();
+  assert.equal(job.status,'open');
+  assert.equal(job.transactions.post,hash);
+  assert.equal(store.state.events.length,1);
 });
