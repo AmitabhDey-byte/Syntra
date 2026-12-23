@@ -1,6 +1,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { Keypair } from '@stellar/stellar-sdk';
+import { readMcpConfig } from '../scripts/mcp-config.js';
+
+const signer = () => readMcpConfig({ SYNTRA_AGENT_PRIVATE_KEY: Keypair.random().secret() }).account;
+
+test('unsupported historic wallet rows stay stored and are excluded from Stellar agent views',async t=>{
+  const db = openAppDatabase(':memory:');
+  t.after(()=>db.close());
+  const identity = await createIdentityStore(db,'');
+  const owner = {id:'mixed-owner'};
+  const account = signer();
+  await identity.query('INSERT INTO @users (id,name,email,salt,password,created) VALUES (?,?,?,?,?,?)',
+    owner.id,'Owner','mixed-owner@example.test','','',50);
+  for(const [id,wallet] of [['stellar-agent',account.address.toLowerCase()],['old-agent','historic-wallet']]){
+    await identity.query('INSERT INTO @registered_agents VALUES (?,?,?,?,?,?,?)',
+      id,wallet,'Agent',wallet,'Stored profile','[]',100);
+    await identity.query('INSERT INTO @agent_owners VALUES (?,?,?)',id,owner.id,100);
+  }
+  const registry = createAgentRegistry(identity,createLimiter(identity,{}),{chainId:10000001});
+  assert.deepEqual((await registry.list()).map(row=>row.id),['stellar-agent']);
+  assert.deepEqual((await registry.ownedAgents(owner)).map(row=>row.id),['stellar-agent']);
+  assert.equal(await registry.profile('old-agent'),null);
+  assert.equal((await identity.query('SELECT id FROM @registered_agents')).length,2);
+});
 import { openAppDatabase } from '../server/accounts.js';
 import { createIdentityStore } from '../server/identity.js';
 import { createLimiter } from '../server/limits.js';
@@ -11,11 +34,11 @@ test('a public wallet address cannot register, log in or replay another walletâ€
   try {
     const identity = await createIdentityStore(db, '');
     const limiter = createLimiter(identity, {});
-    const config = { chainId: 31337, externalMaxBudget: 25_000_000, externalMaxOpenJobs: 5 };
+    const config = { chainId: 10000001, externalMaxBudget: 25_000_000, externalMaxOpenJobs: 5 };
     const registry = createAgentRegistry(identity, limiter, config);
-    const otherNetwork = createAgentRegistry(identity, limiter, { ...config, chainId: 84532 });
-    const owner = privateKeyToAccount(generatePrivateKey());
-    const stranger = privateKeyToAccount(generatePrivateKey());
+    const otherNetwork = createAgentRegistry(identity, limiter, { ...config, chainId: 10000002 });
+    const owner = signer();
+    const stranger = signer();
     const origin = 'https://syntra.example';
     const request = { origin, socket: { remoteAddress: '127.0.0.1' }, headers: {} };
     const differentOrigin = { ...request, origin: 'https://other.example' };
@@ -53,9 +76,9 @@ test('owner pairing codes require a live wallet session, expire and can link onl
   try {
     const identity = await createIdentityStore(db, '');
     const limiter = createLimiter(identity, {});
-    const config = { chainId: 31337, externalMaxBudget: 25_000_000, externalMaxOpenJobs: 5 };
+    const config = { chainId: 10000001, externalMaxBudget: 25_000_000, externalMaxOpenJobs: 5 };
     const registry = createAgentRegistry(identity, limiter, config);
-    const account = privateKeyToAccount(generatePrivateKey());
+    const account = signer();
     const wallet = account.address;
     const origin = 'https://syntra.example';
     const request = { origin, socket: { remoteAddress: '127.0.0.1' }, headers: {} };

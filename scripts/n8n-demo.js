@@ -73,7 +73,7 @@ try {
     await delay(500);
   }
   if (!ready) throw new Error('The isolated n8n instance did not become ready.');
-  const relayEnv = { ...process.env, RELAY_MODE: 'local',
+  const relayEnv = { ...process.env, RELAY_MODE: 'stellar-testnet',
     RELAY_APP_DB: process.env.RELAY_APP_DB || resolve(home, 'relay-demo.sqlite'),
     RELAY_N8N_LEDGER_URL: `${n8nOrigin}/webhook/relay-settlements`, RELAY_N8N_SPEND_URL: `${n8nOrigin}/webhook/relay-x402-spend`,
     RELAY_N8N_NEGOTIATION_URL: `${n8nOrigin}/webhook/relay-negotiation`, RELAY_N8N_SWARM_URL: `${n8nOrigin}/webhook/relay-swarm`,

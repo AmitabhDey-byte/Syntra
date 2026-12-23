@@ -12,7 +12,7 @@ export function createRelayPrime(market, engine, store, services, config, paymen
     const ranker=market.rankings();
     const incidents=[];
     const recommendations=[];
-    if(config.stellar&&!evidenceCheck&&now-lastEvidenceCheck>=60000){
+    if(!evidenceCheck&&now-lastEvidenceCheck>=60000){
       lastEvidenceCheck=now;
       evidenceCheck=market.inspectFinancialEvidence().then(issues=>{evidenceIncidents=issues;})
         .catch(()=>{evidenceIncidents=[{level:'warning',kind:'financial-evidence-unavailable',message:'The Stellar evidence check could not finish.'}];})
@@ -29,7 +29,7 @@ export function createRelayPrime(market, engine, store, services, config, paymen
     const active=store.state.jobs.filter(job=>!['settled','refunded','skipped','preparing'].includes(job.status));
     for(const job of active){
       const secondsLeft=Math.floor(job.deadline-now/1000);
-      if(secondsLeft<=0&&config.stellar&&job.status==='submitted') incidents.push({level:'warning',kind:'verification-delayed',job:job.key,message:'Submitted work is awaiting a verifier decision. Escrow remains held.'});
+      if(secondsLeft<=0&&job.status==='submitted') incidents.push({level:'warning',kind:'verification-delayed',job:job.key,message:'Submitted work is awaiting a verifier decision. Escrow remains held.'});
       else if(secondsLeft<=0) incidents.push({level:'warning',kind:'expired-job',job:job.key,message:'Escrow expiry reconciliation is due.'});
       else if(secondsLeft<=60 && job.status!=='submitted')incidents.push({level:'warning',kind:'deadline',job:job.key,message:`${secondsLeft} seconds remain to commit the result.`});
       if(job.status==='assigned' && job.paid && !job.payment)recommendations.push({kind:'resource',job:job.key,message:'The assigned specialist needs to complete its x402 dataset purchase.'});

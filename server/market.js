@@ -38,7 +38,7 @@ export function createMarket(chain, store, payments) {
   let evidenceCursor = 0;
   let deferredFunding;
   let lastError;
-  const mayCreateDemo=()=>(config.local||config.autorun)&&chain.demoFunding?.status!=='paused'&&chain.indexReady!==false;
+  const mayCreateDemo=()=>config.autorun&&chain.demoFunding?.status!=='paused'&&chain.indexReady!==false;
 
   function record(job, type, actor, message, details = {}) {
     const time = new Date().toISOString();
@@ -91,7 +91,7 @@ export function createMarket(chain, store, payments) {
     const purchases = jobs.filter(job => job.payment);
     return {
       network: {
-        ...(config.stellar ? { network:'stellar:testnet' } : {}),
+        network:'stellar:testnet',
         name: config.name, chainId: config.chainId, symbol: config.symbol, explorer: config.explorer,
         escrow: chain.deployment.escrow, token: chain.deployment.token, deploymentTx: chain.deployment.escrowTx, swarmSupport: chain.supportsSwarm, externalSupport: chain.supportsExternal && config.externalTrading,
         ...(chain.demoFunding?{demoFunding:chain.demoFunding.status,indexReady:chain.indexReady}:{}),
@@ -234,7 +234,7 @@ export function createMarket(chain, store, payments) {
       let posted;
       if (Date.now() / 1000 >= job.deadline || await chain.balance(job.buyer) < job.budget) {
         const prior = store.state.operations[`${key}:post`];
-        const observation = config.stellar && prior ? await chain.inspectEnvelope(prior.hash,prior) : null;
+        const observation = prior ? await chain.inspectEnvelope(prior.hash,prior) : null;
         const mined = observation ? observation.receipt : prior && await chain.receiptFor(prior.hash);
         if (mined?.status === 'success') {
           posted = { tx:mined.transactionHash,block:Number(mined.blockNumber) };
@@ -268,9 +268,9 @@ export function createMarket(chain, store, payments) {
         if (!settlement) throw new Error('Settled without a Relay transaction record.');
         return finish(job, await chain.receiptFor(settlement.hash));
       }
-      if (!config.stellar || (job.status!=='submitted' && [1,2].includes(confirmed.status))) {
+      if (job.status!=='submitted' && [1,2].includes(confirmed.status)) {
         const refund = await chain.escrow(`${key}:refund`, 'vera', 'refundExpired', args);
-        const amount = config.stellar ? confirmed.price || job.price || job.budget : job.status === 'open' ? job.budget : job.price;
+        const amount = confirmed.price || job.price || job.budget;
         return recordRefund(job,refund,amount,'Deadline passed. Escrow returned to the buyer.');
       }
       if (confirmed.status===5) return recoverRefund(job,confirmed);
@@ -343,7 +343,7 @@ export function createMarket(chain, store, payments) {
 
     if (job.status === 'submitted') {
       confirmed ||= await chain.job(key);
-      if (config.stellar && confirmed.status===5) return recoverRefund(job,confirmed);
+      if (confirmed.status===5) return recoverRefund(job,confirmed);
       if (!verify(job, confirmed)) throw new Error('The submitted work did not pass verification.');
       if (job.swarm) {
         const subcontract = await chain.swarm(key);
@@ -404,7 +404,7 @@ export function createMarket(chain, store, payments) {
   }
 
   async function inspectFinancialEvidence() {
-    if (!config.stellar || !chain.escrowBalanceStroops) return [];
+    if (!chain.escrowBalanceStroops) return [];
     const incidents = [];
     const add = (kind, message, details = {}) => incidents.push({ level:'warning',kind,message,...details });
     const revision = state.seq;
@@ -483,7 +483,6 @@ export function createMarket(chain, store, payments) {
     for (let turn = 0; turn < config.warmup && mayCreateDemo(); turn++){
       try{await step();}
       catch(error){
-        if(!config.stellar)throw error;
         lastError=error.shortMessage||error.message;
         console.warn('[stellar demo warmup]',lastError);
         break;
@@ -491,7 +490,7 @@ export function createMarket(chain, store, payments) {
     }
     // A hosted deployment must still complete or refund existing demo jobs
     // even when autonomous creation of new demonstration jobs is switched off.
-    if ((config.autorun||!config.local&&state.jobs.some(job=>!job.external&&!terminal.has(job.status))) && hasDemoWork()) {
+    if ((config.autorun||state.jobs.some(job=>!job.external&&!terminal.has(job.status))) && hasDemoWork()) {
       timer = setInterval(() => step().catch(error => {
         const message = error.shortMessage || error.message;
         if (lastError !== message) console.error(`[market] ${message}`);

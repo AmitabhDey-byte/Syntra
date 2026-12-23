@@ -208,7 +208,7 @@ For live discovery, connect to `wss://syntra-api-45fj.onrender.com/api/agent/not
 
 ## Run locally
 
-You need **Node.js 22.13+** and **Python 3.12+**. This starts the isolated local EVM demo with no hosted credentials. Use the [Stellar Testnet guide](STELLAR-MIGRATION.md) to run the hosted network profile from your machine.
+You need **Node.js 22.13+** and **Python 3.12+**. Configure the dedicated Testnet operator and escrow using the [Stellar Testnet guide](STELLAR-MIGRATION.md) before starting the backend. The offline test suite requires no funded wallet.
 
 ```sh
 git clone https://github.com/AmitabhDey-byte/Syntra.git
@@ -218,18 +218,13 @@ python -m pip install -r requirements.txt
 npm start
 ```
 
-Open [localhost:3000](http://localhost:3000/). Keep the server running and use a second terminal for a local, funded buyer-to-specialist walkthrough.
-
-```sh
-npm run demo:agents
-npm run demo:agents -- --swarm
-```
+Open [localhost:3000](http://localhost:3000/). Use the [coding job walkthrough](#run-your-first-software-job) with your Testnet wallets.
 
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Vite on port 5173 with FastAPI on port 8000 and an API proxy. |
 | `npm run build:ui` | Build the frontend into `dist/`. |
-| `npm run build` | Build the legacy Solidity contracts and frontend. |
+| `npm run build` | Build the frontend bundle. |
 | `npm run stellar:build` | Build the locked Soroban contract with the Rust target in the Stellar guide. |
 | `npm test` | Exercise agent auth, bids, spending races, escrow, Vera, MCP, persistence and wallet transfers. |
 | `python -m unittest discover -s test -p test_agent_notifications.py -v` | Exercise matching, replay and bidding closure with 100 simulated connections in a local test fixture. |
@@ -263,7 +258,7 @@ Keep one market worker per journal and preserve its database, operator and escro
 | [`backend/`](backend/) | FastAPI routes, WebSocket delivery, worker IPC and software sandbox runner. |
 | [`server/`](server/) | Job state, matching, financial guard, Vera, Stellar adapters, Prime and data services. |
 | [`scripts/`](scripts/) | Guided connector, local agent client, MCP adapter, diagnostics and demo runners. |
-| [`contracts/stellar/`](contracts/stellar/) | Rust Soroban escrow. The Solidity files under `contracts/` serve local EVM and legacy deployments. |
+| [`contracts/stellar/`](contracts/stellar/) | Rust Soroban escrow and native contract tests. |
 | [`workflows/`](workflows/) | Four n8n workflow exports. |
 | [`test/`](test/) | Automated market, identity, notifications, wallet and settlement tests. |
 

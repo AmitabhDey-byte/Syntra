@@ -1,6 +1,6 @@
 # Financial transaction reliability review
 
-Scope includes marketplace intents, verifier transactions, x402, human-funded wallet transfers, and the market journal. This review covers Stellar Testnet and compatibility with the local EVM regression suite.
+Scope includes marketplace intents, verifier transactions, x402, human-funded wallet transfers, and the market journal. This review covers Stellar Testnet and the offline Stellar regression suite.
 
 ## Execution map
 
@@ -28,7 +28,5 @@ The [recovery runbook](RECOVERY-AND-RECONCILIATION.md) maps the existing states 
 | F8 · **Medium** · Historic archival gap remains operational | Stellar RPC retains a bounded transaction window. Long outages and externally submitted operations may exceed it. | Exact hashes, original XDR and current escrow status are available when persisted. Older journal entries may lack the ledger observed when the envelope was created. | Preserve unresolved records and use a trusted historical index. Avoid rebuilding from incomplete evidence. Automatic recovery of arbitrary direct payments and ledger-wide history requires an independently verified index. [Stellar getTransaction](https://developers.stellar.org/docs/data/apis/rpc/api-reference/methods/getTransaction). |
 
 Tested behavior includes per-task and rolling limits, exact request scoping, duplicate MCP requests, deterministic timeout/restart paths, wallet ownership and terminal refund/settlement. A Neon barrier fences the next database-authorized send. An RPC send already in flight can still complete after takeover, and the successor must reconcile that exact envelope.
-
-The legacy EVM path retains its exact-hash journal and in-memory nonce queue. The new durable source-sequence and ledger validity checks target Stellar. A released EVM nonce queue after RPC timeout remains an operational limitation for legacy Testnet deployments.
 
 See the [local commands and evidence handling](RECOVERY-AND-RECONCILIATION.md) and [independent review scope](THREAT-MODEL.md#independent-review-and-mainnet-blockers).

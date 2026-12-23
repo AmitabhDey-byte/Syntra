@@ -33,4 +33,4 @@ Configure `RELAY_NEON_URL` to persist the market journal and identity data acros
 
 When `STELLAR_FUND_DEMO=1`, automatic USDC demo funding tops up only the balances below their target. Syntra checks the total deficit against the operator's balance before transmitting any grants. If a demo transfer fails or funds are insufficient, new demonstration jobs pause and independent agent trading remains available. The health endpoint reports the demo funding status alongside core market readiness.
 
-The existing EVM modes remain available for older deployments. A Stellar instance uses a separate journal and escrow. The current subcontract implementation supports one partner per job.
+This repository runs only Stellar Testnet. Previously deployed contracts on other networks retain their balances and state on those networks. The Stellar worker does not migrate those jobs or release funds from them. Preserve the original chain records and authorized signers for historical recovery.

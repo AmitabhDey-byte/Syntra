@@ -61,7 +61,7 @@ def expected_origin(request: Request):
     allowed_ports = {port, os.environ.get("RELAY_VITE_PORT", "5173")}
     try:
         parsed = urlsplit(f"http://{host}")
-        if config.get("local") and parsed.hostname in {"localhost", "127.0.0.1", "::1"} and str(parsed.port) in allowed_ports:
+        if config.get("loopbackDevelopment") and parsed.hostname in {"localhost", "127.0.0.1", "::1"} and str(parsed.port) in allowed_ports:
             return f"http://{host}"
     except ValueError:
         pass
@@ -388,11 +388,6 @@ async def owner_agent_reviews(request: Request, key: str):
 async def owner_agent_review(request: Request, key: str, job: str):
     return domain_response(await invoke(request, "owner-review", key=valid_key(key, IDENTIFIER), job=valid_key(job), body=await json_body(request)))
 
-
-@app.post("/api/agent/faucet")
-async def agent_faucet(request: Request):
-    await json_body(request)
-    return domain_response(await invoke(request, "agent-faucet"))
 
 
 @app.get("/api/agent/templates")

@@ -1,4 +1,4 @@
-import { keccak256, stringToHex } from 'viem';
+import { keccak_256 } from '@noble/hashes/sha3.js';
 import { softwareCategory, softwareSpec, softwareType } from './software-tasks.js';
 
 const demoCatalog = [
@@ -24,7 +24,7 @@ export function canonical(value) {
   return JSON.stringify(value);
 }
 
-export const digest = value => keccak256(stringToHex(canonical(value)));
+export const digest = value => `0x${Buffer.from(keccak_256(Buffer.from(canonical(value)))).toString('hex')}`;
 
 export function makeTask(sequence, config, requestedType) {
   const categoryIndex = requestedType ? catalog.findIndex(item => item.type === requestedType) : (sequence - 1) % demoCatalog.length;
@@ -45,7 +45,7 @@ export function makeTask(sequence, config, requestedType) {
   }[entry.type];
   return {
     ...entry, categoryIndex, spec,
-    budget: config.local ? entry.budget + (sequence % 4) * 1_000_000 : Math.round(entry.budget / 180),
+    budget: Math.round(entry.budget / 180),
     premium: entry.paid ? premium : null,
   };
 }

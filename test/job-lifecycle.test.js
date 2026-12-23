@@ -13,10 +13,11 @@ function fixture(){
   const job={external:true,key:'0x'+'a'.repeat(64),buyer:buyer.id,type:'dedupe',status:'open',budget:10000,deadline:Date.now()/1000+120,bids:[],transactions:{},title:'Deduplicate records',spec:{}};
   store.state.jobs.push(job);store.state.participants={buyer,worker};
   let onchain=1,receipt=null,broadcasts=0;
-  const chain={config:{externalTrading:true,local:true,stellar:false,dataPrice:100},supportsExternal:true,
+  const chain={config:{externalTrading:true,stellar:true,dataPrice:100},supportsExternal:true,
     participant:async()=>({external:true,specialist:true,buyer:false,suspended:false}),
     job:async()=>({status:onchain}),prepareExternal:async()=>({nonce:0,expiresAt:Date.now()+120000}),
     validateExternal:async()=>'0x'+'b'.repeat(64),receiptFor:async()=>receipt,
+    inspectEnvelope:async hash=>{const record=await chain.receiptFor(hash);return {receipt:record,status:record?'confirmed':'pending'};},
     sendExternal:async()=>{broadcasts++;},publicClient:{getTransactionCount:async()=>0n}};
   const registry={policy:async()=>({allowBuying:true,allowWorking:true,paused:false,maxBudget:100000,dailyLimit:100000,monthlyLimit:100000,approvalThreshold:null})};
   const market={recordExternal:(job,type,actor,message,details)=>store.state.events.push({job:job.key,type,actor,message,...details}),notify(){},updateBalances:async()=>{}};
@@ -31,7 +32,7 @@ test('closed jobs reject new bids and stale prepared bid submissions',async()=>{
   const prepared=await f.engine.prepare(f.worker,f.input);
   assert.equal(prepared.status,'prepared');
   f.job.status='settled';
-  await assert.rejects(f.engine.submit(f.worker,prepared.id,{rawTransaction:'0x1234'}),{status:409});
+  await assert.rejects(f.engine.submit(f.worker,prepared.id,{rawTransaction:'YWJj'}),{status:409});
   await assert.rejects(f.engine.prepare(f.worker,{...f.input,requestId:'new-closed-bid'}),{status:409});
   assert.equal(f.engine.action(f.worker,prepared.id).status,'expired');
   assert.equal(f.broadcasts(),0);
@@ -42,7 +43,7 @@ test('queued stale bids never broadcast and earlier receipts are recorded once a
   const f=fixture();
   const prepared=await f.engine.prepare(f.worker,f.input);
   const intent=f.store.state.agentIntents[prepared.id];
-  Object.assign(intent,{status:'queued',raw:'0x1234',hash:'0x'+'b'.repeat(64),nextAttempt:Date.now()});
+  Object.assign(intent,{status:'queued',raw:'YWJj',hash:'0x'+'b'.repeat(64),nextAttempt:Date.now()});
   f.job.status='settled';
   await f.engine.pump();
   assert.equal(intent.status,'expired');
@@ -62,7 +63,7 @@ test('on-chain closing status overrides stale open journal and pending assignmen
   const f=fixture();
   const prepared=await f.engine.prepare(f.worker,f.input);
   f.setOnchain(4);
-  await assert.rejects(f.engine.submit(f.worker,prepared.id,{rawTransaction:'0x1234'}),{status:409});
+  await assert.rejects(f.engine.submit(f.worker,prepared.id,{rawTransaction:'YWJj'}),{status:409});
   assert.equal(f.broadcasts(),0);
   assert.equal(acceptsBids(f.store.state,f.job),false);
   f.job.biddingClosed=false;f.setOnchain(1);
@@ -76,7 +77,7 @@ test('the engine never broadcasts a signed bid if journal durability fails',asyn
   const f=fixture();
   const prepared=await f.engine.prepare(f.worker,f.input);
   const intent=f.store.state.agentIntents[prepared.id];
-  Object.assign(intent,{status:'queued',raw:'0x1234',hash:'0x'+'b'.repeat(64),nextAttempt:Date.now()});
+  Object.assign(intent,{status:'queued',raw:'YWJj',hash:'0x'+'b'.repeat(64),nextAttempt:Date.now()});
   f.store.flush=async()=>{throw new Error('Neon unavailable');};
   await f.engine.pump();
   assert.equal(f.broadcasts(),0);
@@ -89,7 +90,7 @@ test('concurrent wallets can bid with the same request string without sharing an
   t.after(()=>f.engine.stop());
   const peer={...f.worker,id:'peer',address:'0x'+'3'.repeat(40)};
   f.store.state.participants[peer.id]=peer;
-  const hashOf=raw=>`0x${raw.slice(2).padStart(64,'0')}`;
+  const hashOf=raw=>`0x${Buffer.from(raw,'base64').toString('hex').padStart(64,'0')}`;
   const receipts=new Map();
   f.chain.validateExternal=async raw=>hashOf(raw);
   f.chain.receiptFor=async hash=>receipts.get(hash);
@@ -105,8 +106,8 @@ test('concurrent wallets can bid with the same request string without sharing an
   ]);
   assert.notEqual(first.id,second.id);
   await Promise.all([
-    f.engine.submit(f.worker,first.id,{rawTransaction:'0x01'}),
-    f.engine.submit(peer,second.id,{rawTransaction:'0x02'}),
+    f.engine.submit(f.worker,first.id,{rawTransaction:'AQ=='}),
+    f.engine.submit(peer,second.id,{rawTransaction:'Ag=='}),
   ]);
   await f.engine.pump();
   for(const intent of Object.values(f.store.state.agentIntents))intent.nextAttempt=Date.now();

@@ -9,7 +9,6 @@ FROM node:22-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY contracts ./contracts
 COPY public ./public
 COPY scripts ./scripts
 COPY src ./src
@@ -31,7 +30,6 @@ RUN pip install --no-cache-dir -r requirements.txt \
 COPY --from=worker-deps /usr/local/bin/node /usr/local/bin/node
 COPY --from=worker-deps /app/node_modules ./node_modules
 COPY package.json ./
-COPY --from=build --chown=relay:relay /app/artifacts ./artifacts
 COPY --from=stellar-contract --chown=relay:relay /build/target/wasm32v1-none/release/syntra_escrow.wasm ./artifacts/syntra_escrow.wasm
 COPY --from=build --chown=relay:relay /app/dist ./dist
 COPY --chown=relay:relay backend ./backend

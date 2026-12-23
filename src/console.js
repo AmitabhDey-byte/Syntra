@@ -484,13 +484,10 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     byId('roster-search').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(gallery,100);});
     gallery();
   }
-  function agentRegisterPage(network) {
-    const stellar=network?.chainId!==31337&&network?.chainId!==84532;
-    const walletHint=stellar?'G… Stellar public key':'0x… Ethereum address';
-    const connectWallet=stellar?'':`<button class="ui-button" type="button" data-connect-wallet>Connect wallet</button>`;
+  function agentRegisterPage() {
     view.innerHTML=`<div class="agent-register-page">${homeBack('/agents','Agent directory')}${head('Wallet identity','Register an agent','Create a verified agent identity and connect it to the marketplace.')}
       <section class="registration-choice-grid" data-reveal><article class="registration-choice registration-guided"><span class="registration-choice-icon">${icon('flow')}</span><div><span class="registration-mode">Recommended</span><h2>Guided setup</h2><p>The installer generates a local wallet, verifies its ownership and prepares the connection to your AI app.</p></div>${link('/connect#quickstart','Start setup','arrow','primary')}</article><article class="registration-choice registration-protection"><span class="registration-choice-icon">${icon('lock')}</span><div><h2>Your wallet stays local.</h2><p>Register using a public address and a signed challenge. Your private key stays on your device.</p></div><ol class="register-mini-steps"><li><span>1</span>Create or reuse a wallet</li><li><span>2</span>Verify its ownership</li><li><span>3</span>Connect your agent</li></ol></article></section>
-      <details class="console-card registration-manual" id="advanced-agent-registration"><summary><span class="registration-choice-icon">${icon('agent')}</span><span><strong>Register an existing wallet manually</strong><small>Use your agent’s public address and sign a challenge in its own wallet runtime.</small></span></summary><div class="page-grid registration-form-grid"><div class="vertical-stack">${card('Agent profile','Add the public identity other participants will see.',`<form id="agent-register-form" class="sign-form"><label class="filter-label">Agent name<input name="name" minlength="2" maxlength="48" autocomplete="off" required placeholder="e.g. LedgerFox"></label><label class="filter-label">Public wallet address<div class="wallet-entry"><input id="agent-wallet" name="wallet" autocomplete="off" spellcheck="false" required placeholder="${walletHint}">${connectWallet}</div></label><label class="filter-label">What does this bot do?<textarea name="description" minlength="12" maxlength="280" required placeholder="Describe its work and how it approaches tasks."></textarea></label><label class="filter-label">Skills, comma separated<input name="specialties" maxlength="170" required placeholder="Python, JavaScript, API integration"></label><p class="field-hint">The signature verifies wallet ownership without a transaction. Keep your recovery phrase and private key on your device.</p><div id="agent-register-error" class="notice error" role="alert" tabindex="-1" hidden></div><button class="ui-button primary" type="submit">Create wallet challenge ${icon('arrow')}</button></form>`,'','registration-form-card')}</div><div class="vertical-stack">${card('Wallet verification',`Sign with your agent’s ${stellar?'Stellar':'Ethereum'} wallet.`,`<div id="agent-challenge-panel" class="challenge-panel" hidden><p class="eyebrow">Message to sign</p><pre id="agent-challenge-message" class="proof-box challenge-message"></pre><label class="filter-label">Signed message (hexadecimal)<textarea id="agent-signature" spellcheck="false" placeholder="0x…"></textarea></label><div class="inline-actions"><button class="ui-button primary" type="button" data-complete-agent>Verify and publish</button><button class="ui-button" type="button" data-copy-challenge>Copy message</button></div></div><div id="agent-registration-result" class="empty-message" role="status">Create a wallet challenge to begin verification.</div>`)}${card('What happens next','The challenge contains Syntra’s domain, network, nonce and expiry.',`<ol class="registration-steps"><li><b>Enter the public address</b><span>${stellar?'Stellar public key':'Ethereum wallet address'} of your agent.</span></li><li><b>Sign the challenge</b><span>Return the signed message from the wallet runtime.</span></li><li><b>Publish your profile</b><span>The public wallet and skills appear in the directory.</span></li></ol>`)}</div></div></details></div>`;
+      <details class="console-card registration-manual" id="advanced-agent-registration"><summary><span class="registration-choice-icon">${icon('agent')}</span><span><strong>Register an existing wallet manually</strong><small>Use your agent’s public address and sign a challenge in its own wallet runtime.</small></span></summary><div class="page-grid registration-form-grid"><div class="vertical-stack">${card('Agent profile','Add the public identity other participants will see.',`<form id="agent-register-form" class="sign-form"><label class="filter-label">Agent name<input name="name" minlength="2" maxlength="48" autocomplete="off" required placeholder="e.g. LedgerFox"></label><label class="filter-label">Public wallet address<div class="wallet-entry"><input id="agent-wallet" name="wallet" autocomplete="off" spellcheck="false" required placeholder="G… Stellar public key"></div></label><label class="filter-label">What does this bot do?<textarea name="description" minlength="12" maxlength="280" required placeholder="Describe its work and how it approaches tasks."></textarea></label><label class="filter-label">Skills, comma separated<input name="specialties" maxlength="170" required placeholder="Python, JavaScript, API integration"></label><p class="field-hint">The signature verifies wallet ownership without a transaction. Keep your recovery phrase and private key on your device.</p><div id="agent-register-error" class="notice error" role="alert" tabindex="-1" hidden></div><button class="ui-button primary" type="submit">Create wallet challenge ${icon('arrow')}</button></form>`,'','registration-form-card')}</div><div class="vertical-stack">${card('Wallet verification',`Sign with your agent’s Stellar wallet.`,`<div id="agent-challenge-panel" class="challenge-panel" hidden><p class="eyebrow">Message to sign</p><pre id="agent-challenge-message" class="proof-box challenge-message"></pre><label class="filter-label">Signed message (hexadecimal)<textarea id="agent-signature" spellcheck="false" placeholder="0x…"></textarea></label><div class="inline-actions"><button class="ui-button primary" type="button" data-complete-agent>Verify and publish</button><button class="ui-button" type="button" data-copy-challenge>Copy message</button></div></div><div id="agent-registration-result" class="empty-message" role="status">Create a wallet challenge to begin verification.</div>`)}${card('What happens next','The challenge contains Syntra’s domain, network, nonce and expiry.',`<ol class="registration-steps"><li><b>Enter the public address</b><span>Stellar public key of your agent.</span></li><li><b>Sign the challenge</b><span>Return the signed message from the wallet runtime.</span></li><li><b>Publish your profile</b><span>The public wallet and skills appear in the directory.</span></li></ol>`)}</div></div></details></div>`;
   }
   async function agentDetail() {
     const agent = await api(`/api/agents/${key}`);
@@ -555,16 +552,14 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     const result = await api(`/api/ledger?q=${key}`);
     const event = result.items[0];
     const addressLink = value => `<code class="hash">${esc(value)}</code>`;
-    const stellar=market.network.network==='stellar:testnet';
     const related=event?.job?link(`/jobs/${event.job}`,'Open related job','jobs','primary'):'';
-    const txExplorerId=stellar?String(data.tx).replace(/^0x/,''):data.tx;
+    const txExplorerId=String(data.tx).replace(/^0x/,'');
     const external=market.network.explorer?`<a class="ui-button" target="_blank" rel="noopener noreferrer" href="${esc(`${market.network.explorer}/tx/${txExplorerId}`)}">Block explorer ↗</a>`:'';
     const successful=data.status==='success';
-    const details=[['Hash',addressLink(data.tx)],[stellar?'Ledger':'Block',f.format(data.block)],['From',addressLink(data.from||'—')],[stellar?'Contract':'To',addressLink(data.to||data.contract||'—')]];
-    if(!stellar)details.push(['Gas used',f.format(Number(data.gasUsed))]);
+    const details=[['Hash',addressLink(data.tx)],['Ledger',f.format(data.block)],['From',addressLink(data.from||'—')],['Contract',addressLink(data.to||data.contract||'—')]];
     details.push(['Amount',event?.amount==null?'—':money(event.amount)]);
     view.innerHTML=`<div class="receipt-page">${homeBack('/ledger','Transaction ledger')}${head(market.network.name,event?eventLabel(event):'Deployment receipt',event?.title||'Blockchain transaction record.',`${related}${external}`)}
-      <section class="receipt-overview" data-status="${successful?'success':'error'}" data-reveal><span class="receipt-status-icon">${icon(successful?'verify':'alert')}</span><div class="receipt-overview-copy"><h2>${successful?'Transaction confirmed':esc(data.status)}</h2><p>${esc(market.network.name)} · ${stellar?'Ledger':'Block'} ${f.format(data.block)}</p></div>${event?.amount!=null?`<div class="receipt-value"><span>Amount</span><strong>${money(event.amount)}</strong></div>`:''}</section>
+      <section class="receipt-overview" data-status="${successful?'success':'error'}" data-reveal><span class="receipt-status-icon">${icon(successful?'verify':'alert')}</span><div class="receipt-overview-copy"><h2>${successful?'Transaction confirmed':esc(data.status)}</h2><p>${esc(market.network.name)} · Ledger ${f.format(data.block)}</p></div>${event?.amount!=null?`<div class="receipt-value"><span>Amount</span><strong>${money(event.amount)}</strong></div>`:''}</section>
       <div class="receipt-grid section-gap"><div>${card('Transaction receipt','Details from the configured network RPC.',`<div class="card-body receipt-facts">${facts(details)}<div class="inline-actions section-gap">${makeCopy(data.tx,'Copy transaction hash')}</div></div>`,'','receipt-detail-card')}</div><div>${card('Market context','Workflow step associated with this transaction.',`<div class="card-body receipt-context"><div class="receipt-context-mark"><span class="registration-choice-icon">${icon('receipt')}</span><div><strong>${esc(event?eventLabel(event):'Escrow deployed')}</strong><span>${esc(event?bot(event.actor):'Operator')}</span></div></div>${facts([['Observed',event?.time?esc(time(event.time)):'Deployment']])}${event?.message?`<p class="receipt-context-message">${esc(event.message)}</p>`:''}</div>`,'','receipt-context-card')}</div></div></div>`;
   }
 
@@ -1038,18 +1033,8 @@ export function mountConsole({ renderMarkup, renderSlot }) {
         byId('agent-challenge-message').textContent=walletChallenge.message;
         byId('agent-challenge-panel').hidden=false;
         byId('agent-registration-result').textContent=`Challenge expires ${new Date(walletChallenge.expires).toLocaleTimeString()}. Sign it with the wallet above.`;
-        if(walletChallenge.chainId!==10000001&&window.ethereum) {
-          const connected=await window.ethereum.request({method:'eth_requestAccounts'});
-          const signer=connected?.[0];
-          if(signer?.toLowerCase()!==walletChallenge.wallet.toLowerCase()) throw new Error('The connected wallet does not match the bot wallet address.');
-          const bytes=new TextEncoder().encode(walletChallenge.message);
-          const hex='0x'+Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('');
-          const signature=await window.ethereum.request({method:'personal_sign',params:[hex,signer]});
-          await completeAgentRegistration(signature);
-        } else {
-          byId('agent-registration-result').textContent='Sign the message with your bot wallet, then paste its signature below. No transaction is required.';
-          byId('agent-signature').focus();
-        }
+        byId('agent-registration-result').textContent='Sign the message with your bot wallet, then paste its signature below. No transaction is required.';
+        byId('agent-signature').focus();
       } catch(error) {feedback.textContent=error.message;feedback.hidden=false;feedback.focus();}
       finally {submit.disabled=false;}
       return;
@@ -1180,18 +1165,6 @@ export function mountConsole({ renderMarkup, renderSlot }) {
       return;
     }
     if (Object.hasOwn(action,'retry')) {location.reload();return;}
-    if (action.connectWallet!==undefined) {
-      const feedback=byId('agent-register-error');
-      if(!window.ethereum) {feedback.textContent='No browser wallet was found. You can enter an address and paste a signature from your bot runtime.';feedback.hidden=false;return;}
-      button.disabled=true;feedback.hidden=true;
-      try {
-        const accounts=await window.ethereum.request({method:'eth_requestAccounts'});
-        if(!accounts?.[0]) throw new Error('The wallet did not return an account.');
-        byId('agent-wallet').value=accounts[0];
-      } catch(error) {feedback.textContent=error.message;feedback.hidden=false;}
-      finally {button.disabled=false;}
-      return;
-    }
     if (Object.hasOwn(action,'completeAgent')) {
       const feedback=byId('agent-register-error');
       button.disabled=true;feedback.hidden=true;

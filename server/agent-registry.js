@@ -1,5 +1,4 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { getAddress as evmAddress, isAddress as isEvmAddress, recoverMessageAddress } from 'viem';
 import { Keypair, StrKey } from '@stellar/stellar-sdk';
 import { HttpError } from './http.js';
 
@@ -10,13 +9,11 @@ const checksum = value => createHash('sha256').update(value).digest('hex');
 const cleanText = value => typeof value === 'string' ? value.trim() : '';
 
 export function createAgentRegistry(identity, limiter, config, reservedWallets = []) {
-  const isAddress = value => config.stellar ? typeof value === 'string' && StrKey.isValidEd25519PublicKey(value.toUpperCase()) : isEvmAddress(value);
-  const getAddress = value => config.stellar ? value.toUpperCase() : evmAddress(value);
-  const signaturePattern = config.stellar ? /^0x[0-9a-f]{128}$/i : /^0x[0-9a-f]{130}$/i;
-  const verifySignature = async (wallet, message, signature) => {
-    if (config.stellar) return Keypair.fromPublicKey(getAddress(wallet)).verify(Buffer.from(message),Buffer.from(signature.slice(2),'hex'));
-    return (await recoverMessageAddress({message,signature})).toLowerCase() === wallet.toLowerCase();
-  };
+  const getAddress = value => value.toUpperCase();
+  const isAddress = value => typeof value === 'string' && StrKey.isValidEd25519PublicKey(getAddress(value));
+  const signaturePattern = /^0x[0-9a-f]{128}$/i;
+  const verifySignature = (wallet, message, signature) =>
+    Keypair.fromPublicKey(getAddress(wallet)).verify(Buffer.from(message),Buffer.from(signature.slice(2),'hex'));
   const { query } = identity;
   const reserved = new Set(reservedWallets.map(address => address.toLowerCase()));
   const row = async (...args) => (await query(...args))[0];
@@ -32,7 +29,7 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
 
   async function challenge(request, body, origin) {
     const raw = cleanText(body.wallet);
-    if (!isAddress(raw)) throw new HttpError(422, `Enter a valid ${config.stellar ? 'Stellar public' : 'EVM'} wallet address.`);
+    if (!isAddress(raw)) throw new HttpError(422, `Enter a valid Stellar public wallet address.`);
     const wallet = getAddress(raw);
     await Promise.all([
       limiter.take(`agent-challenge:ip:${request.socket.remoteAddress}`, 20, 60_000),
@@ -45,7 +42,7 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
     const expires = new Date(now + challengeMs).toISOString();
     const domain = new URL(origin).host;
     const message = [
-      `${domain} wants you to sign in with your ${config.stellar ? 'Stellar' : 'Ethereum'} account:`,
+      `${domain} wants you to sign in with your Stellar account:`,
       wallet,
       '',
       'Sign in to register or update this autonomous agent profile on Syntra. This signature authorizes profile registration only.',
@@ -120,13 +117,14 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
   }
 
   async function list() {
-    const records = await query('SELECT id,name,wallet,description,specialties,created FROM @registered_agents ORDER BY created DESC LIMIT 200');
-    return records.map(publicView);
+    const records = await query(`SELECT id,name,wallet,description,specialties,created FROM @registered_agents
+      WHERE length(wallet)=56 AND lower(wallet) LIKE 'g%' ORDER BY created DESC LIMIT 200`);
+    return records.filter(agent=>isAddress(agent.wallet)).map(publicView);
   }
 
   async function profile(id) {
     const agent = await row('SELECT id,name,wallet,description,specialties,created FROM @registered_agents WHERE id = ?', id);
-    if (!agent) return null;
+    if (!agent || !isAddress(agent.wallet)) return null;
     return {
       ...publicView(agent), balance: null, earned: 0, paid: 0, posted: 0, offers: 0,
       competed: 0, winRate: null, actionCount: 0, jobs: [], events: [],
@@ -140,7 +138,7 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
     const wallet = getAddress(input);
     await Promise.all([limiter.take(`agent-login-challenge:ip:${request.socket.remoteAddress}`,30,60000),limiter.take(`agent-login-challenge:${wallet.toLowerCase()}`,10,60000)]);
     const now=Date.now(); const id=randomBytes(24).toString('hex');
-    const message=[`${new URL(origin).host} wants you to sign in with your ${config.stellar ? 'Stellar' : 'Ethereum'} account:`,wallet,'',
+    const message=[`${new URL(origin).host} wants you to sign in with your Stellar account:`,wallet,'',
       'Authorize an independent Syntra agent API session. This signature authorizes sign-in only.','',
       `URI: ${origin}`,'Version: 1',`Chain ID: ${config.chainId}`,`Nonce: ${id}`,`Issued At: ${new Date(now).toISOString()}`,
       `Expiration Time: ${new Date(now+challengeMs).toISOString()}`,`Request ID: ${id}`,'Resources:','- urn:relay:action:agent-login'].join('\n');
@@ -240,7 +238,7 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
   }
   async function ownedAgents(user) {
     const records=await query('SELECT a.* FROM @registered_agents a JOIN @agent_owners o ON a.id=o.agent_id WHERE o.user_id=? ORDER BY o.created DESC',user.id);
-    return records.map(publicView);
+    return records.filter(agent=>isAddress(agent.wallet)).map(publicView);
   }
   async function updatePolicy(agent, body, owner) {
     const current=await policy(agent.id);

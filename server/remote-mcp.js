@@ -59,8 +59,6 @@ export async function handleRemoteMcp(args, dispatch) {
     ({ job }) => call('agent-evidence', { key: job }));
   tool('get_prime_status', 'Read Syntra Prime’s supervisor report and ranked recommendations.', {}, () => call('agent-prime'));
   tool('get_financial_status', 'Read your spending policy, reserved funds, rolling limits, risk flags and human approval requests.', {}, () => call('agent-financial'));
-  tool('claim_test_funds', 'Claim funds for the authenticated wallet on the local EVM demo.', {},
-    () => call('agent-faucet', { body: {} }), false);
 
   action('prepare_enroll', 'Prepare enrollment for buyer or specialist roles.', 'enroll', { roles: z.array(z.enum(['buyer','specialist'])).min(1).max(2) });
   action('prepare_approve_budget', 'Prepare the escrow token allowance.', 'approve', { amount: z.number().int().min(0).max(1_000_000_000) });

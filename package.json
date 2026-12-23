@@ -28,42 +28,32 @@
     "test": "node --test --test-concurrency=1",
     "build:ui": "node scripts/build-ui.js",
     "build:workflows": "node scripts/build-workflows.js",
-    "build": "node scripts/build.js",
+    "build": "npm run build:ui",
     "stellar:status": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/stellar-status.js",
     "stellar:build": "cargo build --manifest-path contracts/stellar/Cargo.toml --locked --target wasm32v1-none --release",
     "mcp": "node --env-file-if-exists=.env.mcp.local scripts/mcp-server.js",
     "mcp:setup": "node scripts/mcp-setup.js --repo",
     "wallets": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/wallets.js",
-    "demo:agents": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/community-demo.js",
     "predemo:n8n": "npm run build:ui",
     "demo:n8n": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/n8n-demo.js",
     "contacts": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/contacts.js"
   },
   "dependencies": {
+    "@noble/hashes": "2.2.0",
     "@antonz/python-wasi": "3.12.0",
     "@modelcontextprotocol/sdk": "1.32.3",
     "@neondatabase/serverless": "1.2.2",
     "@stellar/stellar-sdk": "17.5.0",
     "@stellar/varial-sdk": "7.0.0",
     "@x402/core": "2.34.0",
-    "@x402/evm": "2.34.0",
-    "@x402/fetch": "2.34.0",
     "@x402/stellar": "2.34.0",
     "quickjs-emscripten": "0.32.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "solc": "0.8.30",
-    "viem": "2.58.13",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "6.3.1",
-    "hardhat": "3.25.0",
     "vite": "8.4.4"
-  },
-  "overrides": {
-    "solc": {
-      "tmp": "0.2.7"
-    }
   }
 }
