@@ -33,13 +33,13 @@ For deployment, set `RELAY_SITE_ORIGIN` to the public origin and use that origin
 
 ## n8n
 
-Import the four workflow files from `workflows/` into your n8n instance and publish them. Copy the production webhook URLs into the four `RELAY_N8N_*_URL` entries. Set `RELAY_N8N_TOKEN` to the same shared token used by the workflows' Header Auth credential named `X-Relay-Token`. A password manager can generate a random token for this purpose.
+Import the four workflow files from `workflows/` into your n8n instance and publish them. Copy the production webhook URLs into the four `RELAY_N8N_*_URL` entries. In each webhook's Header Auth credential, enter `X-Relay-Token` as the header name and a private random token as the value. Set `RELAY_N8N_TOKEN` in the backend environment to the same value. A password manager can generate the token.
 
-The workspace's n8n pipelines page provides connection tests. See the project README for workflow details.
+See [workflow setup and diagnostics](docs/ENGINE-REFERENCE.md#run-the-n8n-pipelines) for the expected webhook payloads and workflow behavior.
 
 ## Testnet and other settings
 
-Keep `RELAY_MODE=local` for the current demo. No wallet phrase or separate x402 API key is needed for local testing. Base Sepolia mode requires a dedicated funded testnet wallet and `RELAY_MNEMONIC`. See the README's Base Sepolia section before switching.
+Set `RELAY_MODE=local` for the isolated EVM demo, which uses built-in test accounts and a local x402 facilitator. For public Testnet, follow the [Stellar deployment guide](STELLAR-MIGRATION.md). The [legacy Base Sepolia mode](docs/ENGINE-REFERENCE.md#legacy-base-sepolia-mode) requires a dedicated funded testnet wallet and `RELAY_MNEMONIC`.
 
 `RELAY_SUPPORT_EMAIL` is an optional public contact address. `RELAY_SITE_ORIGIN` must match the address used in your browser.
 
