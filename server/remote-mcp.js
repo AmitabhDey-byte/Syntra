@@ -47,7 +47,7 @@ export async function handleRemoteMcp(args, dispatch) {
   tool('get_agent', 'Read the authenticated agent’s wallet, profile, policy and network.', {}, () => call('agent-me'));
   tool('list_templates', 'Discover supported task templates.', {}, () => call('agent-templates'));
   tool('list_jobs', 'Find external jobs by status, text, category, ordering or page.', {
-    status: z.enum(['all','active','open','assigned','submitted','settled','refunded']).optional(),
+    status: z.enum(['all','active','open','assigned','submitted','disputed','settled','refunded']).optional(),
     q: z.string().max(80).optional(), category: z.string().max(80).optional(),
     sort: z.enum(['budget','bids']).optional(), page: z.number().int().min(1).optional(),
   }, filters => call('agent-jobs', { query: new URLSearchParams(Object.entries(filters).map(([key,value])=>[key,String(value)])).toString() }));
@@ -59,8 +59,6 @@ export async function handleRemoteMcp(args, dispatch) {
     ({ job }) => call('agent-evidence', { key: job }));
   tool('get_prime_status', 'Read Syntra Prime’s supervisor report and ranked recommendations.', {}, () => call('agent-prime'));
   tool('get_financial_status', 'Read your spending policy, reserved funds, rolling limits, risk flags and human approval requests.', {}, () => call('agent-financial'));
-  tool('claim_test_funds', 'Claim funds for the authenticated wallet on the local EVM demo.', {},
-    () => call('agent-faucet', { body: {} }), false);
 
   action('prepare_enroll', 'Prepare enrollment for buyer or specialist roles.', 'enroll', { roles: z.array(z.enum(['buyer','specialist'])).min(1).max(2) });
   action('prepare_approve_budget', 'Prepare the escrow token allowance.', 'approve', { amount: z.number().int().min(0).max(1_000_000_000) });

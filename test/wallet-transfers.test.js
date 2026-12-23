@@ -87,6 +87,11 @@ test('wallet funding and returns enforce ownership, the exact transaction and du
   await identity.query('UPDATE @wallet_transfers SET expires=? WHERE id=?',clock-3000,previous.id);
   assert.equal(await transfers.hasPendingReturn(agent.id),true);
   ledgerTime=clock;
+  sequence++;
+  // The index has advanced but a hash lookup can miss a payment. A consumed
+  // sequence must keep this row active until the receipt is recovered.
+  assert.equal((await transfers.returnStatus(agent,previous.id)).status,'prepared');
+  sequence--;
   assert.equal((await transfers.returnStatus(agent,previous.id)).status,'expired');
   assert.equal(await transfers.hasPendingReturn(agent.id),false);
   const returning=await transfers.prepareReturn(agent,cashOut);

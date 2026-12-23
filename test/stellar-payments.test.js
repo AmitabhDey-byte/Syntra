@@ -47,6 +47,69 @@ test('dispatcher caps fan-out at five and serializes the same wallet', async () 
   assert.equal(dispatcher.active, 0);
 });
 
+test('reconciliation restores accounting and the job projection after paid x402 state was checkpointed alone', async () => {
+  const store = openStore(null);
+  const operator = Keypair.random();
+  const index = Keypair.random();
+  const job = { key: 'job-payment', external: true, paid: true, worker: 'agent' };
+  const confirmed = { tx: 'ledger-settlement', block: 100, amount: 12, payer: 'wallet', state: 'settled', id: job.key };
+  store.state.paymentReservations = { [job.key]: confirmed };
+  let spent = 0, projections = 0, checkpoints = 0;
+  store.flush = async () => { checkpoints++; };
+  const chain = {
+    config: { dataPrice: 12, n8n: { cap: 100 } },
+    deployment: { token: 'test-token' },
+    accounts: { operator: { keypair: operator }, index: { address: index.publicKey() } },
+  };
+  const payments = makeStellarPayments(chain, store, '', () => job, async (actual, payment) => {
+    assert.equal(actual, job);
+    assert.equal(payment.tx, confirmed.tx);
+    projections++;
+  }, { spent(id, amount) { assert.equal(id, `x402:${job.key}`); assert.equal(amount, confirmed.amount); spent++; } });
+  assert.equal(payments.budgetSummary().pending, 1);
+  await payments.reconcilePending();
+  await payments.reconcilePending();
+  assert.deepEqual(job.payment, { tx: confirmed.tx, block: confirmed.block, amount: confirmed.amount, from: 'agent', to: 'index' });
+  assert.equal(spent, 1);
+  assert.equal(projections, 1);
+  assert.ok(checkpoints > 0);
+});
+
+test('x402 retains an unresolved signed charge and releases once the ledger proves non-inclusion', async () => {
+  const store = openStore(null);
+  const operator = Keypair.random();
+  const index = Keypair.random();
+  const job = { key: 'job-payment', external: true, paid: true, worker: 'agent' };
+  const held = { hash: 'signed-payment', raw: 'persisted-envelope', amount: 12, payer: 'wallet',
+    state: 'pending', id: job.key, firstLedger: 100, expiresAt: Date.now() - 1000 };
+  store.state.paymentReservations = { [job.key]: held };
+  let result = 'reconciliation-required', released = 0;
+  const chain = {
+    config: { dataPrice: 12, n8n: { cap: 100 } },
+    deployment: { token: 'test-token' },
+    accounts: { operator: { keypair: operator }, index: { address: index.publicKey() } },
+    async inspectEnvelope(hash, envelope) {
+      assert.equal(hash, held.hash);
+      assert.equal(envelope.firstLedger, 100);
+      return { status: result, receipt: null };
+    },
+    sendExternal() { assert.fail('An expired charge must never be broadcast.'); },
+  };
+  const payments = makeStellarPayments(chain, store, '', () => job, undefined, {
+    release(id) { assert.equal(id, `x402:${job.key}`); released++; },
+  });
+  await payments.reconcilePending();
+  assert.equal(held.state, 'pending');
+  assert.equal(released, 0);
+  result = 'expired';
+  await payments.reconcilePending();
+  await payments.reconcilePending();
+  assert.equal(held.state, 'released');
+  assert.equal(held.hash, 'signed-payment');
+  assert.equal(released, 1);
+  assert.equal(payments.budgetSummary().pending, 0);
+});
+
 test('Stellar MCP signs challenges with exactly 64 Ed25519 signature bytes', async () => {
   const key=Keypair.random();
   const {account}=readMcpConfig({SYNTRA_CHAIN_ID:'10000001',SYNTRA_AGENT_PRIVATE_KEY:key.secret()});
@@ -59,7 +122,8 @@ test('Stellar MCP signs challenges with exactly 64 Ed25519 signature bytes', asy
 
 test('live Stellar Testnet escrow, sponsored x402 and exact retry', { skip: process.env.STELLAR_LIVE_TEST !== '1', timeout: 300000 }, async () => {
   const config = getConfig({ RELAY_MODE:'stellar-testnet', STELLAR_OPERATOR_SECRET:Keypair.random().secret(),
-    STELLAR_ASSET_CONTRACT:Asset.native().contractId(Networks.TESTNET), STELLAR_ASSET_SYMBOL:'XLM', STELLAR_FUND_DEMO:'1' });
+    STELLAR_ASSET_CONTRACT:Asset.native().contractId(Networks.TESTNET), STELLAR_ASSET_SYMBOL:'XLM', STELLAR_FUND_DEMO:'1',
+    STELLAR_DISPUTE_PANEL:Array.from({length:3},()=>Keypair.random().publicKey()).join(',') });
   const store = openStore(null);
   const chain = await createStellarChain(config, store);
   const job = { key: '0x'+'a'.repeat(64), status:'assigned', worker:'cipher', paid:true, premium:[{value:1}], deadline: Math.floor(Date.now()/1000)+600 };

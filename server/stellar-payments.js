@@ -52,7 +52,8 @@ export class SwarmBudgetGuard {
       if(entry.state==='settled'&&entry.updated>Date.now()-day)spent+=entry.amount;
     }
     if(amount+reserved>balance||amount+reserved+spent>this.cap)return null;
-    const entry=this.entries[id]={id,payer,amount,state:'reserved',updated:Date.now()};this.store.save();return entry;
+    const prior=existing?.hash?[...(existing.prior||[]),{hash:existing.hash,reason:existing.releaseReason}]:existing?.prior;
+    const entry=this.entries[id]={id,payer,amount,state:'reserved',updated:Date.now(),...(prior&&{prior})};this.store.save();return entry;
   }
   mark(entry,state,extra={}){Object.assign(entry,extra,{state,updated:Date.now()});this.store.save();}
   release(entry){if(entry.state==='reserved'&&!entry.raw)this.mark(entry,'released');}
@@ -83,18 +84,51 @@ export function makeStellarPayments(chain,store,origin,findJob,onExternalPayment
   const walletFor=job=>job.external?store.state.participants?.[job.worker]?.address:chain.accounts[job.worker]?.address;
   const fingerprint=payload=>createHash('sha256').update(payload.payload.transaction).digest('hex');
 
-  async function finish(entry,receipt){guard.mark(entry,'settled',{tx:receipt.transactionHash,block:receipt.blockNumber});finance?.spent(`x402:${entry.id}`,entry.amount);return {success:true,network,transaction:receipt.transactionHash,payer:entry.payer};}
-  function release(entry){guard.release(entry);if(entry.state==='released')finance?.release(`x402:${entry.id}`);}
+  async function finish(entry,receipt){
+    if(receipt)guard.mark(entry,'settled',{tx:receipt.transactionHash,block:receipt.blockNumber});
+    if(!entry.tx||!Number.isSafeInteger(entry.block)||entry.block<=0)return fail('payment_requires_reconciliation');
+    if(!entry.finalized){
+      const job=findJob(entry.id);
+      if(!job||(job.payment&&job.payment.tx!==entry.tx))return fail('payment_requires_reconciliation');
+      finance?.spent(`x402:${entry.id}`,entry.amount);
+      if(job.external){
+        job.payment={tx:entry.tx,block:entry.block,amount:entry.amount,from:job.worker,to:'index'};
+        // The callback persists the event before awaiting account refresh.
+        const recorded=store.state.events.some(event=>event.type==='x402'&&event.job===entry.id&&event.tx===entry.tx);
+        if(onExternalPayment&&!recorded)await onExternalPayment(job,job.payment);
+      }
+      entry.finalized=true;
+      store.save();
+    }
+    await store.flush?.({requireWriter:true});
+    return {success:true,network,transaction:entry.tx,payer:entry.payer};
+  }
+  async function release(entry,reason){
+    if(reason)guard.mark(entry,'released',{raw:null,releaseReason:reason});
+    else guard.release(entry);
+    if(entry.state==='released'&&!entry.finalized){
+      finance?.release(`x402:${entry.id}`);
+      entry.finalized=true;
+      store.save();
+      await store.flush?.({requireWriter:true});
+    }
+  }
   async function reconcile(entry){
-    if(entry.state==='settled')return {success:true,network,transaction:entry.tx,payer:entry.payer};
+    if(entry.state==='settled')return finish(entry);
     if(!entry.raw||!entry.hash)return null;
-    let receipt=await chain.receiptFor(entry.hash);
-    if(receipt?.status==='success')return finish(entry,receipt);
-    if(receipt?.status==='reverted'){guard.mark(entry,'released',{raw:null,hash:null});finance?.release(`x402:${entry.id}`);return fail('payment_reverted');}
-    // Re-broadcast exactly the same signed transaction, never a new authorization.
-    if(Date.now()<entry.expiresAt){try{await chain.withWallet('operator',()=>chain.sendExternal(entry.raw));}catch{}return fail('payment_confirmation_pending');}
-    // Absence from RPC history can be ambiguous. Keep the reservation for review.
-    return fail('payment_requires_reconciliation');
+    const outcome=await chain.inspectEnvelope(entry.hash,entry);
+    if(outcome.status==='confirmed')return finish(entry,outcome.receipt);
+    if(outcome.status==='failed'||outcome.status==='expired'){
+      const reason=outcome.status==='failed'?'payment_reverted':'payment_expired';
+      await release(entry,reason);
+      return fail(reason);
+    }
+    if(outcome.status==='reconciliation-required'||Date.now()>=entry.expiresAt)return fail('payment_requires_reconciliation');
+    // Retransmit the exact envelope only while it can still be included.
+    try{await chain.withWallet('operator',()=>chain.sendExternal(entry.raw));}catch{
+      // Submission success remains unknown until the next exact-hash lookup.
+    }
+    return fail('payment_confirmation_pending');
   }
   async function settle(job,payload,payer){
     if(!payload?.payload?.transaction||payload.resource?.url!==quote(job).resource.url)return fail('authorization_does_not_match_job');
@@ -127,11 +161,12 @@ export function makeStellarPayments(chain,store,origin,findJob,onExternalPayment
     nonces[nonce]=job.key;store.save();
     await store.flush?.();
     return chain.withWallet('operator',async()=>{
+      try{await chain.requireWalletSequence('operator');}catch{return fail('payment_confirmation_pending');}
       const recordingSigner={...signer,signTransaction:async(...args)=>{
         const signed=await signer.signTransaction(...args);
         if(signed.signedTxXdr){
           const tx=TransactionBuilder.fromXDR(signed.signedTxXdr,Networks.TESTNET);
-          guard.mark(entry,'pending',{hash:`0x${Buffer.from(tx.hash()).toString('hex')}`,raw:signed.signedTxXdr,expiresAt:Number(tx.timeBounds.maxTime)*1000});
+          guard.mark(entry,'pending',{...await chain.captureEnvelope(tx),hash:`0x${Buffer.from(tx.hash()).toString('hex')}`,raw:signed.signedTxXdr});
           await store.flush?.({requireWriter:true});
         }
         return signed;
@@ -141,10 +176,10 @@ export function makeStellarPayments(chain,store,origin,findJob,onExternalPayment
       if(entry.hash){
         const receipt=await chain.receiptFor(entry.hash).catch(()=>null);
         if(receipt?.status==='success')return finish(entry,receipt);
-        if(receipt?.status==='reverted'){guard.mark(entry,'released',{raw:null,hash:null});finance?.release(`x402:${entry.id}`);return fail('payment_reverted');}
+        if(receipt?.status==='reverted'){await release(entry,'payment_reverted');return fail('payment_reverted');}
         return fail('payment_confirmation_pending');
       }
-      release(entry);return fail(result?.errorReason||'payment_not_broadcast');
+      await release(entry);return fail(result?.errorReason||'payment_not_broadcast');
     });
   }
   async function serve(key,header){
@@ -156,7 +191,6 @@ export function makeStellarPayments(chain,store,origin,findJob,onExternalPayment
     return dispatcher.dispatchSubtask(payer,async()=>{
       const result=await settle(job,payload,payer);
       if(!result.success)return {status:result.status||(result.errorReason.includes('pending')?503:402),body:{error:result.errorReason}};
-      if(job.external&&!job.payment){const receipt=await chain.receiptFor(result.transaction);job.payment={tx:result.transaction,block:Number(receipt.blockNumber),amount:config.dataPrice,from:job.worker,to:'index'};store.save();if(onExternalPayment)await onExternalPayment(job,job.payment);}
       return {status:200,body:{records:job.premium},headers:{'Payment-Response':encodePaymentResponseHeader(result)}};
     });
   }
@@ -166,19 +200,36 @@ export function makeStellarPayments(chain,store,origin,findJob,onExternalPayment
     const initial=await retryFetch(target,{});if(initial?.status!==402)throw new Error('Index did not issue a Stellar x402 quote.');
     const required=decodePaymentRequiredHeader(initial.headers.get('payment-required'));const terms=required.accepts?.[0];
     if(required.accepts.length!==1||!terms||terms.network!==network||terms.amount!==accepts.amount||terms.payTo!==accepts.payTo||terms.asset!==accepts.asset||required.resource?.url!==target)throw new Error('Index quote violates the configured payment policy.');
-    if(!job.authorization){const client=new x402Client().register(network,new ClientScheme(createBoundedStellarSigner(chain.accounts[job.worker].keypair.secret(),config.rpc),rpcConfig)).setSpendControls({allowedAssets:[{network,asset:terms.asset,maxAmountPerPayment:terms.amount}]});job.authorization=await client.createPaymentPayload(required);store.save();}
+    const previous=guard.entries[job.key];
+    const expiredAuthorization=previous?.releaseReason==='payment_expired'&&job.authorization?.payload?.transaction&&
+      fingerprint(job.authorization)===previous.fingerprint;
+    if(!job.authorization||expiredAuthorization){
+      const client=new x402Client()
+        .register(network,new ClientScheme(createBoundedStellarSigner(chain.accounts[job.worker].keypair.secret(),config.rpc),rpcConfig))
+        .setSpendControls({allowedAssets:[{network,asset:terms.asset,maxAmountPerPayment:terms.amount}]});
+      job.authorization=await client.createPaymentPayload(required);
+      store.save();
+    }
     const paid=await retryFetch(target,{headers:{'Payment-Signature':encodePaymentSignatureHeader(job.authorization),'X-Idempotency-Key':job.key}});
     if(!paid?.ok)throw new Error('Stellar x402 payment pending or rejected; existing authorization retained.');
     const result=decodePaymentResponseHeader(paid.headers.get('payment-response'));const receipt=await chain.receiptFor(result.transaction);
     if(receipt?.status!=='success')throw new Error('Stellar x402 settlement not confirmed.');
     return {data:(await paid.json()).records,payment:{tx:receipt.transactionHash,block:Number(receipt.blockNumber),amount:config.dataPrice,from:job.worker,to:'index'}};
   }
+  const needsReconciliation=entry=>entry.state==='reserved'||entry.state==='pending'||
+    ['settled','released'].includes(entry.state)&&!entry.finalized;
   async function reconcilePending(){
-    const entries=Object.values(guard.entries).filter(item=>item.state==='pending').sort((a,b)=>(a.lastReconciliation||0)-(b.lastReconciliation||0)).slice(0,5);
+    const entries=Object.values(guard.entries).filter(needsReconciliation).sort((a,b)=>(a.lastReconciliation||0)-(b.lastReconciliation||0)).slice(0,5);
     await Promise.allSettled(entries.map(entry=>dispatcher.dispatchSubtask(entry.payer,async()=>{
-      try{const result=await reconcile(entry);const job=findJob(entry.id);if(result?.success&&job?.external&&!job.payment){job.payment={tx:entry.tx,block:entry.block,amount:entry.amount,from:job.worker,to:'index'};store.save();if(onExternalPayment)await onExternalPayment(job,job.payment);}}
+      if(guard.entries[entry.id]!==entry||!needsReconciliation(entry))return;
+      try{
+        if(entry.state==='released'||entry.state==='reserved'&&!entry.raw)await release(entry);
+        else await reconcile(entry);
+      }
       finally{entry.lastReconciliation=Date.now();store.save();}
     })));
   }
-  return {serve,purchase,reconcilePending,budgetSummary:()=>guard.summary()};
+  return {serve,purchase,reconcilePending,budgetSummary:()=>({
+    ...guard.summary(),pending:Object.values(guard.entries).filter(needsReconciliation).length,
+  })};
 }

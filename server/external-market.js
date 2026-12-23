@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { parseEther } from 'viem';
 import { HttpError } from './http.js';
 import { catalog, customTaskSpec, digest, makeTask, mergeSwarm, swarmInputs, swarmTask, verify } from './work.js';
 import { evaluateSoftware, softwareType, validateSoftwareOutput } from './software-tasks.js';
 import { skillMatches } from './matching.js';
 import { acceptsBids,latestConfirmedBids } from './job-lifecycle.js';
+import { holdForDispute, reviewExpired } from './review-policy.js';
 
 const terminal = new Set(['settled', 'refunded', 'skipped']);
 const pending = new Set(['prepared', 'queued', 'broadcast', 'retrying']);
@@ -18,7 +18,6 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
   const { config } = chain;
   state.agentIntents ||= {};
   state.participants ||= {};
-  state.faucets ||= {};
   let running, timer, closed = false;
   let serial = Promise.resolve();
   let lastProgress = Date.now();
@@ -70,7 +69,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     let current;
     try{current=await chain.job(job.key);}catch{fail(503,'Could not verify the current on-chain bidding state.');}
     if(current.status!==1){
-      if(Number.isInteger(current.status)&&current.status>=2&&current.status<=5){
+      if(Number.isInteger(current.status)&&current.status>=2&&current.status<=6){
         job.biddingClosed=true;store.save();market.notify();
       }
       fail(409,'Bidding is closed on-chain for this job.');
@@ -281,7 +280,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       const financial=intent.financial || spendingRequest(intent.action,intent.job?getJob(intent.job):null,intent.payload,intent.requestId,intent.fingerprint);
       if(financial){await finance.reserve(agent.id,financial);intent.financial=financial;}
       const raw = input.rawTransaction;
-      if (typeof raw !== 'string' || !(config.stellar ? /^[a-zA-Z0-9+/]+={0,2}$/.test(raw) : /^0x[0-9a-fA-F]+$/.test(raw)) || raw.length > 12000) fail(422, 'Provide a signed serialized transaction for the configured network.');
+      if (typeof raw !== 'string' || !/^[a-zA-Z0-9+/]+={0,2}$/.test(raw) || raw.length > 12000) fail(422, 'Provide a signed serialized transaction for the configured network.');
       let hash;
       try { hash = await chain.validateExternal(raw, intent.transaction, agent.address); }
       catch { fail(422, 'The signed transaction does not match this wallet and prepared action.'); }
@@ -298,8 +297,8 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     });
   }
 
-  function expire(intent) {
-    intent.status = 'expired'; intent.error = 'The unsigned action expired.';
+  function expire(intent,message='The unsigned action expired.') {
+    intent.status = 'expired'; intent.error = message;
     // Prepared transaction data was handed to a noncustodial wallet. Hold
     // monetary reservations until its on-chain execution window has ended and
     // the ledger has been checked, even if the wallet never called submit.
@@ -311,13 +310,22 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
 
   async function reconcileExpiredFinancial(intent) {
     const job=getJob(intent.job);
-    const bound=config.stellar?intent.transaction.expiresAt+30000:job.deadline*1000+2000;
+    const bound=intent.transaction.expiresAt;
     if(Date.now()<bound){intent.nextAttempt=bound;return;}
     const hash=intent.hash||intent.transaction.hash;
-    const receipt=hash&&await chain.receiptFor(hash);
+    const observation=hash?await chain.inspectEnvelope(hash,intent.transaction):null;
+    const receipt=observation?observation.receipt:hash&&await chain.receiptFor(hash);
     if(receipt?.status==='success'){
-      intent.hash=receipt.transactionHash;intent.financialUncertain=false;
-      await applyConfirmed(intent,receipt);return;
+      intent.hash=receipt.transactionHash;
+      await applyConfirmed(intent,receipt);
+      intent.financialUncertain=false;
+      store.save();
+      return;
+    }
+    if(receipt?.status!=='reverted'&&observation?.status!=='expired'){
+      intent.nextAttempt=Date.now()+30000;
+      store.save();
+      return;
     }
     const onchain=await chain.job(job.key);
     const swarm=intent.action==='offer-swarm'&&await chain.swarm(job.key);
@@ -385,10 +393,22 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
   }
 
   async function processIntent(intent) {
-    const mined = await chain.receiptFor(intent.hash);
+    const observation=await chain.inspectEnvelope(intent.hash,intent.transaction);
+    const mined=observation.receipt;
     if (mined) {
       if (mined.status === 'success') await applyConfirmed(intent,mined);
       else { intent.status='failed'; intent.error='The signed transaction reverted.'; if (intent.action==='post') { const job=state.jobs.find(item=>item.key===intent.job); if(job?.status==='preparing')job.status='skipped'; } if(intent.financial)finance.release(intent.financial.id);store.save(); }
+      return;
+    }
+    if(observation?.status==='expired'){
+      expire(intent,'The signed transaction expired without ledger inclusion.');
+      return;
+    }
+    if(observation&&(observation.status==='reconciliation-required'||Date.now()>=intent.transaction.expiresAt)){
+      intent.status='retrying';
+      intent.error='Awaiting sufficient ledger evidence for the signed transaction.';
+      intent.nextAttempt=Date.now()+30000;
+      store.save();
       return;
     }
     if(intent.action==='bid'){
@@ -402,13 +422,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       intent.status = 'broadcast'; intent.error = null;
     } catch (error) {
       intent.status = 'retrying'; intent.error = 'Awaiting transaction confirmation or RPC recovery.';
-      const nonce = await chain.publicClient.getTransactionCount({address:intent.address}).catch(()=>null);
-      if (nonce !== null && nonce > BigInt(intent.transaction.nonce)) { intent.status='failed'; intent.error='The wallet transaction sequence was consumed by another transaction.'; }
-      if (config.stellar && nonce !== null && nonce < BigInt(intent.transaction.nonce) && Date.now() > intent.transaction.expiresAt + 30000) {
-        intent.status='failed'; intent.error='The signed Stellar transaction expired before consuming its sequence.';
-      }
-      if(intent.status==='failed'&&intent.financial){intent.financialUncertain=true;intent.nextAttempt=Date.now();}
-      else if (intent.status==='failed' && intent.action==='post') { const job=state.jobs.find(item=>item.key===intent.job); if(job?.status==='preparing')job.status='skipped'; }
+
     }
     intent.nextAttempt=Date.now()+Math.min(30_000,1000*2**Math.min(intent.attempts,5)); store.save();
   }
@@ -421,35 +435,56 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     store.save();
   }
 
+  async function terminalReceipt(job,action,onchain){
+    if (onchain?.resolutionLedger) {
+      const receipt = await chain.disputeReceipt(job.key,onchain);
+      if (receipt?.status==='success') return receipt;
+      throw new HttpError(503,'The dispute decision awaits a confirmed Stellar receipt.');
+    }
+    const rejection=action==='refund'&&state.operations[`${job.key}:external:reject`];
+    const prior=rejection||state.operations[`${job.key}:external:${action}`];
+    const receipt=prior&&await chain.receiptFor(prior.hash);
+    if(receipt?.status==='success'&&receipt.transactionHash===prior.hash)return receipt;
+    throw new HttpError(503,`On-chain ${action==='settle'?'settlement':'refund'} awaits a confirmed journal receipt.`);
+  }
+
+  async function recordRefund(job,tx,amount,message='The external job expired and its remaining escrow was refunded.'){
+    job.status='refunded';
+    job.transactions.refund=tx.tx;
+    if(job.swarm)job.swarm.status='refunded';
+    record(job,'refunded','vera',message,{amount,...tx});
+    await market.updateBalances([job.buyer]);
+  }
+
+  async function recoverRefund(job,onchain) {
+    const receipt = await terminalReceipt(job,'refund',onchain);
+    return recordRefund(job,{tx:receipt.transactionHash,block:Number(receipt.blockNumber)},onchain.price||job.price||job.budget,
+      'A confirmed refund returned the remaining escrow to the buyer.');
+  }
+
   async function advanceJob(job) {
     if (job.status === 'preparing') return;
     const liveAction = Object.values(state.agentIntents).some(intent => intent.job === job.key && ['queued','broadcast','retrying'].includes(intent.status));
-    if (Date.now()/1000 >= job.deadline+2) {
-      const onchain = await chain.job(job.key);
-      if (onchain.status === 4) {
-        const prior = state.operations[`${job.key}:external:settle`];
-        if (prior) await market.finishExternal(job,await chain.receiptFor(prior.hash));
-        return;
-      }
-      if(liveAction && onchain.status!==({open:1,assigned:2,submitted:3}[job.status]))return;
-      const tx = await chain.escrow(`${job.key}:external:refund`,'vera','refundExpired',[job.key]);
-      const amount = job.status==='open'?job.budget:job.price; job.status='refunded'; job.transactions.refund=tx.tx;
-      if(job.swarm)job.swarm.status='refunded';
-      record(job,'refunded','vera','The external job expired and its remaining escrow was refunded.',{amount,...tx});
-      await market.updateBalances([job.buyer]); return;
-    }
+    const onchain=await chain.job(job.key);
+    const awaitingReview=['submitted','disputed'].includes(job.status);
+    if(onchain.status===4)return market.finishExternal(job,await terminalReceipt(job,'settle',onchain));
+    if(onchain.status===5)return recoverRefund(job,onchain);
     if (liveAction) return;
-    if (job.status !== 'submitted') return;
-    const onchain = await chain.job(job.key);
-    if(onchain.status===4){
-      const prior=state.operations[`${job.key}:external:settle`];
-      const receipt=prior&&await chain.receiptFor(prior.hash);
-      if(receipt?.status==='success')await market.finishExternal(job,receipt);
+    if (!awaitingReview && Date.now()/1000>=job.deadline+2 && [1,2].includes(onchain.status)) {
+      const tx=await chain.escrow(`${job.key}:external:refund`,'vera','refundExpired',[job.key]);
+      return recordRefund(job,tx,onchain.price||job.price||job.budget);
+    }
+    if (!awaitingReview) {
+      if ([3,6].includes(onchain.status)) throw new HttpError(503,'Stellar submitted work awaits journal reconciliation.');
       return;
     }
     const buyer=state.participants[job.buyer]?.address,worker=state.participants[job.worker]?.address;
-    if(onchain.status!==3||onchain.buyer?.toLowerCase()!==buyer?.toLowerCase()||onchain.worker?.toLowerCase()!==worker?.toLowerCase()||
+    if(![3,6].includes(onchain.status)||onchain.buyer?.toLowerCase()!==buyer?.toLowerCase()||onchain.worker?.toLowerCase()!==worker?.toLowerCase()||
       onchain.budget!==job.budget||onchain.price!==job.price||onchain.deadline!==job.deadline)throw new Error('On-chain escrow terms do not match the authorized market job.');
+    if (await holdForDispute(chain,store,job,onchain,`${job.key}:external:dispute`,record)) {
+      market.notify();
+      return;
+    }
     if(job.type===softwareType){
       if(job.spec.acceptanceCriteria.some(criterion=>criterion.kind==='manual')&&job.review?.proof!==job.proof)return;
       if(onchain.status!==3||onchain.specHash!==digest(job.spec)||onchain.proof!==digest(job.output)||onchain.proof!==job.proof)throw new Error('Software proof does not match its on-chain commitment.');
@@ -465,7 +500,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       throw new Error('Escrow contains an unrecognized subcontract.');
     }
     const tx = await chain.escrow(`${job.key}:external:settle`,'vera','settle',[job.key,job.proof]);
-    await market.finishExternal(job,{transactionHash:tx.tx,blockNumber:tx.block});
+    await market.finishExternal(job,{status:'success',transactionHash:tx.tx,blockNumber:tx.block});
     lastProgress = Date.now();
   }
 
@@ -488,26 +523,14 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       for (const intent of due) {
         try { await processIntent(intent); } catch { intent.nextAttempt=Date.now()+5000; store.save(); }
       }
-      const actionable = state.jobs.filter(job => job.external && !terminal.has(job.status) && job.status!=='preparing' && (job.status==='submitted' || Date.now()/1000>=job.deadline+2));
+      const actionable = state.jobs.filter(job => job.external && !terminal.has(job.status) && job.status!=='preparing' && (['submitted','disputed'].includes(job.status) || Date.now()/1000>=job.deadline+2));
       for (let i=0;i<Math.min(actionable.length,4);i++) {
         const job=actionable[jobCursor++%actionable.length];
-        try { await advanceJob(job); lastError=null; } catch { lastError = 'A verifier or expiry transaction could not complete. The engine will retry.'; }
+        try { await advanceJob(job); lastError=null; }
+        catch (error) { lastError = error instanceof HttpError ? error.message : 'A verifier or expiry transaction could not complete. The engine will retry.'; }
       }
     }).finally(()=>{running=null;});
     return running;
-  }
-
-  async function faucet(agent) {
-    if (!config.localFaucet || !enabled()) fail(403,'The faucet is available only on the private local test chain.');
-    await limiter.take(`agent-faucet:${agent.id}`,4,60_000);
-    return exclusive(async()=>{
-      if (!state.faucets[agent.address.toLowerCase()] && Object.keys(state.faucets).length>=config.externalMaxParticipants) fail(429,'Local faucet capacity reached.');
-      const key=agent.address.toLowerCase();
-      const claim=state.faucets[key] ||= {created:Date.now()}; store.save();
-      if (!claim.tokenTx) { claim.tokenTx=(await chain.token(`faucet:${key}:token`,'operator','mint',[agent.address,50_000_000n])).tx; store.save(); }
-      if (!claim.gasTx) { claim.gasTx=(await chain.transact(`faucet:${key}:gas`,'operator',{to:agent.address,value:parseEther('0.02')})).tx;store.save(); }
-      return {...claim,amount:50_000_000,gasEth:'0.02'};
-    });
   }
 
   function summary() {
@@ -531,11 +554,14 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     return exclusive(async()=>{
       await registry.requireOwner(user,agentId);
       const job=getJob(key);
-      if(job.type!==softwareType||job.buyer!==agentId||job.status!=='submitted'||job.deadline<=Date.now()/1000)fail(409,'This software job is not awaiting review.');
+      if(job.type!==softwareType||job.buyer!==agentId||job.status!=='submitted')fail(409,'This software job is not awaiting review.');
       const required=job.spec.acceptanceCriteria.filter(item=>item.kind==='manual').map(item=>item.id);
       if(!required.length||input.proof!==job.proof||!Array.isArray(input.acceptedCriteria)||input.acceptedCriteria.length!==required.length||
         !required.every(id=>input.acceptedCriteria.includes(id)))fail(422,'Accept every manual criterion using the exact submitted proof.');
       if(job.review?.proof===job.proof)return job.review;
+      const committed = await chain.job(job.key);
+      if (committed.status!==3 || committed.proof!==job.proof) fail(409,'This proof is no longer awaiting review on Stellar.');
+      if (reviewExpired(committed)) fail(409,'The Stellar review window has closed. This proof is eligible for dispute.');
       job.review={proof:job.proof,acceptedCriteria:required,approvedAt:Date.now()};
       record(job,'review-approved',agentId,'The linked human owner accepted the committed manual criteria.',{proof:job.proof});
       return job.review;
@@ -543,13 +569,13 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
   }
   async function reviews(user,agentId) {
     await registry.requireOwner(user,agentId);
-    return state.jobs.filter(job=>job.external&&job.buyer===agentId&&job.type===softwareType&&job.status==='submitted'&&
+    return state.jobs.filter(job=>job.external&&job.buyer===agentId&&job.type===softwareType&&job.status==='submitted'&&!reviewExpired(job)&&
       job.spec.acceptanceCriteria.some(item=>item.kind==='manual')&&!job.review).map(job=>market.detail(job.key,true));
   }
   const start=()=>{ if(!timer) { timer=setInterval(()=>{void pump();},1000).unref(); void pump(); } };
   async function stop(){closed=true;clearInterval(timer);await running;await serial.catch(()=>{});}
   return {prepare,submit,withMarketLock:exclusive,action:(agent,id)=>view(getIntent(agent,id)),actions:agent=>Object.values(state.agentIntents).filter(intent=>intent.agent===agent.id).slice(-100).reverse().map(view),
-    faucet,summary,start,stop,pump,workInput,review,reviews,templates:()=>catalog.map(({type,category,title,description,paid})=>({type,category,title,description,paid:!!paid,
+    summary,start,stop,pump,workInput,review,reviews,templates:()=>catalog.map(({type,category,title,description,paid})=>({type,category,title,description,paid:!!paid,
       ...(type===softwareType?{taskKinds:['development','bug-fix','code-review','testing','documentation','api-integration'],languages:['python','javascript','mixed'],
         requiredInputs:['taskKind','language','description','acceptanceCriteria'],acceptanceKinds:['file','contains','not-contains','sha256','json-equals','function','manual']}: {})}))};
 }

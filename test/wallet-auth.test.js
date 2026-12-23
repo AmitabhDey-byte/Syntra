@@ -115,6 +115,6 @@ test('parallel wallet sign-ins cannot create duplicate identities and expired or
 });
 
 test('wallet sign-in is limited to Stellar Testnet',async t=>{
-  const {auth}=await fixture(t,{...config,stellar:false,chainId:31337});
+  const {auth}=await fixture(t,{...config,chainId:10000002});
   await assert.rejects(auth.challenge(request(),{wallet:Keypair.random().publicKey(),mode:'sign-in'}),{status:404});
 });

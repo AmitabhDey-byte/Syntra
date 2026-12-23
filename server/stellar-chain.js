@@ -1,8 +1,8 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { setTimeout as delay } from 'node:timers/promises';
 import { Address, Asset, Contract, Horizon, Keypair, Networks, Operation, StrKey, TransactionBuilder, nativeToScVal, scValToNative, rpc, xdr } from '@stellar/stellar-sdk';
 import { agents } from './config.js';
+import { createStellarTransactions } from './stellar-transactions.js';
 
 const passphrase = Networks.TESTNET;
 const addr = value => new Address(value).toScVal();
@@ -54,24 +54,17 @@ export function stellarAccounts(secret) {
     createHmac('sha256', operator.rawSecretKey()).update(`syntra-stellar-testnet:${agent.id}`).digest()))])) };
 }
 
-export async function createStellarChain(config, store) {
+export async function createStellarChain(config, store, { deploymentOnly = false } = {}) {
   const server = new rpc.Server(config.rpc);
   const network = await server.getNetwork();
   if (network.passphrase !== passphrase) throw new Error('Configured Stellar RPC does not serve Testnet.');
   const accounts = stellarAccounts(config.stellarSecret);
-  const { deployment, operations } = store.state;
+  const {deployment}=store.state;
   if (deployment.operator && deployment.operator !== accounts.operator.address) throw new Error('Saved Stellar state belongs to a different operator.');
   if (deployment.token && deployment.token !== config.stellarAsset) throw new Error('Saved Stellar market has a different settlement asset.');
   deployment.operator = accounts.operator.address;
   deployment.token = config.stellarAsset;
-  const queues = new Map();
-
-  function exclusive(id, task) {
-    const next = (queues.get(id) || Promise.resolve()).catch(()=>{}).then(task);
-    queues.set(id,next);
-    next.finally(()=>{if(queues.get(id)===next)queues.delete(id);}).catch(()=>{});
-    return next;
-  }
+  const transactions=createStellarTransactions(server,store,accounts);
   async function ensureAccount(address) {
     try { return await server.getAccount(address); }
     catch (error) {
@@ -86,40 +79,7 @@ export async function createStellarChain(config, store) {
     const tx = new TransactionBuilder(account,{fee:'1000',networkPassphrase:passphrase}).addOperation(operation).setTimeout(120).build();
     return soroban ? server.prepareTransaction(tx) : tx;
   }
-  async function receiptFor(hash) {
-    const result = await server.getTransaction(hash.replace(/^0x/,''));
-    if (result.status === 'NOT_FOUND') return null;
-    const envelope = result.envelopeXdr;
-    let from = null;
-    try { if(envelope)from=TransactionBuilder.fromXDR(envelope.toXDR('base64'),passphrase).source; } catch {}
-    return { status: result.status === 'SUCCESS' ? 'success':'reverted', transactionHash:hash, blockNumber:result.ledger,
-      from, to:deployment.escrow || null, contractAddress:deployment.escrow || null, gasUsed:0n, returnValue:result.returnValue ? scValToNative(result.returnValue) : null };
-  }
-  async function sendExternal(raw) {
-    await store.flush?.({requireWriter:true});
-    const transaction=TransactionBuilder.fromXDR(raw,passphrase);
-    const hash=hex(transaction.hash());
-    const result=await server.sendTransaction(transaction);
-    if(!['PENDING','DUPLICATE'].includes(result.status))throw new Error(`Stellar RPC submission: ${result.status}`);
-    return hash;
-  }
-  async function transact(key,id,operation,soroban=true) {
-    return exclusive(id,async()=>{
-      let entry=operations[key];
-      if(!entry){
-        const tx=await build(accounts[id].address,operation,soroban); tx.sign(accounts[id].keypair);
-        entry=operations[key]={hash:hex(tx.hash()),raw:tx.toXDR()}; store.save();
-      }
-      let receipt=await receiptFor(entry.hash);
-      if(!receipt){
-        try{await sendExternal(entry.raw);}catch(error){receipt=await receiptFor(entry.hash);if(!receipt)throw error;}
-        for(let i=0;!receipt&&i<45;i++){await delay(1000);receipt=await receiptFor(entry.hash);}
-      }
-      if(!receipt)throw new Error(`Stellar transaction awaiting confirmation: ${entry.hash}`);
-      if(receipt.status!=='success')throw new Error(`Stellar transaction failed: ${entry.hash}`);
-      return {tx:receipt.transactionHash,block:receipt.blockNumber,address:receipt.returnValue,returnValue:receipt.returnValue};
-    });
-  }
+  const transact=(key,id,operation,soroban=true)=>transactions.transact(key,id,address=>build(address,operation,soroban));
   async function read(contract, fn, args) {
     const source=await server.getAccount(accounts.operator.address);
     const tx=new TransactionBuilder(source,{fee:'100',networkPassphrase:passphrase}).addOperation(new Contract(contract).call(fn,...args)).setTimeout(30).build();
@@ -137,7 +97,7 @@ export async function createStellarChain(config, store) {
     const map={post:()=>['post',[id,bytes(args[1]),amount(args[2]),u64(args[3])]],bid:()=>['bid',[id,amount(args[1])]],
       assign:()=>['assign',[id,addr(args[1]),amount(args[2])]],offerSwarm:()=>['offer_swarm',[id,addr(args[1]),amount(args[2])]],
       acceptSwarm:()=>['accept_swarm',[id]],submitSwarm:()=>['submit_swarm',[id,bytes(args[1])]],submit:()=>['submit',[id,bytes(args[1])]],
-      settle:()=>['settle',[id,bytes(args[1])]],refundExpired:()=>['refund_expired',[id]],
+      settle:()=>['settle',[id,bytes(args[1])]],openDispute:()=>['open_dispute',[id,bytes(args[1])]],refundExpired:()=>['refund_expired',[id]],
       enrollParticipant:()=>['enroll',[uint(args[0]),u64(args[1]),bytes(args[2])]]};
     const [name,values]=map[fn]();
     return new Contract(deployment.escrow).call(name,addr(actor),...values);
@@ -170,18 +130,41 @@ export async function createStellarChain(config, store) {
   if(config.stellarEscrow && deployment.escrow && config.stellarEscrow!==deployment.escrow)throw new Error('Configured Stellar escrow conflicts with persisted market.');
   if(config.stellarEscrow)deployment.escrow=config.stellarEscrow;
   if(!deployment.escrow){
+    if (!config.disputePanel) throw new Error('Configure STELLAR_DISPUTE_PANEL before deploying a new Stellar escrow.');
+    if (config.disputePanel.some(member=>Object.values(accounts).some(account=>account.address===member))) {
+      throw new Error('Dispute panel wallets must be separate from all market and service wallets.');
+    }
     const wasm=await readFile(new URL('../contracts/stellar/target/wasm32v1-none/release/syntra_escrow.wasm',import.meta.url))
       .catch(()=>readFile(new URL('../artifacts/syntra_escrow.wasm',import.meta.url)));
     const wasmHash=createHash('sha256').update(wasm).digest();
     await transact(`deploy:wasm:${wasmHash.toString('hex')}`,'operator',Operation.uploadContractWasm({wasm}));
     const role=title=>vector(agents.filter(agent=>agent.role===title).map(agent=>addr(accounts[agent.id].address)));
-    const args=[addr(deployment.token),addr(accounts.operator.address),bytes(accounts.operator.keypair.rawPublicKey()),addr(accounts.vera.address),role('Buyer'),role('Specialist')];
+    const args=[addr(deployment.token),addr(accounts.operator.address),bytes(accounts.operator.keypair.rawPublicKey()),addr(accounts.vera.address),
+      vector([role('Buyer'),role('Specialist')]),vector([vector(config.disputePanel.map(addr)),u64(config.reviewSeconds)])];
+    const policy = {panel:config.disputePanel,reviewSeconds:config.reviewSeconds};
+    if (deployment.pendingReviewPolicy && JSON.stringify(deployment.pendingReviewPolicy)!==JSON.stringify(policy)) {
+      throw new Error('Pending escrow deployment belongs to a different review policy.');
+    }
+    deployment.pendingReviewPolicy = policy;
+    store.save();
     const deployed=await transact('deploy:escrow','operator',Operation.createCustomContract({address:new Address(accounts.operator.address),wasmHash,salt:randomBytes(32),constructorArgs:args}));
     if(!StrKey.isValidContract(deployed.returnValue))throw new Error('Stellar deployment did not return a contract address.');
     deployment.escrow=deployed.returnValue;deployment.escrowTx=deployed.tx;store.save();
   }
   await read(deployment.escrow,'get_role',[addr(accounts.atlas.address)]);
+  if (config.disputePanel || deployment.reviewPolicy || deployment.pendingReviewPolicy) {
+    const [panel,period] = await read(deployment.escrow,'get_review_policy',[]);
+    const policy={panel,reviewSeconds:Number(period)};
+    const expected=config.disputePanel?{panel:config.disputePanel,reviewSeconds:config.reviewSeconds}:deployment.reviewPolicy || deployment.pendingReviewPolicy;
+    if (JSON.stringify(policy)!==JSON.stringify(expected)) throw new Error('The deployed escrow review policy differs from this market configuration.');
+    deployment.reviewPolicy=policy;
+    delete deployment.pendingReviewPolicy;
+  }
   deployment.swarmSupport=true;deployment.externalSupport=true;store.save();
+  if (deploymentOnly) {
+    await store.flush?.({requireWriter:true});
+    return { deployment };
+  }
   // Vera and Index are used by independent agents even with the demo paused.
   await prepareWallet('vera',{trustline:false});
   let indexReady=false;
@@ -196,14 +179,31 @@ export async function createStellarChain(config, store) {
     save:()=>store.save()});
   if(demoFunding.status==='paused')console.warn('[stellar demo funding paused]',JSON.stringify(demoFunding));
   else console.log('[stellar demo funding]',demoFunding.status);
-  return {config,accounts,deployment,balance,balanceAddress,token,escrow,receiptFor,sendExternal,withWallet:exclusive,close(){},supportsSwarm:true,supportsExternal:true,demoFunding,indexReady,
-    publicClient:{getTransactionReceipt:({hash})=>receiptFor(hash),getTransactionCount:async({address})=>BigInt((await server.getAccount(address)).sequenceNumber())},
+  return {config,accounts,deployment,balance,balanceAddress,token,escrow,...transactions,close(){},supportsSwarm:true,supportsExternal:true,demoFunding,indexReady,
+    async ledgerTime(){return Number((await server.getLatestLedger()).closeTime);},
+    async escrowBalanceStroops(){return BigInt(await read(deployment.token,'balance',[addr(deployment.escrow)]));},
+    publicClient:{getTransactionReceipt:({hash})=>transactions.receiptFor(hash),getTransactionCount:async({address})=>BigInt((await server.getAccount(address)).sequenceNumber())},
     async enrollment(address,roles,expires){const permit=vector([addr(deployment.escrow),addr(address),uint(roles),u64(expires)]).toXDR();return Buffer.from(accounts.operator.keypair.sign(permit)).toString('hex');},
     async participant(address){const r=Number(await read(deployment.escrow,'get_role',[addr(address)]));return {buyer:!!(r&1),specialist:!!(r&2),external:!!(r&4),suspended:!!(r&8)};},
-    async prepareExternal(address,contract,fn,args){const tx=await build(address,await operationFor(address,contract,fn,args));return {network:'stellar:testnet',chainId:config.chainId,xdr:tx.toXDR(),nonce:tx.sequence,expiresAt:Number(tx.timeBounds.maxTime)*1000,hash:hex(tx.hash())};},
+    async prepareExternal(address,contract,fn,args){const tx=await build(address,await operationFor(address,contract,fn,args));const {expiresAt,firstLedger}=await transactions.captureEnvelope(tx);return {network:'stellar:testnet',chainId:config.chainId,xdr:tx.toXDR(),nonce:tx.sequence,expiresAt,firstLedger,hash:hex(tx.hash())};},
     async validateExternal(raw,expected,address){const signed=TransactionBuilder.fromXDR(raw,passphrase);const unsigned=TransactionBuilder.fromXDR(expected.xdr,passphrase);
       if(signed.source!==address||hex(signed.hash())!==hex(unsigned.hash())||!signed.signatures.some(sig=>Keypair.fromPublicKey(address).verify(signed.hash(),sig.signature.value)))throw new Error('Signed Stellar transaction does not match prepared action.');return hex(signed.hash());},
-    async job(key){const j=await read(deployment.escrow,'get_job',[bytes(key)]);if(!j)return {status:0};return {buyer:j.buyer,worker:j.worker||null,budget:Number(j.budget),price:Number(j.price),deadline:Number(j.deadline),status:Number(j.status),specHash:hex(j.spec_hash),proof:hex(j.proof)};},
+    async job(key){const j=await read(deployment.escrow,'get_job',[bytes(key)]);if(!j)return {status:0};return {buyer:j.buyer,worker:j.worker||null,budget:Number(j.budget),price:Number(j.price),deadline:Number(j.deadline),status:Number(j.status),specHash:hex(j.spec_hash),proof:hex(j.proof),
+      reviewDeadline:Number(j.review_deadline||0),payVotes:Number(j.pay_votes||0),refundVotes:Number(j.refund_votes||0),resolutionLedger:Number(j.resolution_ledger||0)};},
+    async disputeReceipt(key,job) {
+      const startLedger=job.resolutionLedger;
+      const verdict=job.status===4?1:job.status===5?2:0;
+      if (!verdict || !Number.isSafeInteger(startLedger) || startLedger<=0) return null;
+      const topics=[xdr.ScVal.scvSymbol('ds_final'),bytes(key)].map(topic=>topic.toXDR('base64'));
+      const {events}=await server.getEvents({startLedger,endLedger:startLedger+1,filters:[{type:'contract',contractIds:[deployment.escrow],topics:[topics]}],limit:2});
+      const matching=events.filter(event=>event.contractId?.contractId()===deployment.escrow &&
+        event.ledger===startLedger && event.topic.length===topics.length &&
+        event.topic.every((topic,i)=>topic.toXDR('base64')===topics[i]) &&
+        scValToNative(event.value)===verdict && /^[a-f0-9]{64}$/i.test(event.txHash));
+      if (matching.length!==1) return null;
+      const receipt=await transactions.receiptFor(`0x${matching[0].txHash}`);
+      return receipt?.status==='success' && receipt.blockNumber===startLedger ? receipt : null;
+    },
     async swarm(key){const s=await read(deployment.escrow,'get_swarm',[bytes(key)]);return s ? {...s,fee:Number(s.fee),proof:hex(s.proof)}:null;},
   };
 }

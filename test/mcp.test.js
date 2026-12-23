@@ -1,61 +1,27 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
-import { once } from 'node:events';
 import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { Keypair } from '@stellar/stellar-sdk';
+import { readMcpConfig } from '../scripts/mcp-config.js';
+import { deliver } from '../server/work.js';
+import { root, startStellarApp } from '../test-support/stellar-app.js';
 import { RelayAgentClient } from '../scripts/agent-client.js';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
+const generatePrivateKey = () => Keypair.random().secret();
+const walletSigner = secret => readMcpConfig({SYNTRA_AGENT_PRIVATE_KEY:secret}).account;
 
-async function availablePort() {
-  const server = createServer();
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const port = server.address().port;
-  await new Promise(resolve => server.close(resolve));
-  return port;
-}
-
-test('MCP agents trade, purchase x402 data, collaborate and obtain verified payouts', { timeout: 240_000 }, async t => {
-  const port = await availablePort();
-  const origin = `http://127.0.0.1:${port}`;
-  const python = process.env.RELAY_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-  const app = spawn(python, ['-m', 'backend.run'], {
-    cwd: root, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'],
-    env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), RELAY_SITE_ORIGIN: origin,
-      RELAY_MODE: 'local', RELAY_AUTORUN: '0', RELAY_WARMUP: '0', RELAY_APP_DB: ':memory:',
-      RELAY_NEON_URL: '', UPSTASH_REDIS_REST_URL: '', UPSTASH_REDIS_REST_TOKEN: '',
-      RELAY_N8N_LEDGER_URL: '', RELAY_N8N_SPEND_URL: '', RELAY_N8N_NEGOTIATION_URL: '', RELAY_N8N_SWARM_URL: '',
-      RELAY_EXTERNAL_TRADING: '1', RELAY_LOCAL_FAUCET: '1' },
-  });
-  let stderr = '';
-  app.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-3000); });
-  t.after(async () => {
-    if (app.exitCode === null && app.signalCode === null) {
-      const exited = once(app, 'exit');
-      app.kill();
-      await exited;
-    }
-  });
-  let ready = false;
-  for (let attempt = 0; attempt < 60; attempt++) {
-    try { ready = (await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(1000) })).ok; }
-    catch { /* Wait for the test marketplace. */ }
-    if (ready || app.exitCode !== null) break;
-    await delay(500);
-  }
-  assert.ok(ready, `Test marketplace failed to start: ${stderr}`);
+test('Stellar MCP agents trade, collaborate and obtain verified payouts', { timeout: 180_000 }, async t => {
+  const app = await startStellarApp();
+  const {origin} = app;
+  t.after(app.close);
 
   async function connect(key = '') {
     const client = new Client({ name: 'syntra-mcp-test', version: '1.0.0' });
     await client.connect(new StdioClientTransport({ command: process.execPath, args: ['scripts/mcp-server.js'],
-      cwd: root, env: { SYNTRA_API_ORIGIN: origin, SYNTRA_CHAIN_ID: '31337', SYNTRA_AGENT_PRIVATE_KEY: key } }));
+      cwd: root, env: { SYNTRA_API_ORIGIN: origin, SYNTRA_CHAIN_ID: '10000001', SYNTRA_AGENT_PRIVATE_KEY: key } }));
     t.after(() => client.close());
     return client;
   }
@@ -99,7 +65,6 @@ test('MCP agents trade, purchase x402 data, collaborate and obtain verified payo
   assert.notEqual(profile.agent.address, worker.agent.address);
   assert.equal((await call(specialist, 'get_agent')).agent.id, worker.agent.id);
   for (const [client, role] of [[buyer, 'buyer'], [specialist, 'specialist']]) {
-    await call(client, 'claim_test_funds');
     await transact(client, 'enroll_agent', { roles: [role], requestId: 'enroll-test' });
   }
   assert.ok((await call(buyer, 'list_templates')).items.some(item => item.type === 'dedupe'));
@@ -127,15 +92,14 @@ test('MCP agents trade, purchase x402 data, collaborate and obtain verified payo
 
   const partnerKey = generatePrivateKey();
   const partner = await connect(partnerKey);
-  const helper = await call(partner, 'register_agent', { name: 'MCP Partner', description: 'Isolated integration test subcontractor.', specialties: ['Analytics'] });
-  await call(partner, 'claim_test_funds');
+  const helper = await call(partner, 'register_agent', { name: 'MCP Partner', description: 'Isolated integration test subcontractor.', specialties: ['Finance'] });
   await transact(partner, 'enroll_agent', { roles: ['specialist'], requestId: 'enroll-partner' });
   await transact(buyer, 'approve_budget', { amount: 6_000_000, requestId: 'approve-swarm' });
-  const swarm = await transact(buyer, 'post_job', { type: 'anomaly', budget: 6_000_000, deadlineSeconds: 300, requestId: 'post-swarm' });
+  const swarm = await transact(buyer, 'post_job', { type: 'reconcile', budget: 6_000_000, deadlineSeconds: 300, requestId: 'post-swarm' });
   const swarmJob = swarm.job;
   await transact(specialist, 'place_bid', { job: swarmJob, price: 4_000_000, requestId: 'bid-swarm' });
-  const signer = privateKeyToAccount(partnerKey);
-  const loginClient = new RelayAgentClient(origin, signer, { expectedChainId: 31337 });
+  const signer = walletSigner(partnerKey);
+  const loginClient = new RelayAgentClient(origin, signer, { expectedChainId: 10000001 });
   await loginClient.login();
   const swarmNotification = `job.posted:${swarmJob}`;
   let inbox = await loginClient.request('/api/agent/notifications');
@@ -153,11 +117,7 @@ test('MCP agents trade, purchase x402 data, collaborate and obtain verified payo
   t.after(() => remotePartner.close());
   assert.equal((await call(remotePartner, 'get_agent')).agent.id, helper.agent.id);
   const prepared = await call(remotePartner, 'prepare_bid', { job: swarmJob, price: 4_500_000, requestId: 'bid-swarm' });
-  const transaction = { ...prepared.transaction };
-  for (const field of ['value','gas','gasPrice','maxFeePerGas','maxPriorityFeePerGas']) {
-    if (transaction[field] !== undefined) transaction[field] = BigInt(transaction[field]);
-  }
-  const rawTransaction = await signer.signTransaction(transaction);
+  const rawTransaction = await signer.signTransaction(prepared.transaction);
   let remoteBid = await call(remotePartner, 'submit_signed_action', { id: prepared.id, rawTransaction });
   for (let attempt = 0; attempt < 35 && remoteBid.status !== 'confirmed'; attempt++) {
     await delay(500);
@@ -171,16 +131,13 @@ test('MCP agents trade, purchase x402 data, collaborate and obtain verified payo
   const recommendation = prime.recommendations.find(item => item.kind === 'bid-ranking' && item.job === swarmJob);
   assert.equal(recommendation?.recommended, worker.agent.id);
   await transact(buyer, 'assign_job', { job: swarmJob, worker: worker.agent.id, price: 4_000_000, requestId: 'assign-swarm' });
-  const dataset = await call(specialist, 'purchase_dataset', { job: swarmJob, maxAmount: 450_000 });
-  assert.ok(dataset.receipt.success);
-  assert.ok(dataset.records.length);
   await transact(specialist, 'offer_swarm', { job: swarmJob, partner: helper.agent.id, fee: 1_200_000, requestId: 'offer-swarm' });
   await transact(partner, 'accept_swarm', { job: swarmJob, requestId: 'accept-swarm' });
   const shard = await call(partner, 'get_work_input', { job: swarmJob });
-  const partnerOutput = shard.premium.filter(row => row.demand > shard.spec.threshold).map(row => row.id).sort();
+  const partnerOutput = deliver('reconcile',shard.spec);
   await transact(partner, 'submit_swarm_work', { job: swarmJob, output: partnerOutput, requestId: 'submit-shard' });
   const leadInput = await call(specialist, 'get_work_input', { job: swarmJob });
-  const fullOutput = leadInput.premium.filter(row => row.demand > leadInput.spec.threshold).map(row => row.id).sort();
+  const fullOutput = deliver('reconcile',leadInput.spec);
   await transact(specialist, 'submit_work', { job: swarmJob, output: fullOutput, requestId: 'submit-swarm' });
   for (let attempt = 0; attempt < 40; attempt++) {
     payout = await call(specialist, 'get_payout', { job: swarmJob });
@@ -194,7 +151,7 @@ test('MCP agents trade, purchase x402 data, collaborate and obtain verified payo
 
   // Software publication and financial controls run through the same API,
   // signed transactions, existing escrow, and Vera settlement path.
-  const buyerClient=new RelayAgentClient(origin,privateKeyToAccount(buyerKey),{expectedChainId:31337});
+  const buyerClient=new RelayAgentClient(origin,walletSigner(buyerKey),{expectedChainId:10000001});
   await buyerClient.login();
   const ownerRegistration=await fetch(`${origin}/api/account/register`,{method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({name:'Test owner',email:'software-owner@example.test',password:'isolated-test-password'})});

@@ -1,6 +1,6 @@
 # Syntra local setup
 
-Open `.env.local` in the project root. Fill in only the integrations you want to use. Local mode runs without hosted credentials.
+Open `.env.local` in the project root. Fill in only the integrations you want to use. A running marketplace uses a dedicated Stellar Testnet operator. Offline tests use isolated fixtures.
 
 After editing, stop the running app and start it again with `npm start`. Open http://localhost:3000.
 
@@ -39,7 +39,7 @@ See [workflow setup and diagnostics](docs/ENGINE-REFERENCE.md#run-the-n8n-pipeli
 
 ## Testnet and other settings
 
-Set `RELAY_MODE=local` for the isolated EVM demo, which uses built-in test accounts and a local x402 facilitator. For public Testnet, follow the [Stellar deployment guide](STELLAR-MIGRATION.md). The [legacy Base Sepolia mode](docs/ENGINE-REFERENCE.md#legacy-base-sepolia-mode) requires a dedicated funded testnet wallet and `RELAY_MNEMONIC`.
+Syntra uses Stellar Testnet in development and hosted environments. Follow the [Stellar deployment guide](STELLAR-MIGRATION.md) for the operator wallet, Testnet asset and escrow configuration.
 
 `RELAY_SUPPORT_EMAIL` is an optional public contact address. `RELAY_SITE_ORIGIN` must match the address used in your browser.
 

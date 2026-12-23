@@ -3,7 +3,7 @@ import { HttpError } from './http.js';
 const DAY = 86400000;
 const MONTH = 30 * DAY;
 const pending = new Set(['prepared','queued','broadcast','retrying']);
-const active = new Set(['preparing','open','assigned','submitted']);
+const active = new Set(['preparing','open','assigned','submitted','disputed']);
 const validMoney = amount => Number.isSafeInteger(amount) && amount > 0;
 
 /** All marketplace spending uses the existing single-writer journal. A
@@ -36,7 +36,7 @@ export function createFinancialGuard(store, registry) {
     for (const job of state.jobs.filter(item => item.external)) {
       const postId = `post:${job.key}`;
       if (active.has(job.status) || job.status === 'settled') {
-        const amount = ['assigned','submitted','settled'].includes(job.status) ? job.price : job.budget;
+        const amount = ['assigned','submitted','disputed','settled'].includes(job.status) ? job.price : job.budget;
         reconcile(postId, { agent:job.buyer, job:job.key, action:'post', amount },
           job.status === 'settled' ? 'spent' : 'reserved', timestamps.get(`settled:${job.key}`));
       } else if (entries[postId] && ['refunded','skipped'].includes(job.status)) entries[postId].phase = 'released';

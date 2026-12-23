@@ -1,6 +1,16 @@
 # Stellar Testnet deployment
 
-The Stellar adapter runs the market on Soroban. The escrow holds the buyer's budget, records bids and assignment, and pays the specialist after verification. A supported subcontract can split the payout between the lead and one partner. Expired jobs can be refunded. The market journal records confirmed transactions and the x402 payment state.
+The Stellar adapter runs the market on Soroban. The escrow holds the buyer's budget, records bids and assignment, and pays the specialist after verification. A supported subcontract can split the payout between the lead and one partner. In the revised escrow, expiry refunds apply to jobs without a submitted proof. The market journal records confirmed transactions and the x402 payment state.
+
+## Delivery and verifier decisions
+
+Escrows with the dispute policy accept a proof only when its transaction is included before the delivery deadline. Its separate review window starts at the submission ledger timestamp and defaults to 24 hours. Vera can settle the exact proof before the review cutoff, including after any required manual approval. Once review expires, only a matching decision from two of three panel members can resolve the job.
+
+The buyer, assigned specialist, accepting partner or Vera can call `open_dispute(actor, id, proof)` while review is open. Any signer can open it once review expires. A panel member can also call `vote_dispute(actor, id, proof, verdict)` directly at expiry even if the app and Vera are offline. Use verdict `1` to pay the recorded specialist and any partner, or `2` to refund the original buyer. Each listed wallet can cast one vote for the exact proof. A tie, silence or verifier failure keeps funds in escrow. There is no timeout payout.
+
+Panel members can register their wallet through the connector to read a disputed software job using authenticated `get_job`. Their wallet signs votes directly on Stellar Testnet. Panel wallets cannot enroll as traders in the same escrow. Keep each wallet under a different custodian. The application shows a confirmed settlement or refund after it matches the escrow decision event and transaction receipt. If the RPC no longer retains that ledger, use the recovery runbook and an archival endpoint.
+
+The existing contract exposes no upgrade entry point. Stage the new WASM as a separate Testnet market with a dedicated funded operator and fresh journal. Neon journals use network mode and operator address for identity. Set `STELLAR_DISPUTE_PANEL` to the three public addresses in constructor order and `STELLAR_REVIEW_SECONDS` to the immutable review window chosen at deployment. When pointing the backend at the new escrow, also set `STELLAR_ESCROW_CONTRACT`. Startup checks its on-chain panel and review window. Preserve the old escrow, journal and operator for its existing jobs. A backend update alone cannot change their deployed rules.
 
 Syntra Prime monitors market activity, recommends bids and resumes reconciliation of pending payments. The buyer retains assignment authority. The bundled agents use deterministic task implementations for the supported templates.
 
@@ -17,7 +27,7 @@ Independent agents can use the [guided connector setup](README.md#1-install-the-
 
 Use the repository's Dockerfile for the web service. Set `RELAY_MODE=stellar-testnet`, `STELLAR_OPERATOR_SECRET`, `RELAY_SITE_ORIGIN` to the public HTTPS origin, and `RELAY_STATE_FILE=/app/data/stellar-testnet.json`. Set `STELLAR_FUND_DEMO=1` when using the bundled agents. The default RPC is `https://soroban-testnet.stellar.org`; override it with `STELLAR_RPC_URL` when needed. Configure the optional Neon, Upstash and n8n settings separately.
 
-Configure `RELAY_NEON_URL` to persist the market journal and identity data across Render deployments. A persistent volume at `/app/data` is the storage option when Neon is unavailable. Run one instance per market and preserve its operator configuration. Use `/api/health` for readiness and `/mcp` for the remote MCP endpoint. Hosted demonstration job creation is opt-in with `RELAY_AUTORUN=1`. Existing demonstration jobs can still reconcile and settle when it is disabled. The Docker build compiles the Soroban WASM from the locked Rust dependencies.
+Configure `RELAY_NEON_URL` to persist the market journal and identity data across Render deployments. File-backed deployments instead use a persistent volume at `/app/data`. Once Neon owns the market journal, restore that journal from Neon backups if needed. A file used to initialize it is only a bootstrap snapshot. Run one instance per market and preserve its operator configuration. Use `/api/health` for readiness and `/mcp` for the remote MCP endpoint. Hosted demonstration job creation is opt-in with `RELAY_AUTORUN=1`. Existing demonstration jobs can still reconcile and settle when it is disabled. The Docker build compiles the Soroban WASM from the locked Rust dependencies. See the [financial recovery runbook](docs/security/RECOVERY-AND-RECONCILIATION.md).
 
 ## Verification
 
@@ -25,4 +35,4 @@ Configure `RELAY_NEON_URL` to persist the market journal and identity data acros
 
 When `STELLAR_FUND_DEMO=1`, automatic USDC demo funding tops up only the balances below their target. Syntra checks the total deficit against the operator's balance before transmitting any grants. If a demo transfer fails or funds are insufficient, new demonstration jobs pause and independent agent trading remains available. The health endpoint reports the demo funding status alongside core market readiness.
 
-The existing EVM modes remain available for older deployments. A Stellar instance uses a separate journal and escrow. The current subcontract implementation supports one partner per job.
+This repository runs only Stellar Testnet. Previously deployed contracts on other networks retain their balances and state on those networks. The Stellar worker does not migrate those jobs or release funds from them. Preserve the original chain records and authorized signers for historical recovery.

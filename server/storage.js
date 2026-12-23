@@ -1,107 +1,197 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { HttpError } from './http.js';
 
-export function openStore(file) {
-  const fresh = { protocol: 1, seq: 0, jobs: [], events: [], operations: {}, wallets: {}, deployment: {} };
-  let state = fresh;
-  if (file) {
-    try {
-      state = JSON.parse(readFileSync(file, 'utf8'));
-      if (state.protocol !== fresh.protocol) throw new Error('Unsupported market state version.');
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
-    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+const unavailable = () => new HttpError(503, 'The persistent market journal is unavailable. Financial actions are temporarily paused.');
+const freshState = () => ({ protocol: 1, seq: 0, jobs: [], events: [], operations: {}, wallets: {}, deployment: {} });
+const record = value => value && typeof value === 'object' && !Array.isArray(value);
+
+function parseState(payload) {
+  let state;
+  try { state = JSON.parse(payload); }
+  catch { throw new Error('Invalid market journal JSON.'); }
+  if (state?.protocol !== 1 || !Number.isSafeInteger(state.seq) || state.seq < 0 ||
+      !Array.isArray(state.jobs) || !Array.isArray(state.events) ||
+      !record(state.operations) || !record(state.wallets) || !record(state.deployment)) {
+    throw new Error('Invalid market journal or unsupported version.');
   }
+  return state;
+}
+
+function readState(file) {
+  if (file) {
+    try { return parseState(readFileSync(file, 'utf8')); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+  return freshState();
+}
+
+function fileWriter(file) {
+  // SQLite's native file lock is released on exit, including an unclean shutdown.
+  // Keep the lock in a separate, stable file because the JSON inode is replaced.
+  const lock = new DatabaseSync(`${file}.writer.sqlite`);
+  try {
+    lock.exec('BEGIN IMMEDIATE');
+    return lock;
+  } catch (error) {
+    lock.close();
+    if (error.errcode === 5) throw new Error('The market journal is already open by another process.', { cause: error });
+    throw error;
+  }
+}
+
+function replaceCheckpoint(file, payload) {
+  const next = `${file}.${randomUUID()}.next`;
+  try {
+    writeFileSync(next, payload, { mode: 0o600, flag: 'wx', flush: true });
+    renameSync(next, file);
+    // Node cannot open a directory for syncing on Windows.
+    if (process.platform !== 'win32') {
+      const parent = openSync(dirname(file), 'r');
+      try { fsyncSync(parent); } finally { closeSync(parent); }
+    }
+  } catch (error) {
+    try { rmSync(next, { force: true }); } catch { /* Preserve the checkpoint error. */ }
+    throw error;
+  }
+}
+
+export function openStore(file) {
+  let writer;
+  if (file) {
+    file = resolve(file);
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    file = join(realpathSync(dirname(file)), basename(file));
+    try { file = realpathSync(file); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    writer = fileWriter(file);
+  }
+  let state;
+  try { state = readState(file); }
+  catch (error) { writer?.close(); throw error; }
+  let healthy = true;
+  let closed = false;
   return {
     state,
-    storage:file?'file':'memory',
-    healthy:true,
-    async flush(){},
-    async close(){},
+    storage: file ? 'file' : 'memory',
+    get healthy() { return healthy && !closed; },
+    async flush() {
+      if (!healthy || closed) throw unavailable();
+    },
+    async close() {
+      if (closed) return;
+      closed = true;
+      writer?.close();
+    },
     save() {
+      if (closed) throw unavailable();
       if (!file) return;
-      const next = `${file}.${process.pid}.next`;
-      writeFileSync(next, JSON.stringify(state), { mode: 0o600 });
-      renameSync(next, file);
+      healthy = false;
+      replaceCheckpoint(file, JSON.stringify(state));
+      healthy = true;
     },
   };
 }
 
-/** Keep the existing journal format and durable local checkpoint while using
- * Neon as the authoritative deployed copy. A new worker claims the journal
- * with a new writer token, fencing off stale writers during rolling deploys.
- * Flush barriers are required before issuing or broadcasting transactions. */
-export async function openNeonStore(identity,file,id){
-  const local=openStore(file);
-  const {state}=local;
-  const {query}=identity;
-  const writer=randomUUID();
-  const [claimed]=await query(`INSERT INTO @market_journals (id,state,revision,writer,updated)
-    VALUES (?,?,0,?,?) ON CONFLICT(id) DO UPDATE SET writer=excluded.writer
-    RETURNING state,revision`,id,JSON.stringify(state),writer,Date.now());
-  if(!claimed)throw new Error('Could not acquire the persistent market journal.');
-  const restored=JSON.parse(claimed.state);
-  if(restored?.protocol!==1||!Array.isArray(restored.jobs)||!Array.isArray(restored.events)||!restored.operations||!restored.deployment)
-    throw new Error('Invalid persistent market journal.');
-  for(const key of Object.keys(state))delete state[key];
-  Object.assign(state,restored);
-  local.save();
-  let revision=Number(claimed.revision),generation=0,committed=0,running,fenced=false,healthy=true;
-  const unavailable=()=>new HttpError(503,'The persistent market journal is unavailable. Financial actions are temporarily paused.');
+/** Neon owns the deployed journal. Existing file data can bootstrap a new row.
+ * Active Neon workers never write that file because it cannot carry DB fencing. */
+export async function openNeonStore(identity, file, id) {
+  const { query } = identity;
+  const writer = randomUUID();
+  let [claimed] = await query('UPDATE @market_journals SET writer=? WHERE id=? RETURNING state,revision', writer, id);
+  if (!claimed) {
+    [claimed] = await query(`INSERT INTO @market_journals (id,state,revision,writer,updated)
+      VALUES (?,?,0,?,?) ON CONFLICT(id) DO UPDATE SET writer=excluded.writer
+      RETURNING state,revision`, id, JSON.stringify(readState(file)), writer, Date.now());
+  }
+  if (!claimed) throw new Error('Could not acquire the persistent market journal.');
+  const state = parseState(claimed.state);
+  let revision = Number(claimed.revision);
+  if (!Number.isSafeInteger(revision) || revision < 0) throw new Error('Invalid market journal revision.');
 
-  function save(){
-    local.save();
-    generation++;
+  let generation = 0;
+  let committed = 0;
+  let checkpoint;
+  let queue = Promise.resolve();
+  let background;
+  let closing;
+  let fenced = false;
+  let healthy = true;
+
+  function fail(isFenced = false) {
+    fenced ||= isFenced;
+    healthy = false;
+    throw unavailable();
   }
-  async function synchronize(){
-    if(committed<generation){
-      const target=generation,payload=JSON.stringify(state);
-      let next;
-      try{
-        const [row]=await query(`UPDATE @market_journals SET state=?,revision=revision+1,updated=?
-          WHERE id=? AND writer=? AND revision=? RETURNING revision`,payload,Date.now(),id,writer,revision);
-        next=row&&Number(row.revision);
-      }catch{
-        // The response can be lost after PostgreSQL committed the checkpoint.
-        // Inspect the authoritative row before retrying a potentially stale write.
-      }
-      if(next!==revision+1){
-        let current;
-        try{[current]=await query('SELECT writer,revision,state FROM @market_journals WHERE id=?',id);}
-        catch{healthy=false;throw unavailable();}
-        if(!current||current.writer!==writer){
-          fenced=true;healthy=false;throw unavailable();
-        }
-        if(Number(current.revision)===revision+1&&current.state===payload)next=revision+1;
-        else{
-          if(Number(current.revision)!==revision)fenced=true;
-          healthy=false;throw unavailable();
-        }
-      }
-      revision=next;committed=target;healthy=true;
+
+  async function synchronize() {
+    // Keep the same bytes and revision across indeterminate commit responses,
+    // even if additional changes have already advanced the in-memory generation.
+    checkpoint ||= { target: generation, payload: JSON.stringify(state), base: revision };
+    const { target, payload, base } = checkpoint;
+    let next;
+    try {
+      const [row] = await query(`UPDATE @market_journals SET state=?,revision=revision+1,updated=?
+        WHERE id=? AND writer=? AND revision=? RETURNING revision`, payload, Date.now(), id, writer, base);
+      next = row && Number(row.revision);
+    } catch {
+      // PostgreSQL may have committed before the response was lost.
     }
-  }
-  async function flush({requireWriter=false}={}){
-    const target=generation;
-    if(fenced)throw unavailable();
-    while(committed<target){
-      if(!running)running=synchronize().finally(()=>{running=undefined;});
-      await running;
-    }
-    if(requireWriter){
+    if (next !== base + 1) {
       let current;
-      try{[current]=await query('SELECT writer,revision FROM @market_journals WHERE id=?',id);}
-      catch{healthy=false;throw unavailable();}
-      if(!current||current.writer!==writer){fenced=true;healthy=false;throw unavailable();}
-      healthy=true;
+      try { [current] = await query('SELECT writer,revision,state FROM @market_journals WHERE id=?', id); }
+      catch { fail(); }
+      if (!current || current.writer !== writer) fail(true);
+      const persisted = Number(current.revision);
+      if (persisted !== base + 1 || current.state !== payload) fail(persisted !== base);
+      next = persisted;
     }
+    revision = next;
+    committed = target;
+    checkpoint = undefined;
+    healthy = true;
   }
-  const timer=setInterval(()=>{
-    if(!fenced&&(committed<generation||!healthy))void flush({requireWriter:!healthy}).catch(()=>{});
-  },1000).unref();
-  return {state,storage:'neon',get healthy(){return healthy&&!fenced;},save,flush,
-    async close(){clearInterval(timer);if(!fenced)await flush();}};
+
+  function enqueue({ requireWriter = false } = {}) {
+    const target = generation;
+    const operation = queue.then(async () => {
+      if (fenced) throw unavailable();
+      while (committed < target) await synchronize();
+      if (!requireWriter) return;
+      let current;
+      try { [current] = await query('SELECT writer,revision FROM @market_journals WHERE id=?', id); }
+      catch { fail(); }
+      if (!current || current.writer !== writer || Number(current.revision) !== revision) fail(true);
+      healthy = true;
+    });
+    queue = operation.catch(() => {});
+    return operation;
+  }
+
+  const timer = setInterval(() => {
+    if (!background && !fenced && (committed < generation || !healthy)) {
+      background = enqueue({ requireWriter: !healthy }).catch(() => {}).finally(() => { background = undefined; });
+    }
+  }, 1000).unref();
+
+  return {
+    state,
+    storage: 'neon',
+    get healthy() { return healthy && !fenced && !closing; },
+    save() {
+      if (closing) throw unavailable();
+      generation++;
+    },
+    async flush(options) {
+      if (closing) throw unavailable();
+      await enqueue(options);
+    },
+    async close() {
+      clearInterval(timer);
+      closing ||= fenced ? queue : enqueue();
+      await closing;
+    },
+  };
 }

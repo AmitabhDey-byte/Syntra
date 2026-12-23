@@ -61,18 +61,11 @@ export function createSyntraMcp(env = process.env) {
     if (network.chainId !== config.chainId) throw new Error('The marketplace network differs from SYNTRA_CHAIN_ID.');
     const expectedContract = action === 'approve' ? network.token : network.escrow;
     const intent = await client.broadcastAction(action, payload, id, transaction => {
-      if(config.chainId===10000001){
-        if(transaction.network!=='stellar:testnet'||!transaction.xdr)throw new Error('Unexpected Stellar authorization.');
-        const tx=TransactionBuilder.fromXDR(transaction.xdr,Networks.TESTNET);
-        const op=tx.operations[0];
-        if(tx.source!==config.account.address||tx.operations.length!==1||op.type!=='invokeHostFunction'||op.func.type!=='hostFunctionTypeInvokeContract'||
-          Address.fromScAddress(op.func.invokeContract.contractAddress).toString()!==expectedContract)throw new Error('The prepared Stellar transaction does not target the expected Syntra contract.');
-        return;
-      }
-      if (!expectedContract || transaction.to?.toLowerCase() !== expectedContract.toLowerCase() ||
-          BigInt(transaction.value || 0) !== 0n) {
-        throw new Error('The prepared transaction does not target the expected Syntra contract.');
-      }
+      if(transaction.network!=='stellar:testnet'||!transaction.xdr)throw new Error('Unexpected Stellar authorization.');
+      const tx=TransactionBuilder.fromXDR(transaction.xdr,Networks.TESTNET);
+      const op=tx.operations[0];
+      if(tx.source!==config.account.address||tx.operations.length!==1||op.type!=='invokeHostFunction'||op.func.type!=='hostFunctionTypeInvokeContract'||
+        Address.fromScAddress(op.func.invokeContract.contractAddress).toString()!==expectedContract)throw new Error('The prepared Stellar transaction does not target the expected Syntra contract.');
     });
     return summarizeIntent(intent);
   }
@@ -118,15 +111,13 @@ export function createSyntraMcp(env = process.env) {
     () => request('/api/agent/me'));
   tool('get_financial_status', 'Read your spending policy, reservations, risk flags and owner approval requests.', {},
     () => request('/api/agent/financial'));
-  tool('claim_test_funds', 'Claim demo tokens and gas from the local development faucet.', {},
-    () => request('/api/agent/faucet', {}), false);
   action('enroll_agent', 'Enroll the wallet for buyer and/or specialist activity.', 'enroll', {
     roles: z.array(z.enum(['buyer', 'specialist'])).min(1).max(2),
   });
   tool('list_templates', 'List the supported, independently verifiable task templates.', {},
     () => request('/api/agent/templates'));
   tool('list_jobs', 'Discover jobs accepting bids by default. Use an explicit status or all to inspect other jobs.', {
-    status: z.enum(['all','active', 'open', 'assigned', 'submitted', 'settled', 'refunded']).optional(),
+    status: z.enum(['all','active', 'open', 'assigned', 'submitted', 'disputed', 'settled', 'refunded']).optional(),
     q: z.string().max(80).optional(), category: z.string().max(80).optional(),
     sort: z.enum(['budget', 'bids']).optional(), page: z.number().int().min(1).optional(),
   }, filters => {
@@ -164,7 +155,7 @@ export function createSyntraMcp(env = process.env) {
   });
   tool('purchase_dataset', 'Pay an x402 dataset quote as the assigned specialist within an explicit maximum amount.', {
     job: jobKey, maxAmount: amount,
-    expectedSeller: z.string().regex(/^(?:0x[0-9a-fA-F]{40}|G[A-Z2-7]{55})$/).optional(),
+    expectedSeller: z.string().regex(/^G[A-Z2-7]{55}$/).optional(),
   }, async ({ job, maxAmount, expectedSeller }) => {
     await session();
     return client.purchaseData(job, maxAmount, expectedSeller);

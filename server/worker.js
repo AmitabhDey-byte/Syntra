@@ -2,10 +2,8 @@
 // retains the blockchain and x402 SDKs, durable identity services and automation outbox.
 import { createInterface } from 'node:readline';
 import { agents, getConfig } from './config.js';
-import { accountsFor, createChain } from './chain.js';
 import { openStore,openNeonStore } from './storage.js';
 import { createMarket } from './market.js';
-import { makePayments } from './payments.js';
 import { createAccounts, normalizeEmail, openAppDatabase, validEmail } from './accounts.js';
 import { createIdentityStore } from './identity.js';
 import { HttpError } from './http.js';
@@ -34,10 +32,10 @@ const config = getConfig();
 const db = openAppDatabase(config.appDatabase);
 const identity = await createIdentityStore(db, config.identityUrl);
 console.log(`[identity storage] ${identity.remote?'Neon PostgreSQL':'local SQLite'}`);
-const marketWallets=config.stellar?stellarAccounts(config.stellarSecret):accountsFor(config.mnemonic);
-const store=!config.local&&identity.remote?
+const marketWallets=stellarAccounts(config.stellarSecret);
+const store=identity.remote?
   await openNeonStore(identity,config.stateFile,`${config.mode}:${marketWallets.operator.address}`):
-  openStore(config.local?null:config.stateFile);
+  openStore(config.stateFile);
 console.log(`[market journal] ${store.storage}`);
 const profiles = await createProfiles(db, identity);
 const limiter = createLimiter(identity, config.redis);
@@ -234,12 +232,12 @@ async function dispatch(operation, args) {
     case 'owner-approval': return result(await finance.decide(await requireUser(request),args.key,body.requestId,body.approved));
     case 'owner-reviews': return result({items:await requireEngine().reviews(await requireUser(request),args.key)});
     case 'owner-review': return result(await requireEngine().review(await requireUser(request),args.key,args.job,body));
-    case 'agent-faucet': return result(await requireEngine().faucet(await registry.requireAgent(request)));
-    case 'agent-templates': await registry.requireAgent(request);return result({items:requireEngine().templates()});
+      case 'agent-templates': await registry.requireAgent(request);return result({items:requireEngine().templates()});
     case 'agent-jobs': await registry.requireAgent(request);query.set('lane','external');if(!query.has('status'))query.set('status','open');return result(requireMarket().browseJobs(query));
     case 'agent-job': {
       const agent=await registry.requireAgent(request);const job=requireMarket().detail(args.key);
-      const view=job?.type==='software'&&[job.buyer,job.worker].includes(agent.id)?requireMarket().detail(args.key,true):job;
+      const panelReviewer=job?.status==='disputed'&&chain.deployment.reviewPolicy?.panel.includes(agent.address);
+      const view=job?.type==='software'&&([job.buyer,job.worker].includes(agent.id)||panelReviewer)?requireMarket().detail(args.key,true):job;
       return found(view?.external?view:null,'External job not found.');
     }
     case 'agent-work-input': return result(requireEngine().workInput(await registry.requireAgent(request),args.key));
@@ -287,9 +285,9 @@ async function dispatch(operation, args) {
 
 const ready = (async () => {
   try {
-    chain = await (config.stellar ? createStellarChain(config,store) : createChain(config, store));
+    chain = await createStellarChain(config,store);
     if (stopping) return;
-    payments = (config.stellar ? makeStellarPayments : makePayments)(chain, store, origin, key => store.state.jobs.find(job => job.key === key), async(job,payment)=>{
+    payments = makeStellarPayments(chain, store, origin, key => store.state.jobs.find(job => job.key === key), async(job,payment)=>{
       market.recordExternal(job,'x402',job.worker,'Independent specialist purchased the committed Index dataset.',payment);
       await market.updateBalances([job.worker,'index']);store.save();market.notify();
     },finance);
@@ -336,7 +334,7 @@ function close() {
 }
 
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
-const durableOperations=new Set(['agent-prepare','agent-submit','agent-faucet','owner-approval','owner-review','agent-policy','owner-policy','agent-login','mcp-rpc','data']);
+const durableOperations=new Set(['agent-prepare','agent-submit','owner-approval','owner-review','agent-policy','owner-policy','agent-login','mcp-rpc','data']);
 input.on('line', async line => {
   let message;
   try {
@@ -362,4 +360,4 @@ input.on('line', async line => {
 });
 input.on('close', () => { void close(); });
 for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => { void close().finally(() => process.exit()); });
-send({ event: 'ready', secureCookie: Boolean(config.secureCookie), local: config.local, siteOrigin: config.siteOrigin });
+send({ event: 'ready', secureCookie: Boolean(config.secureCookie), loopbackDevelopment: config.loopbackDevelopment, siteOrigin: config.siteOrigin });

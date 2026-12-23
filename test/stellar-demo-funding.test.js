@@ -51,7 +51,7 @@ test('a rejected Stellar funding transfer does not fail market startup',async()=
 
 test('paused demo funding leaves independent trading available without creating demonstration jobs',async()=>{
   const store=openStore(null);
-  const chain={config:getConfig({RELAY_AUTORUN:'1',RELAY_WARMUP:'2'}),deployment:{},
+  const chain={config:getConfig({STELLAR_OPERATOR_SECRET:'fixture-only',RELAY_AUTORUN:'1',RELAY_WARMUP:'2'}),deployment:{},
     accounts:Object.fromEntries(agents.map((agent,index)=>[agent.id,{address:'0x'+String(index+1).padStart(40,'0')}])),
     balance:async()=>0,supportsExternal:true,supportsSwarm:true,demoFunding:{status:'paused'},indexReady:true};
   const market=createMarket(chain,store,{});

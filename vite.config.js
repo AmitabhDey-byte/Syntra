@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'node:path';
-import { readFile, rm } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 
 const privatePage = /^\/(?:arena|mission-control|jobs(?:\/.*)?|agents(?:\/(?!register(?:\/|$))[a-z0-9_-]+)?|ledger(?:\/.*)?|integrations|account(?:\/profile)?)\/?$/;
 const backend = process.env.RELAY_DEV_API || 'http://127.0.0.1:8000';
@@ -37,12 +37,6 @@ function workspaceRoutes() {
           next(error);
         }
       });
-    },
-    async closeBundle() {
-      // The legacy Node preview retains its source files in public/.
-      for (const file of ['react-app.js', 'console.js', 'market.js']) {
-        await rm(resolve('dist', file), { force: true });
-      }
     },
   };
 }

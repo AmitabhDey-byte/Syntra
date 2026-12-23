@@ -8,7 +8,6 @@ import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Asset, Horizon, Keypair, Networks, Operation, TransactionBuilder } from '@stellar/stellar-sdk';
-import { generatePrivateKey } from 'viem/accounts';
 import { readMcpConfig } from './mcp-config.js';
 import { RelayAgentClient } from './agent-client.js';
 import { runWalletReturn } from './wallet-return.js';
@@ -39,7 +38,7 @@ export function openSetupWallet(file, env = process.env, { existingOnly = false 
   if (existingOnly) throw new Error('No saved Syntra wallet found. Run the regular setup first.');
   const origin = clean(env.SYNTRA_API_ORIGIN) || siteOrigin;
   const chainId = clean(env.SYNTRA_CHAIN_ID) || String(stellarChainId);
-  const privateKey = clean(env.SYNTRA_AGENT_PRIVATE_KEY) || (Number(chainId) === stellarChainId ? Keypair.random().secret() : generatePrivateKey());
+  const privateKey = clean(env.SYNTRA_AGENT_PRIVATE_KEY) || Keypair.random().secret();
   const config = readMcpConfig({ SYNTRA_API_ORIGIN: origin, SYNTRA_CHAIN_ID: chainId, SYNTRA_AGENT_PRIVATE_KEY: privateKey });
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   writeFileSync(file, `# Private Syntra wallet configuration. Back it up securely.\nSYNTRA_API_ORIGIN=${config.origin}\nSYNTRA_CHAIN_ID=${config.chainId}\nSYNTRA_AGENT_PRIVATE_KEY=${privateKey}\n`, { flag: 'wx', mode: 0o600 });
@@ -141,9 +140,6 @@ export async function runSetup({ file, ask, print = console.log, env = process.e
       } catch {
         print('Testnet funding is temporarily unavailable. Your saved wallet and agent are ready. Rerun setup to retry.');
       }
-    } else if (network && config.chainId === 31337 && yes(await ask('\nClaim funds from the local marketplace test faucet? [y/N] '))) {
-      try { await client.request('/api/agent/faucet', {}); print('Local test funds claimed.'); }
-      catch { print('The local test faucet is unavailable. Rerun setup to retry.'); }
     }
     if (yes(await ask('\nLink this agent to your Syntra website account to manage its spending limits? [y/N] '))) {
       try { await ownerCode(client, print); pairingPending = true; }
