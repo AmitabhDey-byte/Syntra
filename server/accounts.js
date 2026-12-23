@@ -13,6 +13,9 @@ const passwordHash = (password, salt) => derive(password, salt, 64, { N: 32768, 
 export const normalizeEmail = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
 export const validEmail = value => value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) && !/[\p{Cc}\p{Cf}]/u.test(value);
 export const checksum = value => createHash('sha256').update(value).digest('hex');
+export const stellarWalletProvider = 'stellar-wallet';
+export const stellarWalletNetwork = 'stellar:testnet';
+const walletEmailPrefix = 'wallet:';
 
 export function openAppDatabase(path) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -30,7 +33,10 @@ export function createAccounts(identity, limiter, config) {
   const cookieName = config.secureCookie ? '__Host-relay_session' : 'relay_session';
   const cookie = (value, age) => makeCookie(cookieName, value, age, config.secureCookie);
   const tokenFrom = request => getCookie(request, cookieName);
-  const ownerView = ({id,name,email,created,password}) => ({id,name,email,created:Number(created),passwordEnabled:Boolean(password)});
+  const ownerView = ({id,name,email,created,password}) => {
+    const hasEmail = !email.startsWith(walletEmailPrefix);
+    return {id,name,email:hasEmail?email:null,created:Number(created),passwordEnabled:hasEmail&&Boolean(password)};
+  };
 
   function sessionFromHash(key) {
     return first(`SELECT u.* FROM @sessions AS s JOIN @users AS u ON u.id = s.user_id
@@ -139,6 +145,7 @@ export function createAccounts(identity, limiter, config) {
   }
 
   async function changePassword(user, current, replacement) {
+    if (!user.email) throw new HttpError(422,'This wallet account has no email address. Use your wallet to sign in.');
     if (!validPassword(replacement) || replacement === current) throw new HttpError(422, 'Choose a different password of 10–128 characters.');
     const record = user.passwordEnabled ? await confirmPassword(user, current) : await sessionFromHash(user.sessionKey);
     if (!record || (!user.passwordEnabled && record.password)) throw new HttpError(401,'Sign in again before updating your password.');
@@ -147,6 +154,7 @@ export function createAccounts(identity, limiter, config) {
   }
 
   async function issueRecovery(user, password) {
+    if (!user.email) throw new HttpError(422,'This wallet account has no email recovery method.');
     const record = await confirmPassword(user,password);
     const raw = randomBytes(24).toString('hex');
     const [updated] = await query(`INSERT INTO @recovery_keys (user_id,token) SELECT id,? FROM @users WHERE id = ? AND auth_version = ?
@@ -175,6 +183,73 @@ export function createAccounts(identity, limiter, config) {
   const external = (provider,subject) => first(`SELECT u.* FROM @users AS u JOIN @external_identities AS e ON e.user_id = u.id
     WHERE e.provider = ? AND e.subject = ?`,provider,subject);
   const connections = id => query('SELECT provider FROM @external_identities WHERE user_id = ? ORDER BY provider',id);
+
+  async function walletFor(userId) {
+    const record=await first('SELECT subject FROM @external_identities WHERE provider = ? AND user_id = ?',stellarWalletProvider,userId);
+    if (!record?.subject.startsWith(`${stellarWalletNetwork}:`)) return null;
+    return {address:record.subject.slice(stellarWalletNetwork.length+1),network:stellarWalletNetwork};
+  }
+
+  // Wallet ownership has been proved by the single-use wallet challenge before
+  // this method is called. Keep wallet identities and email identities distinct.
+  async function signInWithWallet(request, address, attempt) {
+    const subject=`${stellarWalletNetwork}:${address}`;
+    let owner=await external(stellarWalletProvider,subject);
+    if (attempt.mode==='link') {
+      const initiator=await sessionFromHash(attempt.session_token);
+      const current=await session(request);
+      if (!initiator || current?.sessionKey!==attempt.session_token || initiator.id!==attempt.user_id) {
+        throw new HttpError(401,'Sign in again before linking your wallet.');
+      }
+      if (owner?.id!==initiator.id) {
+        if (owner) throw new HttpError(409,'This wallet is already linked to another Syntra account.');
+        // Recheck the exact session in the same database statement as the link.
+        const linked=await first(`INSERT INTO @external_identities (provider,subject,user_id)
+          SELECT ?,?,u.id FROM @sessions s JOIN @users u ON u.id=s.user_id
+          WHERE s.token=? AND u.id=? AND s.expires>? AND s.auth_version=u.auth_version
+          ON CONFLICT DO NOTHING RETURNING user_id`,stellarWalletProvider,subject,attempt.session_token,initiator.id,Date.now());
+        if (!linked) {
+          if (!(await sessionFromHash(attempt.session_token))) throw new HttpError(401,'Sign in again before linking your wallet.');
+          owner=await external(stellarWalletProvider,subject);
+          if (owner?.id!==initiator.id) throw new HttpError(409,'A different wallet or account is already linked.');
+        }
+      }
+      return issueSession(initiator,request);
+    }
+    if (await session(request)) throw new HttpError(409,'Sign out before signing in with a different account.');
+    if (!owner) {
+      const id=randomBytes(16).toString('hex');
+      // An intentionally non-email value satisfies existing NOT NULL/UNIQUE
+      // schemas, cannot enter the email authentication path, and is never
+      // returned to clients. This avoids altering existing user records.
+      const email=`${walletEmailPrefix}${subject}`;
+      const name=`Stellar wallet ${address.slice(0,6)}…${address.slice(-4)}`;
+      const insert=`INSERT INTO @users (${userColumns}) VALUES (?,?,?,?,?,?) ON CONFLICT(email) DO NOTHING RETURNING *`;
+      const values=[id,name,email,'','',Date.now()];
+      try {
+        if (identity.remote) {
+          const linked=await first(`WITH created AS (${insert})
+            INSERT INTO @external_identities (provider,subject,user_id)
+            SELECT ?,?,id FROM created RETURNING user_id`,...values,stellarWalletProvider,subject);
+          if (linked) owner=await byId(linked.user_id);
+        } else {
+          owner=identity.transaction(()=>{
+            const [record]=query(insert,...values);
+            if (record) query('INSERT INTO @external_identities (provider,subject,user_id) VALUES (?,?,?)',
+              stellarWalletProvider,subject,id);
+            return record;
+          });
+        }
+      } catch (error) {
+        if (error.code!=='23505'&&!String(error.message).includes('UNIQUE constraint failed')) throw error;
+        // A concurrent successful link/sign-in wins. The transaction rolls
+        // back the prospective user, so no orphan wallet accounts remain.
+      }
+      owner ||= await external(stellarWalletProvider,subject);
+      if (!owner) throw new HttpError(409,'Your wallet account could not be linked. Try signing in again.');
+    }
+    return issueSession(owner,request);
+  }
 
   async function signInWithProvider(request, provider, profile, attempt) {
     const { subject,email,name } = profile;
@@ -209,5 +284,5 @@ export function createAccounts(identity, limiter, config) {
     return issueSession(owner,request);
   }
 
-  return { session,requireUser,authenticate,signOut,following,follow,changePassword,issueRecovery,recover,signInWithProvider,connections,ownerView };
+  return { session,requireUser,authenticate,signOut,following,follow,changePassword,issueRecovery,recover,signInWithProvider,signInWithWallet,walletFor,connections,ownerView };
 }

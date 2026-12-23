@@ -1,6 +1,6 @@
 {
   "name": "relay-market",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "bin": {
@@ -8,6 +8,7 @@
   },
   "files": [
     "scripts/mcp-setup.js",
+    "scripts/wallet-return.js",
     "scripts/mcp-config.js",
     "scripts/mcp-server.js",
     "scripts/mcp-token.js",
@@ -43,6 +44,7 @@
     "@modelcontextprotocol/sdk": "1.32.3",
     "@neondatabase/serverless": "1.2.2",
     "@stellar/stellar-sdk": "17.5.0",
+    "@stellar/varial-sdk": "7.0.0",
     "@x402/core": "2.34.0",
     "@x402/evm": "2.34.0",
     "@x402/fetch": "2.34.0",

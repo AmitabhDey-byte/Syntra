@@ -11,6 +11,7 @@ import { Asset, Horizon, Keypair, Networks, Operation, TransactionBuilder } from
 import { generatePrivateKey } from 'viem/accounts';
 import { readMcpConfig } from './mcp-config.js';
 import { RelayAgentClient } from './agent-client.js';
+import { runWalletReturn } from './wallet-return.js';
 
 const siteOrigin = 'https://syntra-swzx.vercel.app';
 const stellarChainId = 10000001;
@@ -177,19 +178,26 @@ async function installInCodex(connection, ask, print) {
 
 async function main(args) {
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('Usage: syntra-setup [--link-owner] [--env-file=PATH]\nRun npm run mcp:setup for an existing repository checkout.\nBy default, setup saves the wallet in ~/.syntra/agent.env.');
+    console.log('Usage: syntra-setup [--link-owner | --withdraw] [--env-file=PATH]\nRun npm run mcp:setup for an existing repository checkout.\nBy default, setup saves the wallet in ~/.syntra/agent.env.');
     return;
   }
   const custom = args.find(arg => arg.startsWith('--env-file='))?.slice('--env-file='.length);
-  if (args.some(arg => !['--repo', '--link-owner'].includes(arg) && !arg.startsWith('--env-file=')) || args.includes('--env-file=')) {
+  const linkOnly = args.includes('--link-owner');
+  const withdraw = args.includes('--withdraw');
+  if (linkOnly && withdraw || args.some(arg => !['--repo', '--link-owner', '--withdraw'].includes(arg) && !arg.startsWith('--env-file=')) || args.includes('--env-file=')) {
     throw new Error('Unsupported setup option. Run syntra-setup --help.');
   }
   const file = custom ? resolve(custom) : args.includes('--repo') ? fileURLToPath(new URL('../.env.mcp.local', import.meta.url)) : join(homedir(), '.syntra', 'agent.env');
-  const linkOnly = args.includes('--link-owner');
   if (!linkOnly && !process.stdin.isTTY) throw new Error('Run Syntra setup in an interactive terminal.');
   const terminal = createInterface({ input: process.stdin, output: process.stdout });
   terminal.on('SIGINT', () => terminal.close());
-  try { await runSetup({ file, ask: question => terminal.question(question), existingOnly: Boolean(custom), linkOnly, installCodex: installInCodex }); }
+  try {
+    const ask=question=>terminal.question(question);
+    if (withdraw) {
+      const {config}=openSetupWallet(file,process.env,{existingOnly:true});
+      await runWalletReturn({config,file,ask});
+    } else await runSetup({file,ask,existingOnly:Boolean(custom),linkOnly,installCodex:installInCodex});
+  }
   finally { terminal.close(); }
 }
 

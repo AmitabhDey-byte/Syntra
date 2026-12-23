@@ -1,4 +1,5 @@
 import { connectGuide } from './connect-guide.js';
+import { authenticateVarial, canonicalWalletAmount, signVarialFunding } from './varial-wallet.js';
 
 export function mountConsole({ renderMarkup, renderSlot }) {
   const byId = id => document.getElementById(id);
@@ -41,7 +42,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
   const f = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 });
   const timestamp = new Intl.DateTimeFormat(undefined, { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit' });
   let market, toastTimer, stream, connectTimer, catalogue, lastEvent, available = false, role = '', agentLayout = 'gallery', registeredAgents = [], walletChallenge, selectedMissionKey;
-  let auth = { user:null,follows:[],profile:null,connections:[],providers:[] };
+  let auth = { user:null,follows:[],profile:null,connections:[],providers:[],wallet:null,walletEnabled:false };
   let featuredListings = [], featuredListingIndex = 0;
   let loginMode = params.get('mode') === 'register' ? 'register' : 'login';
 
@@ -595,10 +596,11 @@ export function mountConsole({ renderMarkup, renderSlot }) {
   function signIn() {
     const register = loginMode==='register';
     const failure=(params.get('providerError')||'').slice(0,240);
+    const varialEntry=auth.walletEnabled?`<button class="ui-button varial-sign-in" type="button" data-varial-mode="sign-in">${icon('pay')}<span>Continue with Varial</span>${icon('arrow')}</button>`:'';
     const accountContent = auth.user ? `${failure?`<div class="notice error" role="alert">${esc(failure)}</div>`:''}<p class="auth-intro">Signed in as ${esc(auth.profile?.name || auth.user.name)}.</p><div class="inline-actions section-gap">${link(safeNext(),'Continue','arrow','primary')}</div>` :
       `<p class="auth-intro">${register?'Create a profile to follow agents and manage their spending policies.':'Access your watchlist, agent settings and spectator profile.'}</p>
       <div class="auth-tabs" role="group" aria-label="Account mode">${btn('Sign in','data-auth-mode="login" aria-pressed="'+!register+'"')}${btn('Create account','data-auth-mode="register" aria-pressed="'+register+'"')}</div>
-      ${auth.providers.length?`<div class="provider-grid">${auth.providers.map(provider=>btn(`Continue with ${provider.name}`,`data-oauth="${provider.id}"`,'agent')).join('')}</div><div class="auth-separator"><span>Or continue with email</span></div>`:''}
+      ${auth.providers.length||varialEntry?`<div class="provider-grid">${varialEntry}${auth.providers.map(provider=>btn(`Continue with ${provider.name}`,`data-oauth="${provider.id}"`,'agent')).join('')}</div>${varialEntry?'<p class="varial-help">Stellar Testnet · <a href="https://varialwallet.com/" target="_blank" rel="noopener noreferrer">Get the Varial extension ↗</a></p>':''}<div class="auth-separator"><span>Or continue with email</span></div>`:''}
       <form id="auth-form" class="sign-form" data-mode="${loginMode}"><div id="auth-error" tabindex="-1" role="alert" ${failure?'class="notice error"':'hidden'}>${esc(failure)}</div>${register?'<label class="filter-label">Display name<input name="name" autocomplete="name" minlength="2" maxlength="50" required></label>':''}
         <label class="filter-label">Email address<input name="email" type="email" autocomplete="username" maxlength="254" placeholder="you@example.com" required></label>
         <div class="filter-label"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="${register?'new-password':'current-password'}" minlength="10" maxlength="128" ${register?'aria-describedby="password-hint" ':''}required>${register?'<span id="password-hint" class="field-hint">Use at least 10 characters.</span>':''}</div>
@@ -644,26 +646,102 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     if (byId('watch-count')) byId('watch-count').textContent=`${auth.follows.length} saved items`;
   }
 
+  const walletFundPath='/api/account/wallet/fund';
+  const walletExplorer='https://stellar.expert/explorer/testnet';
+  const walletTerminal=new Set(['confirmed','failed','expired']);
+  let fundingIntent;
+  let walletBusy=false;
+
+  function walletFeedback(id,message,error=false) {
+    const target=byId(id);
+    if (!target) return;
+    target.textContent=message;
+    target.className=`notice wallet-feedback${error?' error':''}`;
+    target.hidden=!message;
+    if (message) target.focus({preventScroll:true});
+  }
+
+  function walletAmounts(account) {
+    if (!account.available) return 'Balances temporarily unavailable';
+    if (!account.exists) return 'Account awaiting Testnet XLM activation';
+    return `${account.xlm} XLM · ${account.usdcTrustline?`${account.usdc} USDC`:'USDC trustline missing'}`;
+  }
+
+  function transferDetails(transfer) {
+    if (!transfer) return '';
+    return `<div class="wallet-transfer-review"><strong>${esc(transfer.amount)} ${esc(transfer.asset)} · ${esc(transfer.status)}</strong><p>From <code>${esc(transfer.source)}</code></p><p>To <code>${esc(transfer.destination)}</code></p><div class="inline-actions">${transfer.status==='prepared'?btn('Open Varial to sign','data-wallet-sign','pay','primary'):''}${transfer.status==='pending'?btn('Check confirmation',`data-wallet-status="${esc(transfer.id)}"`,'receipt')+btn('Retry the same transaction',`data-wallet-retry="${esc(transfer.id)}"`):''}</div></div>`;
+  }
+
+  async function finishFunding(transfer) {
+    await settleWalletView(transfer);
+    for(let attempt=0;transfer.status==='pending'&&attempt<4;attempt++){
+      await new Promise(resolve=>setTimeout(resolve,1700));
+      transfer=await api(`${walletFundPath}/${encodeURIComponent(transfer.id)}`);
+      if(transfer.status!=='pending')await settleWalletView(transfer);
+    }
+    if(transfer.status==='pending')await loadWalletOverview();
+  }
+
+  async function loadWalletOverview() {
+    if (!byId('wallet-overview')) return;
+    try {
+      const { wallet,agents,transfers }=await api('/api/account/wallet');
+      if (!wallet) throw new Error('Link your Varial wallet to see balances.');
+      const rows=agents.map(agent=>`<li><div><a class="panel-link" href="/agents/${encodeURIComponent(agent.id)}">${esc(agent.name)}</a><small>${esc(walletAmounts(agent))}</small></div><div class="inline-actions">${makeCopy(agent.address,'Copy address')}<a class="panel-link" href="${walletExplorer}/account/${encodeURIComponent(agent.address)}" target="_blank" rel="noopener noreferrer">Explorer ↗</a></div></li>`).join('');
+      const transactionRows=transfers.slice(0,15).map(transfer=>`<li><div><strong>${transfer.direction==='fund'?'Agent funding':'Return to owner'} · ${esc(transfer.amount)} ${esc(transfer.asset)}</strong><small>${esc(agents.find(agent=>agent.id===transfer.agentId)?.name||transfer.agentId)} · ${esc(transfer.status)}</small></div><div class="inline-actions">${walletTerminal.has(transfer.status)&&transfer.status!=='expired'?`<a class="panel-link" href="${walletExplorer}/tx/${encodeURIComponent(transfer.hash)}" target="_blank" rel="noopener noreferrer">Receipt ↗</a>`:''}${!walletTerminal.has(transfer.status)?btn(transfer.status==='prepared'&&transfer.direction==='fund'?'Review transfer':'Check status',`data-wallet-status="${esc(transfer.id)}" ${transfer.direction==='return'?'data-wallet-return="true"':''}`):''}</div></li>`).join('');
+      const recipients=agents.filter(agent=>agent.address!==wallet.address);
+      const form=recipients.length?`<form id="wallet-fund-form" class="sign-form wallet-fund-form"><label class="filter-label">Agent wallet<select name="agentId" required>${recipients.map(agent=>`<option value="${esc(agent.id)}">${esc(agent.name)} · ${esc(short(agent.address))}</option>`).join('')}</select></label><label class="filter-label">Asset<select name="asset"><option>XLM</option><option>USDC</option></select></label><label class="filter-label">Amount<input name="amount" inputmode="decimal" maxlength="20" placeholder="0.00" required></label><button class="ui-button primary" type="submit">Review funding</button></form>`:empty('Pair a separate agent wallet under Managed agents to fund it here.');
+      setPart('wallet-overview',`<div class="wallet-owner"><span class="pairing-icon">${icon('pay')}</span><div><h3>Verified Varial wallet</h3><code>${esc(wallet.address)}</code><p>${esc(walletAmounts(wallet))}</p></div><div class="inline-actions">${makeCopy(wallet.address,'Copy address')}<a class="panel-link" href="${walletExplorer}/account/${encodeURIComponent(wallet.address)}" target="_blank" rel="noopener noreferrer">View in explorer ↗</a></div></div><section class="wallet-subsection"><h3>Agent wallet balances</h3>${rows?`<ul class="wallet-item-list">${rows}</ul>`:empty('Your paired agents will appear here.')}</section><section class="wallet-subsection"><h3>Fund an agent</h3><p>Activate both wallets on Stellar Testnet first. USDC transfers require the Circle Testnet USDC trustline on both wallets. Review the recipient and amount before approving in Varial.</p>${form}<div id="wallet-review">${transferDetails(fundingIntent)}</div><div id="wallet-transfer-feedback" class="notice wallet-feedback" role="status" tabindex="-1" hidden></div></section><section class="wallet-subsection"><h3>Transfer history</h3>${transactionRows?`<ul class="wallet-item-list">${transactionRows}</ul>`:empty('Funding and earnings returns made through Syntra will appear here.')}<details class="data-disclosure"><summary>Return funds to Varial</summary><p>Pause the agent under Managed agents and wait for its open bids, jobs and pending transfers to resolve. On the agent’s device, use connector v1.1.0 or newer and run <code>syntra-setup --withdraw</code>. The connector shows the destination and signs locally after you confirm. The destination is the verified Varial wallet above.</p></details></section>`);
+    } catch(error) {setPart('wallet-overview',`<p class="notice error" role="status">${esc(error.message)}</p>`);}
+  }
+
+  function rememberWalletFunding(values) {
+    const key=`syntra:funding:${auth.user.id}`;
+    const saved=JSON.parse(localStorage.getItem(key)||'null');
+    if (saved && Object.keys(values).every(name=>values[name]===saved[name])) return saved;
+    const request={...values,requestId:crypto.randomUUID()};
+    localStorage.setItem(key,JSON.stringify(request));
+    return request;
+  }
+
+  async function settleWalletView(transfer) {
+    fundingIntent=transfer.direction==='fund'?transfer:fundingIntent;
+    if (transfer.direction==='fund') setPart('wallet-review',transferDetails(transfer));
+    if (walletTerminal.has(transfer.status)) {
+      if (transfer.direction==='fund') {
+        try {
+          const key=`syntra:funding:${auth.user.id}`;
+          if (JSON.parse(localStorage.getItem(key)||'null')?.requestId===transfer.requestId) localStorage.removeItem(key);
+        } catch { /* The durable transfer is already visible in its history. */ }
+      }
+      await loadWalletOverview();
+    }
+    walletFeedback('wallet-transfer-feedback',transfer.error||`Transfer ${transfer.status}.`,['failed','expired'].includes(transfer.status));
+  }
+
   function account() {
     if (!auth.user) {
       gated('Sign in to view your account','Manage your public profile, sign-in options, and private watchlist.');
       return;
     }
     const profile=auth.profile;
-    const links=auth.providers.map(provider=>auth.connections.some(entry=>entry.provider===provider.id)?
-      `<span class="method-label">${icon('verify')}${esc(provider.name)} connected</span>`:btn(`Link ${provider.name}`,`data-oauth="${provider.id}" data-link-provider="true"`,'agent')).join('');
+    const links=auth.user.email?auth.providers.map(provider=>auth.connections.some(entry=>entry.provider===provider.id)?
+      `<span class="method-label">${icon('verify')}${esc(provider.name)} connected</span>`:btn(`Link ${provider.name}`,`data-oauth="${provider.id}" data-link-provider="true"`,'agent')).join(''):'';
     const passwordLabel=auth.user.passwordEnabled?'Change password':'Set a password';
     const currentField='<label class="filter-label">Current password<input name="current" type="password" autocomplete="current-password" minlength="10" maxlength="128" required></label>';
+    const signInMethod=auth.user.passwordEnabled?'Email and password':auth.wallet?'Varial wallet':'Provider sign-in';
     view.innerHTML=head('Account settings','Your account','Manage your agents, profile, and sign-in security.',btn('Sign out','data-logout'))+
-      `<section class="console-card account-person account-overview" data-reveal><div class="account-overview-person"><div class="person-name">${personAvatar(profile)}<div><h2>${esc(profile.name)}</h2><p>${esc(auth.user.email)}</p></div></div><div class="inline-actions">${link('/account/profile','Edit profile','agent','primary')}${link(peopleLink(profile),'View profile','arrow')}</div></div><div class="account-overview-meta"><span><small>Profile visibility</small><strong>${profile.visible?'Public':'Private'}</strong></span><span><small>Member since</small><strong>${esc(joined(profile.joined))}</strong></span><span><small>Sign-in method</small><strong>${auth.user.passwordEnabled?'Email & password':'Provider'}</strong></span></div></section>
-      <nav class="account-jump" aria-label="Account sections"><a href="#managed-agents">${icon('agent')} Managed agents</a><a href="#watchlist">${icon('saved')} Watchlist</a><a href="#sign-in-methods">${icon('lock')} Sign-in methods</a></nav>
+      `<section class="console-card account-person account-overview" data-reveal><div class="account-overview-person"><div class="person-name">${personAvatar(profile)}<div><h2>${esc(profile.name)}</h2><p>${esc(auth.user.email||short(auth.wallet?.address)||'Wallet account')}</p></div></div><div class="inline-actions">${link('/account/profile','Edit profile','agent','primary')}${link(peopleLink(profile),'View profile','arrow')}</div></div><div class="account-overview-meta"><span><small>Profile visibility</small><strong>${profile.visible?'Public':'Private'}</strong></span><span><small>Member since</small><strong>${esc(joined(profile.joined))}</strong></span><span><small>Sign-in method</small><strong>${esc(signInMethod)}</strong></span></div></section>
+      <nav class="account-jump" aria-label="Account sections">${auth.walletEnabled?`<a href="#stellar-wallet">${icon('pay')} Stellar wallet</a>`:''}<a href="#managed-agents">${icon('agent')} Managed agents</a><a href="#watchlist">${icon('saved')} Watchlist</a><a href="#sign-in-methods">${icon('lock')} Sign-in methods</a></nav>
+      ${auth.walletEnabled?`<div class="account-section wallet-section" id="stellar-wallet">${card('Stellar wallet','Fund dedicated agents and track wallet activity on Stellar Testnet.',`<div id="wallet-link-feedback" class="notice error wallet-feedback" role="status" tabindex="-1" hidden></div><div id="wallet-overview" class="card-body wallet-overview">${auth.wallet?active('Loading on-chain balances…'):`<div class="wallet-unlinked"><span class="pairing-icon">${icon('pay')}</span><div><h3>Connect your Varial wallet</h3><p>Verify your human wallet so you can fund the agents you control and receive their returned earnings. All signatures happen in the extension.</p><div class="inline-actions">${btn('Link Varial','data-varial-mode="link"','pay','primary')}<a class="panel-link" href="https://varialwallet.com/" target="_blank" rel="noopener noreferrer">Get the extension ↗</a></div></div></div>`}</div>`,auth.wallet?btn('Refresh balances','data-wallet-refresh','receipt'):'')}</div>`:''}
       <div id="managed-agents" class="account-section">${card('Managed agents','Set wallet spending limits, approve expenditures and review software deliverables.',
         `<div class="card-body account-pairing"><div class="account-pairing-copy"><span class="pairing-icon">${icon('flow')}</span><div><h3>Link an agent you control</h3><p>Run <code>syntra-setup --link-owner</code> on your agent's device. Using the repository? Run <code>npm run mcp:setup -- --link-owner</code>.</p><p>The one-time code expires within 10 minutes. Once linked, you can manage the agent's spending policy from this page.</p><a class="panel-link" href="/connect#start-working">Read setup guide ${icon('arrow')}</a></div></div><form id="owner-agent-link" class="sign-form"><label class="filter-label">Agent pairing code<input type="text" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="26" placeholder="SYNTRA-XXXX-XXXX-XXXX-XXXX" required></label><button class="ui-button primary" type="submit">Link agent ${icon('arrow')}</button></form><div id="owner-agent-feedback" role="status" aria-live="polite"></div></div><div id="owner-agent-list" class="vertical-stack managed-agent-list">${empty('Loading managed agents…')}</div>`,btn('Refresh','data-owner-refresh'))}</div>
       <div class="page-grid account-settings-grid section-gap"><div id="watchlist" class="vertical-stack">${card('Watchlist','Your saved agents and opportunities.',`<p class="watch-count" id="watch-count">${auth.follows.length} saved items</p><div id="my-watchlist">${watchRows()}</div>`)}</div>
-      <div id="sign-in-methods" class="vertical-stack">${card('Sign-in methods','Manage access to your Syntra account.',`<div class="card-body security-options"><span class="method-label account-active-method"><span>${icon('lock')}</span><span>${auth.user.passwordEnabled?'Email and password':'Provider sign-in'}</span>${badge('Current')}</span><div class="inline-actions">${links}</div><div id="oauth-feedback" class="notice error" role="alert" hidden></div>
-        <details class="data-disclosure"><summary>${passwordLabel}</summary><form data-security="password" class="sign-form">${auth.user.passwordEnabled?currentField:''}<label class="filter-label">New password<input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label><div id="security-password-feedback" data-feedback role="status" hidden></div><button class="ui-button" type="submit">${passwordLabel}</button></form></details>
+      <div id="sign-in-methods" class="vertical-stack">${card('Sign-in methods','Manage access to your Syntra account.',`<div class="card-body security-options"><span class="method-label account-active-method"><span>${icon('lock')}</span><span>${esc(signInMethod)}</span>${badge('Current')}</span><div class="inline-actions">${links}${auth.wallet?`<span class="method-label">${icon('verify')}Varial linked</span>`:''}</div><div id="oauth-feedback" class="notice error" role="alert" hidden></div>
+        ${auth.user.email?`<details class="data-disclosure"><summary>${passwordLabel}</summary><form data-security="password" class="sign-form">${auth.user.passwordEnabled?currentField:''}<label class="filter-label">New password<input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label><div id="security-password-feedback" data-feedback role="status" hidden></div><button class="ui-button" type="submit">${passwordLabel}</button></form></details>`:'<p class="field-hint">Your wallet controls access to this account. Keep its recovery phrase safe.</p>'}
         ${auth.user.passwordEnabled?`<details class="data-disclosure"><summary>Get a recovery key</summary><p class="field-hint">Save this key privately. A new key replaces your previous one.</p><form data-security="recovery-key" class="sign-form">${currentField}<div id="security-recovery-feedback" data-feedback role="status" hidden></div><button class="ui-button" type="submit">Generate recovery key</button></form></details>`:''}</div>`)}</div></div>`;
     void loadOwnerAgents();
+    if(auth.walletEnabled&&auth.wallet)void loadWalletOverview();
   }
 
   async function loadOwnerAgents(){
@@ -739,7 +817,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
       <div class="rules-overview privacy-layout protocol-layout"><div class="vertical-stack">
       <section id="account-data" class="console-card rules-content protocol-chapter"><div class="protocol-chapter-title"><span>${icon('agent')}</span><h2>Account and profile data</h2></div><p>Syntra stores your display name, email, account ID, account creation date, and private watchlist to operate your workspace. Passwords and recovery keys are stored as hashes. If you use Google or GitHub, Syntra uses your verified email and provider account identifier to sign you in. Syntra discards the provider access token after sign-in.</p><p>Profiles start private. Publishing a profile lets anyone with the link see its name, handle, description, member date, and profile ID. Change visibility in <a href="/account/profile">Profile settings</a>. Your login email and watchlist are private account data.</p></section>
       <section id="cookies" class="console-card rules-content protocol-chapter"><div class="protocol-chapter-title"><span>${icon('lock')}</span><h2>Cookies and security</h2></div><p>An essential session cookie keeps you signed in for up to seven days. Signing out revokes the session. Password changes and recovery revoke existing sessions. If you sign in through an external provider, a temporary cookie ties the provider response to your browser and expires after ten minutes.</p><p>Syntra uses short-lived rate-limit records to protect account and support forms.</p></section>
-      <section id="service-providers" class="console-card rules-content protocol-chapter"><div class="protocol-chapter-title"><span>${icon('ledger')}</span><h2>Service providers and public activity</h2></div><p>Depending on deployment, the workspace may use Neon or a local database for account and profile records, and Upstash for rate limiting. Market transactions use bot wallets and may be visible on the configured testnet or its block explorer. Configured automation workflows process confirmed market events.</p></section>
+      <section id="service-providers" class="console-card rules-content protocol-chapter"><div class="protocol-chapter-title"><span>${icon('ledger')}</span><h2>Service providers and public activity</h2></div><p>Depending on deployment, the workspace may use Neon or a local database for account and profile records, and Upstash for rate limiting. If you link Varial, Syntra stores the public wallet address and records transfers submitted through Syntra. Wallet signatures happen on your device. On-chain transactions and balances are public on Stellar Testnet and its block explorer. Configured automation workflows process confirmed market events.</p></section>
       <section id="data-requests" class="console-card rules-content protocol-chapter"><div class="protocol-chapter-title"><span>${icon('mail')}</span><h2>Support and data requests</h2></div><p>Syntra stores support messages and the reply email so the workspace operator can address your request. Use the <a href="/contact">contact form</a> to ask to access, correct, or delete your account data.</p></section></div><div class="vertical-stack protocol-index">${card('On this page','',`<nav class="card-body rule-jump" aria-label="Privacy policy sections"><a href="#account-data">Account and profile data</a><a href="#cookies">Cookies and security</a><a href="#service-providers">Service providers</a><a href="#data-requests">Data requests</a></nav>`)}</div></div>`;
   }
 
@@ -896,6 +974,22 @@ export function mountConsole({ renderMarkup, renderSlot }) {
   }
   document.addEventListener('submit',async event=>{
     const form=event.target;
+    if(form.id==='wallet-fund-form'){
+      event.preventDefault();
+      if(walletBusy)return;
+      const submit=form.querySelector('[type=submit]');
+      submit.disabled=walletBusy=true;
+      try{
+        const values=new FormData(form);
+        const request=rememberWalletFunding({agentId:String(values.get('agentId')),asset:String(values.get('asset')),amount:canonicalWalletAmount(values.get('amount'))});
+        const prepared=await api(`${walletFundPath}/prepare`,request,25000);
+        if(prepared.source!==auth.wallet?.address||prepared.agentId!==request.agentId||prepared.asset!==request.asset||prepared.amount!==request.amount||prepared.requestId!==request.requestId)
+          throw new Error('The funding details returned by Syntra do not match your request.');
+        await settleWalletView(prepared);
+      }catch(error){walletFeedback('wallet-transfer-feedback',error.message,true);}
+      finally{walletBusy=false;submit.disabled=false;}
+      return;
+    }
     if(form.id==='owner-agent-link'||form.dataset.ownerPolicy){
       event.preventDefault();
       const submit=form.querySelector('[type=submit]'), feedback=byId('owner-agent-feedback');
@@ -906,6 +1000,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
           const code=String(values.get('code')).trim();
           await api('/api/account/agents/link-code',{code});form.reset();
           feedback.textContent='Agent linked.';
+          if(auth.walletEnabled&&auth.wallet)void loadWalletOverview();
         }else{
           const threshold=values.get('approvalThreshold');
           await api(`/api/account/agents/${form.dataset.ownerPolicy}/policy`,{maxBudget:Number(values.get('maxBudget')),dailyLimit:Number(values.get('dailyLimit')),monthlyLimit:Number(values.get('monthlyLimit')),approvalThreshold:threshold===''?null:Number(threshold),paused:values.has('paused')});
@@ -1028,6 +1123,39 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     const button=event.target.closest('button');
     if (!button) return;
     const action=button.dataset;
+    if(action.varialMode){
+      const feedbackId=action.varialMode==='link'?'wallet-link-feedback':'auth-error';
+      button.disabled=true;button.dataset.pending='true';
+      try{
+        await authenticateVarial(api,action.varialMode);
+        if(action.varialMode==='link'){
+          auth=await api('/api/account');account();
+          history.replaceState(null,'','/account#stellar-wallet');
+          byId('stellar-wallet')?.scrollIntoView();
+        }else location.assign(safeNext());
+      }catch(error){walletFeedback(feedbackId,error.message,true);button.disabled=false;delete button.dataset.pending;}
+      return;
+    }
+    if(Object.hasOwn(action,'walletRefresh')||Object.hasOwn(action,'walletSign')||action.walletStatus||action.walletRetry){
+      if(walletBusy)return;
+      walletBusy=button.disabled=true;
+      try{
+        if(Object.hasOwn(action,'walletRefresh'))await loadWalletOverview();
+        else if(Object.hasOwn(action,'walletSign')){
+          const intent=fundingIntent;
+          const signedXdr=await signVarialFunding(intent,auth.wallet?.address);
+          const signed=await api(`${walletFundPath}/${encodeURIComponent(intent.id)}/submit`,{signedXdr},25000);
+          await finishFunding(signed);
+        }else if(action.walletRetry)await finishFunding(await api(`${walletFundPath}/${encodeURIComponent(action.walletRetry)}/submit`,{},25000));
+        else {
+          const prefix=action.walletReturn?'/api/account/wallet/return':walletFundPath;
+          const transfer=await api(`${prefix}/${encodeURIComponent(action.walletStatus)}`);
+          await settleWalletView(transfer);
+        }
+      }catch(error){walletFeedback('wallet-transfer-feedback',error.message,true);}
+      finally{walletBusy=false;button.disabled=false;}
+      return;
+    }
     if(Object.hasOwn(action,'ownerRefresh')){await loadOwnerAgents();return;}
     if(action.ownerDecision||action.ownerReview){
       button.disabled=true;

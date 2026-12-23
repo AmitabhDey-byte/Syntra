@@ -31,6 +31,13 @@ const tables = [
     client_origin TEXT NOT NULL, destination TEXT NOT NULL, identity TEXT, session_token TEXT, expires BIGINT NOT NULL
   )`,
   'CREATE INDEX IF NOT EXISTS relay_oauth_expires ON @oauth_attempts(expires)',
+  `CREATE TABLE IF NOT EXISTS @wallet_auth_challenges (
+    id TEXT PRIMARY KEY, wallet TEXT NOT NULL, mode TEXT NOT NULL CHECK(mode IN ('sign-in','link')),
+    message TEXT NOT NULL, origin TEXT NOT NULL, network TEXT NOT NULL,
+    browser_token TEXT NOT NULL, user_id TEXT REFERENCES @users(id) ON DELETE CASCADE,
+    session_token TEXT, expires BIGINT NOT NULL
+  )`,
+  'CREATE INDEX IF NOT EXISTS relay_wallet_auth_challenges_expiry ON @wallet_auth_challenges(expires)',
   `CREATE TABLE IF NOT EXISTS @support_requests (
     id TEXT PRIMARY KEY, identity TEXT, email TEXT NOT NULL,
     subject TEXT NOT NULL, message TEXT NOT NULL, created BIGINT NOT NULL
@@ -64,6 +71,18 @@ const agentTables = [
     user_id TEXT NOT NULL REFERENCES @users(id), created BIGINT NOT NULL
   )`,
   'CREATE INDEX IF NOT EXISTS relay_agent_owners_user ON @agent_owners(user_id)',
+  `CREATE TABLE IF NOT EXISTS @wallet_transfers (
+    id TEXT PRIMARY KEY, direction TEXT NOT NULL CHECK(direction IN ('fund','return')),
+    user_id TEXT NOT NULL REFERENCES @users(id), agent_id TEXT NOT NULL REFERENCES @registered_agents(id),
+    request_id TEXT NOT NULL, source TEXT NOT NULL, destination TEXT NOT NULL,
+    asset TEXT NOT NULL CHECK(asset IN ('XLM','USDC')), amount TEXT NOT NULL,
+    unsigned_xdr TEXT NOT NULL, signed_xdr TEXT, hash TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL CHECK(status IN ('prepared','pending','confirmed','failed','expired')),
+    expires BIGINT NOT NULL, created BIGINT NOT NULL, updated BIGINT NOT NULL, error TEXT,
+    UNIQUE(direction,user_id,agent_id,request_id)
+  )`,
+  "CREATE UNIQUE INDEX IF NOT EXISTS relay_wallet_transfers_active_source ON @wallet_transfers(source) WHERE status IN ('prepared','pending')",
+  'CREATE INDEX IF NOT EXISTS relay_wallet_transfers_user ON @wallet_transfers(user_id,created)',
   `CREATE TABLE IF NOT EXISTS @agent_owner_codes (
     agent_id TEXT PRIMARY KEY REFERENCES @registered_agents(id) ON DELETE CASCADE,
     code_hash TEXT UNIQUE NOT NULL, session_hash TEXT NOT NULL REFERENCES @agent_sessions(token) ON DELETE CASCADE,

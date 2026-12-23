@@ -23,6 +23,9 @@ import { makeStellarPayments } from './stellar-payments.js';
 import { handleRemoteMcp } from './remote-mcp.js';
 import { createAgentNotifications } from './agent-notifications.js';
 import { createFinancialGuard } from './financial-guard.js';
+import { createWalletAuth } from './wallet-auth.js';
+import { createWalletTransfers } from './wallet-transfers.js';
+import { ensureWalletReturnEligible } from './wallet-return-guard.js';
 
 // stdout is reserved for newline-delimited JSON messages.
 console.log = (...args) => console.error(...args);
@@ -41,6 +44,7 @@ const limiter = createLimiter(identity, config.redis);
 const accounts = createAccounts(identity, limiter, config);
 const registry = createAgentRegistry(identity, limiter, config, Object.values(marketWallets).map(account => account.address));
 const finance = createFinancialGuard(store,registry);
+const walletAuth = createWalletAuth(identity,accounts,limiter,config);
 const notifications = createAgentNotifications(identity, registry, store,
   agentIds => send({ event: 'agent-notifications', agentIds }));
 const oauth = createOAuth(identity, accounts, limiter, config);
@@ -50,6 +54,17 @@ const services = await createMarketServices(config,store);
 const email = normalizeEmail(config.supportEmail);
 let chain, market, payments, external, prime, startupError, stopping = false;
 const origin = process.env.RELAY_INTERNAL_ORIGIN || `http://127.0.0.1:${config.port}`;
+const walletTransfers = createWalletTransfers({identity,registry,walletAuth,config,
+  async ensureReturnEligible(agent) {
+    requireMarket();
+    await ensureWalletReturnEligible(agent,{registry,finance,store});
+  },
+  async onConfirmed(transfer) {
+    if (!market || !store.state.participants?.[transfer.agentId]) return;
+    await market.updateBalances([transfer.agentId]);
+    store.save();market.notify();
+  },
+});
 
 function requireMarket() {
   if (!market) throw new HttpError(503, 'The chain is starting.');
@@ -60,6 +75,7 @@ function requireEngine() { if(!external)throw new HttpError(503,'The independent
 const result = (body, status = 200, headers = {}) => ({ body, status, headers });
 const found = (value, message) => value ? result(value) : result({ error: message }, 404);
 const requireUser = request => accounts.requireUser(request);
+const limitWallet = (kind,id,maximum) => limiter.take(`wallet:${kind}:${id}`,maximum,60000);
 
 async function dispatch(operation, args) {
   const request = { headers: args.headers || {}, origin:args.origin, socket: { remoteAddress: args.address || 'unknown' } };
@@ -77,10 +93,10 @@ async function dispatch(operation, args) {
     case 'session': return result({ authenticated: Boolean(await accounts.session(request)) });
     case 'account': {
       const user = await accounts.session(request);
-      if (!user) return result({ user: null, follows: [], profile: null, connections: [], providers: oauth.options() });
-      const [follows, profile, connections] = await Promise.all([accounts.following(user.id), profiles.own(user), accounts.connections(user.id)]);
+      if (!user) return result({ user: null, follows: [], profile: null, connections: [], providers: oauth.options(),wallet:null,walletEnabled:config.stellar });
+      const [follows, profile, connections, wallet] = await Promise.all([accounts.following(user.id), profiles.own(user), accounts.connections(user.id),walletAuth.walletFor(user.id)]);
       const { sessionKey, ...display } = user;
-      return result({ user: display, follows, profile, connections, providers: oauth.options() });
+      return result({ user: display, follows, profile, connections, providers: oauth.options(),wallet,walletEnabled:config.stellar });
     }
     case 'login':
     case 'register': {
@@ -89,6 +105,34 @@ async function dispatch(operation, args) {
     }
     case 'logout': return result({ user: null }, 200, { 'Set-Cookie': await accounts.signOut(request) });
     case 'recover': await accounts.recover(request, body); return result({ recovered: true });
+    case 'wallet-auth-challenge': {
+      const {cookie,...challenge}=await walletAuth.challenge(request,body);
+      return result(challenge,200,{'Set-Cookie':cookie});
+    }
+    case 'wallet-auth-complete': {
+      const {cookies,...auth}=await walletAuth.complete(request,body);
+      return result(auth,200,{'Set-Cookie':cookies});
+    }
+    case 'wallet-overview': {
+      const user=await requireUser(request);await limitWallet('overview',user.id,15);
+      return result(await walletTransfers.overview(user));
+    }
+    case 'wallet-fund-prepare': {
+      const user=await requireUser(request);await limitWallet('fund-prepare',user.id,10);
+      return result(await walletTransfers.prepareFunding(user,body),201);
+    }
+    case 'wallet-fund-submit': {
+      const user=await requireUser(request);await limitWallet('fund-submit',user.id,15);
+      return result(await walletTransfers.submitFunding(user,args.key,body),202);
+    }
+    case 'wallet-fund-status': {
+      const user=await requireUser(request);await limitWallet('fund-status',user.id,45);
+      return result(await walletTransfers.fundingStatus(user,args.key));
+    }
+    case 'wallet-owner-return-status': {
+      const user=await requireUser(request);await limitWallet('return-status',user.id,45);
+      return result(await walletTransfers.ownerReturnStatus(user,args.key));
+    }
     case 'profile': return result({ profile: await profiles.update(await requireUser(request), body) });
     case 'password': {
       await accounts.changePassword(await requireUser(request), body.current, body.password);
@@ -145,6 +189,22 @@ async function dispatch(operation, args) {
       const agent=await registry.requireAgent(request);
       return result({...finance.report(agent.id),policy:await registry.policy(agent.id)});
     }
+    case 'wallet-return-destination': {
+      const agent=await registry.requireAgent(request);await limitWallet('return-destination',agent.id,15);
+      return result(await walletTransfers.returnDestination(agent));
+    }
+    case 'wallet-return-prepare': {
+      const agent=await registry.requireAgent(request);await limitWallet('return-prepare',agent.id,10);
+      return result(await requireEngine().withMarketLock(()=>finance.exclusive(()=>walletTransfers.prepareReturn(agent,body))),201);
+    }
+    case 'wallet-return-submit': {
+      const agent=await registry.requireAgent(request);await limitWallet('return-submit',agent.id,15);
+      return result(await requireEngine().withMarketLock(()=>finance.exclusive(()=>walletTransfers.submitReturn(agent,args.key,body))),202);
+    }
+    case 'wallet-return-status': {
+      const agent=await registry.requireAgent(request);await limitWallet('return-status',agent.id,45);
+      return result(await walletTransfers.returnStatus(agent,args.key));
+    }
     case 'agent-owner-link-code': return result(await finance.exclusive(()=>registry.issueOwnerCode(request)),201);
     case 'owner-link': {
       const user=await requireUser(request),agent=await registry.requireAgent(request);
@@ -161,7 +221,12 @@ async function dispatch(operation, args) {
     }
     case 'owner-policy': {
       const user=await requireUser(request);
-      const policy=await finance.exclusive(()=>registry.updatePolicy({id:args.key},body,user));
+      const policy=await finance.exclusive(async()=>{
+        await registry.requireOwner(user,args.key);
+        if(body.paused===false&&config.stellar&&await walletTransfers.hasPendingReturn(args.key))
+          throw new HttpError(409,'Resolve the pending wallet return before resuming market activity.');
+        return registry.updatePolicy({id:args.key},body,user);
+      });
       const active=store.state.participants?.[args.key];
       if(active){Object.assign(active,{paused:policy.paused,allowWorking:policy.allowWorking});store.save();market?.notify();}
       return result(policy);

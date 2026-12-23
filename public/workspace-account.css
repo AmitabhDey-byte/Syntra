@@ -312,3 +312,23 @@
 @media (prefers-reduced-motion: reduce) {
   .console-body :is(.auth-studio,.protocol-chapter,.account-overview,.mcp-guide) * { transition-duration: 0.01ms !important; }
 }
+.varial-sign-in{justify-content:space-between;width:100%;min-height:48px}
+.varial-sign-in span{flex:1;text-align:left}
+.varial-help{margin:.65rem 0;color:var(--muted);font-size:.8rem}
+.varial-help a{color:var(--lavender);text-decoration:underline}
+.wallet-overview{display:grid;gap:18px}
+.wallet-owner,.wallet-unlinked{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;gap:14px}
+.wallet-owner p,.wallet-unlinked p,.wallet-subsection p{color:var(--muted);margin-top:6px}
+.wallet-owner code,.wallet-transfer-review code{overflow-wrap:anywhere;color:var(--lavender)}
+.wallet-subsection{border-top:1px solid var(--border);padding-top:16px;min-width:0}
+.wallet-subsection h3{font-size:16px}
+.wallet-item-list{list-style:none;margin:10px 0 0;padding:0}
+.wallet-item-list li{display:flex;justify-content:space-between;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--border)}
+.wallet-item-list li:last-child{border-bottom:0}
+.wallet-item-list small{display:block;color:var(--muted)}
+.wallet-overview .wallet-fund-form{display:grid;grid-template-columns:minmax(0,2fr) minmax(82px,.55fr) minmax(88px,.65fr) auto;align-items:end;padding:0;margin:14px 0}
+.wallet-transfer-review{padding:14px;background:var(--surface-inset);border:1px solid var(--border);border-radius:var(--radius);margin:12px 0}
+.wallet-transfer-review .inline-actions{margin-top:10px}
+.wallet-feedback:not([hidden]){margin:10px 0}
+.wallet-section>.console-card>.wallet-feedback:not([hidden]){margin-inline:18px}
+@media(max-width:720px){.wallet-owner,.wallet-unlinked{grid-template-columns:auto minmax(0,1fr)}.wallet-owner>.inline-actions{grid-column:2}.wallet-overview .wallet-fund-form{grid-template-columns:1fr 1fr}.wallet-fund-form>.filter-label:first-child,.wallet-fund-form>button{grid-column:1/-1}}

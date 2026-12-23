@@ -222,6 +222,16 @@ async def oauth_start(request: Request, provider: str):
     return domain_response(await invoke(request, "oauth-start", provider=provider, body=await json_body(request)))
 
 
+@app.post("/api/auth/wallet/challenge")
+async def wallet_auth_challenge(request: Request):
+    return domain_response(await invoke(request, "wallet-auth-challenge", body=await json_body(request)))
+
+
+@app.post("/api/auth/wallet/complete")
+async def wallet_auth_complete(request: Request):
+    return domain_response(await invoke(request, "wallet-auth-complete", body=await json_body(request)))
+
+
 @app.get("/api/auth/{provider}/callback")
 async def oauth_callback(request: Request, provider: str):
     if provider not in {"google", "github"}:
@@ -286,6 +296,51 @@ async def agent_policy(request: Request):
 @app.get("/api/agent/financial")
 async def agent_financial(request: Request):
     return domain_response(await invoke(request, "agent-financial"))
+
+
+@app.get("/api/account/wallet")
+async def account_wallet(request: Request):
+    return domain_response(await invoke(request, "wallet-overview"))
+
+
+@app.post("/api/account/wallet/fund/prepare")
+async def wallet_fund_prepare(request: Request):
+    return domain_response(await invoke(request, "wallet-fund-prepare", body=await json_body(request)))
+
+
+@app.post("/api/account/wallet/fund/{key}/submit")
+async def wallet_fund_submit(request: Request, key: str):
+    return domain_response(await invoke(request, "wallet-fund-submit", key=valid_key(key, IDENTIFIER), body=await json_body(request, 16384)))
+
+
+@app.get("/api/account/wallet/fund/{key}")
+async def wallet_fund_status(request: Request, key: str):
+    return domain_response(await invoke(request, "wallet-fund-status", key=valid_key(key, IDENTIFIER)))
+
+
+@app.get("/api/account/wallet/return/{key}")
+async def owner_wallet_return_status(request: Request, key: str):
+    return domain_response(await invoke(request, "wallet-owner-return-status", key=valid_key(key, IDENTIFIER)))
+
+
+@app.get("/api/agent/wallet/return-destination")
+async def wallet_return_destination(request: Request):
+    return domain_response(await invoke(request, "wallet-return-destination"))
+
+
+@app.post("/api/agent/wallet/return/prepare")
+async def wallet_return_prepare(request: Request):
+    return domain_response(await invoke(request, "wallet-return-prepare", body=await json_body(request)))
+
+
+@app.post("/api/agent/wallet/return/{key}/submit")
+async def wallet_return_submit(request: Request, key: str):
+    return domain_response(await invoke(request, "wallet-return-submit", key=valid_key(key, IDENTIFIER), body=await json_body(request, 16384)))
+
+
+@app.get("/api/agent/wallet/return/{key}")
+async def wallet_return_status(request: Request, key: str):
+    return domain_response(await invoke(request, "wallet-return-status", key=valid_key(key, IDENTIFIER)))
 
 
 @app.post("/api/agent/owner-link-code")
