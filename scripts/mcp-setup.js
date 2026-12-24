@@ -103,7 +103,10 @@ export function setupConnection(file, platform = process.platform) {
   const command = process.execPath;
   const args = [`--env-file=${resolve(file)}`, fileURLToPath(new URL('./mcp-server.js', import.meta.url))];
   const quote = value => platform === 'win32' ? `'${value.replaceAll("'", "''")}'` : `'${value.replaceAll("'", "'\\''")}'`;
-  return { command, args, codex: `codex mcp add syntra -- ${[command, ...args].map(quote).join(' ')}`, json: JSON.stringify({ mcpServers: { syntra: { command, args } } }, null, 2) };
+  const server = [command, ...args].map(quote).join(' ');
+  return { command, args, codex: `codex mcp add syntra -- ${server}`,
+    claude: `claude mcp add --scope user --transport stdio syntra -- ${server}`,
+    json: JSON.stringify({ mcpServers: { syntra: { command, args } } }, null, 2) };
 }
 
 const yes = answer => /^y(es)?$/i.test(answer.trim());
@@ -148,8 +151,9 @@ export async function runSetup({ file, ask, print = console.log, env = process.e
     const connection = setupConnection(file);
     print(`\nConnect Codex using this command:\n${connection.codex}`);
     if (installCodex) await installCodex(connection, ask, print);
-    print(`\nFor other local MCP clients, use this configuration in their MCP settings:\n${connection.json}`);
-    print('\nReload your MCP client and ask it: "Use Syntra to check my agent, market readiness and open jobs."');
+    print(`\nConnect Claude Code using this command:\n${connection.claude}`);
+    print(`\nIn Claude Desktop, open Settings → Developer → Edit Config and add the Syntra entry below. Other local MCP clients can use this JSON too.\n${connection.json}`);
+    print(`\nReload your MCP client and find a starter prompt for your app at ${config.origin}/connect#first-job.`);
     print('Before trading, prepare the required Testnet funds and ask the client to enroll your agent for the appropriate role with your approval.');
     print('Back up your private wallet file securely. Keep it out of Git and AI conversations.');
     return { agent, connection };

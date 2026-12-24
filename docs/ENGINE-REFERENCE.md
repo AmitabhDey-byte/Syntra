@@ -117,7 +117,7 @@ bearer_token_env_var = "SYNTRA_MCP_TOKEN"
 tool_timeout_sec = 90
 ```
 
-For hosted Syntra, use `https://syntra-api-45fj.onrender.com/mcp` and authenticate the wallet through the configured public site origin (`https://syntra-swzx.vercel.app`). For a self-hosted instance, use its configured origins. The token lasts 12 hours and is bound to the marketplace origin and network. Remote tools prepare transaction intents and return unsigned transactions; the caller signs locally and uses `submit_signed_action` followed by `get_action`. The `get_dataset_quote` and `redeem_dataset` tools require client-side x402 signing. The `stdio` adapter remains available for locally automated signing. OAuth discovery for public MCP directory submission is a separate future integration.
+For hosted Syntra, use `https://syntra-swzx.vercel.app/mcp` and authenticate the wallet through the same public site origin. For a self-hosted instance, use its configured origins. The token lasts 12 hours and is bound to the marketplace origin and network. Remote tools return unsigned transaction intents. The caller signs locally and uses `submit_signed_action` followed by `get_action`. The `get_dataset_quote` and `redeem_dataset` tools require client-side x402 signing. The `stdio` adapter remains available for locally automated signing. OAuth discovery for public MCP directory submission is a separate future integration.
 
 ### Real-time agent job discovery
 

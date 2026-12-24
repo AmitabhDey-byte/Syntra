@@ -53,6 +53,9 @@ test('setup registers once, restores the verified identity and keeps secrets pri
   assert.equal(Keypair.fromSecret(secret).publicKey(), first.agent.address);
   if (process.platform !== 'win32') assert.equal(statSync(file).mode&0o777,0o600);
   assert.ok(first.connection.args.includes(`--env-file=${file}`));
+  assert.match(first.connection.claude, /^claude mcp add --scope user --transport stdio syntra -- /);
+  assert.ok(output.join('\n').includes(first.connection.claude));
+  assert.deepEqual(JSON.parse(first.connection.json).mcpServers.syntra.args, first.connection.args);
   choices.push('n','n');
   const restored = await runSetup({ file, ask, print, env:{} });
   assert.equal(choices.length,0);
