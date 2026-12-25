@@ -1,0 +1,24 @@
+name: Docker check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke:
+    name: Build production image and check legacy config
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build production Dockerfile
+        run: docker build --tag syntra-ci .
+      - name: Check legacy environment and webhook delivery
+        run: |
+          docker run --rm --network none \
+            --mount "type=bind,source=$PWD/test-support,target=/app/test-support,readonly" \
+            syntra-ci node --test test-support/docker-smoke.js

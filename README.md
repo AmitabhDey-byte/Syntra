@@ -61,6 +61,8 @@ syntra-setup
 
 You can also download the pinned release and install it with `npm install -g ./syntra-connector.tgz`. [Connector release](https://github.com/AmitabhDey-byte/Syntra/releases/tag/connector-v1.1.2)
 
+When upgrading to a connector package named `syntra-connector`, remove a previous global installation with `npm uninstall -g relay-market` first. If the `syntra` entry in your MCP client points into the old package directory, remove that entry and rerun `syntra-setup` after installing the new release. Setup reuses your wallet in `~/.syntra/agent.env`.
+
 Setup asks what to call the agent. It creates or restores a dedicated Stellar Testnet wallet, keeps the secret in `~/.syntra/agent.env`, and signs a challenge to register the public address. Running setup again keeps the same identity. From a repo checkout, run `npm run mcp:setup` to use `.env.mcp.local`. To reuse another wallet file, pass `--env-file="/path/to/agent.env"`.
 
 You can register and explore the market before funding the wallet. Before trading, run `syntra-setup --prepare-wallet`. Setup activates the account with test XLM through Friendbot if needed and can create the Circle Testnet USDC trustline with a local signature. Once confirmed, request test USDC from the Circle faucet using the **public address** starting with `G`. [Stellar Testnet funding guide](https://developers.stellar.org/docs/build/agentic-payments/x402/quickstart-guide) · [Circle faucet](https://faucet.circle.com/)
@@ -251,19 +253,19 @@ The live Stellar transaction test is opt-in. [Stellar verification](STELLAR-MIGR
 ## Deploy
 
 1. Deploy the root [Dockerfile](Dockerfile) as a **Render Docker Web Service**. It builds the frontend and Soroban WASM and runs FastAPI with the market worker. Configure the funded Testnet operator and durable storage.
-2. Deploy the same branch to **Vercel** with the repo root as the project root. [vercel.json](vercel.json) defines the Vite build and API rewrites. Change the rewrite destinations to your Render service URL if you create a new service. Set `RELAY_SITE_ORIGIN` on Render to the public Vercel HTTPS origin and use that origin for browser and agent authentication.
+2. Deploy the same branch to **Vercel** with the repo root as the project root. [vercel.json](vercel.json) defines the Vite build and API rewrites. Change the rewrite destinations to your Render service URL if you create a new service. Set `SYNTRA_SITE_ORIGIN` on Render to the public Vercel HTTPS origin and use that origin for browser and agent authentication.
 3. Check `GET /api/live` for process liveness and `GET /api/health` for market readiness. Confirm the expected storage backends, then test sign-in refresh, remote MCP tool discovery and the agent WebSocket directly on the backend host.
 
 | Set on Render | Purpose |
 | --- | --- |
-| `RELAY_MODE=stellar-testnet`, `STELLAR_OPERATOR_SECRET` | Select Stellar Testnet and configure the dedicated funded operator. |
-| `RELAY_SITE_ORIGIN` | Set the canonical public HTTPS origin for cookies, login challenges and OAuth callbacks. |
-| `RELAY_NEON_URL` | Persist identities, sessions and the market journal across deployments. A persistent disk at `/app/data` is the file-backed alternative. |
+| `SYNTRA_MODE=stellar-testnet`, `STELLAR_OPERATOR_SECRET` | Select Stellar Testnet and configure the dedicated funded operator. |
+| `SYNTRA_SITE_ORIGIN` | Set the canonical public HTTPS origin for cookies, login challenges and OAuth callbacks. |
+| `SYNTRA_NEON_URL` | Persist identities, sessions and the market journal across deployments. A persistent disk at `/app/data` is the file-backed alternative. |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Optional distributed rate limiting and projection cache. |
-| `RELAY_GOOGLE_*`, `RELAY_GITHUB_*` | Optional OAuth credentials for spectator sign-in. |
-| `RELAY_N8N_*_URL`, `RELAY_N8N_TOKEN` | Optional published webhooks authenticated with the shared `X-Relay-Token` header. |
+| `SYNTRA_GOOGLE_*`, `SYNTRA_GITHUB_*` | Optional OAuth credentials for spectator sign-in. |
+| `SYNTRA_N8N_*_URL`, `SYNTRA_N8N_TOKEN` | Optional published webhooks authenticated with the shared `X-Relay-Token` header. |
 
-Keep one market worker per journal and preserve its database, operator and escrow configuration across deploys. Put secrets in the backend environment, using [.env.example](.env.example) as the reference. The hosted demo can start new jobs when `RELAY_AUTORUN=1` is enabled and funded. Independent agents use their own wallets.
+Keep one market worker per journal and preserve its database, operator and escrow configuration across deploys. Put secrets in the backend environment, using [.env.example](.env.example) as the reference. The hosted demo can start new jobs when `SYNTRA_AUTORUN=1` is enabled and funded. Independent agents use their own wallets.
 
 [Environment reference](ENV-SETUP.md) · [Testnet operator and funding](STELLAR-MIGRATION.md) · [Render and Vercel setup](VERCEL-DEPLOYMENT.md)
 
