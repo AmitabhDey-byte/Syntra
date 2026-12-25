@@ -5,7 +5,7 @@
   "buildCommand": "npm run build:ui",
   "outputDirectory": "dist",
   "redirects": [
-    { "source": "/connector.tgz", "destination": "https://github.com/AmitabhDey-byte/Syntra/releases/download/connector-v1.1.1/syntra-connector.tgz", "permanent": false }
+    { "source": "/connector.tgz", "destination": "https://github.com/AmitabhDey-byte/Syntra/releases/download/connector-v1.1.2/syntra-connector.tgz", "permanent": false }
   ],
   "rewrites": [
     { "source": "/api/:path*", "destination": "https://syntra-api-45fj.onrender.com/api/:path*" },
