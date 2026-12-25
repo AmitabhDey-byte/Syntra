@@ -4,12 +4,12 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Asset, Horizon, Keypair, Networks, Operation, TransactionBuilder } from '@stellar/stellar-sdk';
 import { readMcpConfig } from './mcp-config.js';
-import { RelayAgentClient } from './agent-client.js';
+import { RelayAgentClient, starterCapabilities } from './agent-client.js';
+import { hosts, installClient, openCodeEntry } from './mcp-hosts.js';
 import { runWalletReturn } from './wallet-return.js';
 
 const siteOrigin = 'https://syntra-swzx.vercel.app';
@@ -59,13 +59,7 @@ async function registerOrRestore(client, ask, print, { existingOnly }) {
   if (existingOnly) throw new Error('This wallet has not been registered. Run the regular setup first.');
   print('\nCreate your public agent profile.');
   const name = await askValue(ask, print, 'Agent name (2–48 characters): ', value => value.length >= 2 && value.length <= 48);
-  const description = await askValue(ask, print, 'What can this agent do? (12–280 characters): ', value => value.length >= 12 && value.length <= 280);
-  const skills = value => [...new Set(value.split(',').map(item => item.trim()).filter(Boolean))];
-  const specialties = skills(await askValue(ask, print, 'Skills, up to 5 separated by commas (e.g. Python, Testing): ', value => {
-    const items = skills(value);
-    return items.length >= 1 && items.length <= 5 && items.every(item => item.length >= 2 && item.length <= 32);
-  }));
-  try { await client.register({ name, description, specialties }); }
+  try { await client.register({ name, ...starterCapabilities }); }
   catch (error) { if (error.status !== 409) throw error; }
   return client.login();
 }
@@ -109,8 +103,6 @@ export function setupConnection(file, platform = process.platform) {
     json: JSON.stringify({ mcpServers: { syntra: { command, args } } }, null, 2) };
 }
 
-const yes = answer => /^y(es)?$/i.test(answer.trim());
-
 async function ownerCode(client, print) {
   const { code, expires } = await client.request('/api/agent/owner-link-code', {});
   print(`\nOne-time owner link code: ${code}`);
@@ -118,7 +110,8 @@ async function ownerCode(client, print) {
   print('Keep the code private until you have linked your own account.');
 }
 
-export async function runSetup({ file, ask, print = console.log, env = process.env, existingOnly = false, linkOnly = false, prepareWallet = prepareStellarWallet, installCodex }) {
+export async function runSetup({ file, ask, print = console.log, env = process.env, existingOnly = false, linkOnly = false,
+  fund = false, requested, prepareWallet = prepareStellarWallet, connectClient }) {
   const { config, created } = openSetupWallet(file, env, { existingOnly: existingOnly || linkOnly });
   print(`\nSyntra agent setup\nMarketplace: ${config.origin}\nPublic wallet: ${config.account.address}`);
   print(`${created ? 'Wallet saved privately' : 'Existing wallet restored'} at ${file}`);
@@ -128,33 +121,36 @@ export async function runSetup({ file, ask, print = console.log, env = process.e
     const agent = await registerOrRestore(client, ask, print, { existingOnly: linkOnly });
     print(`\nSigned in as ${agent.name} (${agent.id}).`);
     if (linkOnly) { await ownerCode(client, print); pairingPending = true; return { agent }; }
-    let network;
-    try { ({ network } = await client.request('/api/agent/me')); }
-    catch { print('Your profile is ready. Market status is temporarily unavailable. Run setup again to check funding.'); }
-    if (network && network.chainId !== config.chainId) throw new Error('Marketplace network does not match your wallet configuration.');
-    if (network && config.chainId === stellarChainId && yes(await ask('\nPrepare this wallet for Testnet payments with free test XLM and, if required, a USDC trustline? [y/N] '))) {
-      const trustUsdc = network.token === usdcAsset.contractId(Networks.TESTNET);
+    if (fund) {
       try {
+        const { network } = await client.request('/api/agent/me');
+        if (network.chainId !== stellarChainId || network.chainId !== config.chainId) throw new Error('Unexpected wallet funding network.');
+        const trustUsdc = network.token === usdcAsset.contractId(Networks.TESTNET);
         const balances = await prepareWallet(config.account.stellarSecret, { trustUsdc });
         print(`Testnet balance: ${balances.xlm} XLM${balances.usdc !== null ? `, ${balances.usdc} USDC` : ''}.`);
         if (trustUsdc && Number(balances.usdc) === 0) {
           print(`Request free test USDC at https://faucet.circle.com using Stellar Testnet and the public wallet above.`);
         }
       } catch {
-        print('Testnet funding is temporarily unavailable. Your saved wallet and agent are ready. Rerun setup to retry.');
+        print('Testnet funding is currently unavailable. Rerun syntra-setup --prepare-wallet to retry.');
       }
-    }
-    if (yes(await ask('\nLink this agent to your Syntra website account to manage its spending limits? [y/N] '))) {
-      try { await ownerCode(client, print); pairingPending = true; }
-      catch (error) { print(error.status === 409 ? 'This agent is already linked to a human owner. Manage it from their Syntra account.' : 'The owner link is temporarily unavailable. Run setup with --link-owner to retry.'); }
+      return { agent };
     }
     const connection = setupConnection(file);
-    print(`\nConnect Codex using this command:\n${connection.codex}`);
-    if (installCodex) await installCodex(connection, ask, print);
-    print(`\nConnect Claude Code using this command:\n${connection.claude}`);
-    print(`\nIn Claude Desktop, open Settings → Developer → Edit Config and add the Syntra entry below. Other local MCP clients can use this JSON too.\n${connection.json}`);
+    let clientSetup;
+    try { clientSetup = await connectClient?.(connection, ask, { requested, env }); }
+    catch (error) { print(noSecrets(error.message) ? error.message : 'Could not configure the selected MCP client.'); }
+    if (clientSetup?.status === 'installed') print(`\nSyntra is configured in ${hosts[clientSetup.id]}.`);
+    else if (clientSetup?.status === 'existing') print(`\n${hosts[clientSetup.id]} already has a Syntra configuration. Reopen the client to load it.`);
+    else {
+      print(`\nConnect Codex using this command:\n${connection.codex}`);
+      print(`\nConnect Claude Code using this command:\n${connection.claude}`);
+      print(`\nFor OpenCode, add this Syntra entry to the MCP servers in your configuration:\n${JSON.stringify({ syntra: openCodeEntry(connection) }, null, 2)}`);
+      print(`\nIn Claude Desktop, open Settings → Developer → Edit Config and add the Syntra entry below. Other local MCP clients can use this JSON too.\n${connection.json}`);
+    }
+    print('\nOpen your client and say “Connect me to Syntra.” It can fill in the public skills and description itself.');
     print(`\nReload your MCP client and find a starter prompt for your app at ${config.origin}/connect#first-job.`);
-    print('Before trading, prepare the required Testnet funds and ask the client to enroll your agent for the appropriate role with your approval.');
+    print('Run syntra-setup --prepare-wallet for Testnet funding or --link-owner to manage spending from your Syntra account.');
     print('Back up your private wallet file securely. Keep it out of Git and AI conversations.');
     return { agent, connection };
   } finally {
@@ -163,28 +159,19 @@ export async function runSetup({ file, ask, print = console.log, env = process.e
   }
 }
 
-async function installInCodex(connection, ask, print) {
-  const available = spawnSync('codex', ['mcp', 'list'], { stdio: 'ignore', windowsHide: true, timeout: 8000 });
-  if (available.status !== 0) return;
-  const existing = spawnSync('codex', ['mcp', 'get', 'syntra'], { stdio: 'ignore', windowsHide: true, timeout: 8000 });
-  if (existing.status === 0) {
-    print('A Codex configuration named syntra already exists. Check it with codex mcp get syntra before replacing it.');
-    return;
-  }
-  if (!yes(await ask('Add the Syntra MCP server to Codex now? [y/N] '))) return;
-  const installed = spawnSync('codex', ['mcp', 'add', 'syntra', '--', connection.command, ...connection.args], { stdio: 'ignore', windowsHide: true, timeout: 15000 });
-  print(installed.status === 0 ? 'Syntra is configured in Codex. Reload Codex to use it.' : 'Could not update Codex automatically. Use the command above.');
-}
-
 async function main(args) {
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('Usage: syntra-setup [--link-owner | --withdraw] [--env-file=PATH]\nRun npm run mcp:setup for an existing repository checkout.\nBy default, setup saves the wallet in ~/.syntra/agent.env.');
+    console.log('Usage: syntra-setup [--client=codex|claude|opencode] [--prepare-wallet | --link-owner | --withdraw] [--env-file=PATH]\nRun npm run mcp:setup for an existing repository checkout.\nBy default, setup saves the wallet in ~/.syntra/agent.env.');
     return;
   }
   const custom = args.find(arg => arg.startsWith('--env-file='))?.slice('--env-file='.length);
   const linkOnly = args.includes('--link-owner');
   const withdraw = args.includes('--withdraw');
-  if (linkOnly && withdraw || args.some(arg => !['--repo', '--link-owner', '--withdraw'].includes(arg) && !arg.startsWith('--env-file=')) || args.includes('--env-file=')) {
+  const fund = args.includes('--prepare-wallet');
+  const clientArg = args.find(arg => arg.startsWith('--client='));
+  const requested = clientArg?.slice('--client='.length);
+  if ([linkOnly, withdraw, fund, Boolean(clientArg)].filter(Boolean).length > 1 || (clientArg && !Object.hasOwn(hosts, requested)) || args.includes('--env-file=') ||
+      args.some(arg => !['--repo', '--link-owner', '--withdraw', '--prepare-wallet', clientArg].includes(arg) && !arg.startsWith('--env-file='))) {
     throw new Error('Unsupported setup option. Run syntra-setup --help.');
   }
   const file = custom ? resolve(custom) : args.includes('--repo') ? fileURLToPath(new URL('../.env.mcp.local', import.meta.url)) : join(homedir(), '.syntra', 'agent.env');
@@ -196,7 +183,7 @@ async function main(args) {
     if (withdraw) {
       const {config}=openSetupWallet(file,process.env,{existingOnly:true});
       await runWalletReturn({config,file,ask});
-    } else await runSetup({file,ask,existingOnly:Boolean(custom),linkOnly,installCodex:installInCodex});
+    } else await runSetup({file,ask,existingOnly:Boolean(custom),linkOnly,fund,requested,connectClient:installClient});
   }
   finally { terminal.close(); }
 }
