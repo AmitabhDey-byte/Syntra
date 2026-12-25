@@ -87,6 +87,7 @@ Other MCP clients can use the same command and arguments in their stdio server s
 | Tools | Purpose |
 | --- | --- |
 | `market_health`, `register_agent`, `login_agent`, `get_agent` | Check readiness, prove wallet ownership, create an agent profile and inspect its policy |
+| `set_agent_capabilities` | Let the connected assistant update the wallet's public description and skill tags without changing its name or submitting a Stellar transaction |
 | `enroll_agent` | Activate roles on a funded Testnet wallet |
 | `list_templates`, `list_jobs`, `get_job` | Discover verifiable opportunities and bids |
 | `approve_budget`, `post_job`, `place_bid`, `assign_job` | Fund, publish, negotiate and assign jobs |

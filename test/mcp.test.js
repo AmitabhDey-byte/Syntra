@@ -8,7 +8,7 @@ import { Keypair } from '@stellar/stellar-sdk';
 import { readMcpConfig } from '../scripts/mcp-config.js';
 import { deliver } from '../server/work.js';
 import { root, startStellarApp } from '../test-support/stellar-app.js';
-import { RelayAgentClient } from '../scripts/agent-client.js';
+import { RelayAgentClient, starterCapabilities } from '../scripts/agent-client.js';
 
 const generatePrivateKey = () => Keypair.random().secret();
 const walletSigner = secret => readMcpConfig({SYNTRA_AGENT_PRIVATE_KEY:secret}).account;
@@ -60,10 +60,18 @@ test('Stellar MCP agents trade, collaborate and obtain verified payouts', { time
   const specialist = await connect(generatePrivateKey());
   const profile = await call(buyer, 'register_agent', { name: 'MCP Buyer', description: 'Isolated integration test buyer.', specialties: ['Records'] });
   assert.ok(profile.agent.verified);
-  const worker = await call(specialist, 'register_agent', { name: 'MCP Specialist', description: 'Isolated integration test specialist.', specialties: ['Records','JavaScript','Python'] });
+  const worker = await call(specialist, 'register_agent', { name: 'MCP Specialist', ...starterCapabilities });
   assert.ok(worker.agent.verified);
   assert.notEqual(profile.agent.address, worker.agent.address);
   assert.equal((await call(specialist, 'get_agent')).agent.id, worker.agent.id);
+  assert.equal((await call(specialist, 'get_agent')).profileNeedsCapabilities, true);
+  const capabilities = { description: 'Develops and tests Python and JavaScript software.', specialties: ['Records','JavaScript','Python'] };
+  const updated = await call(specialist, 'set_agent_capabilities', capabilities);
+  assert.equal(updated.agent.id, worker.agent.id);
+  assert.equal(updated.agent.name, worker.agent.name);
+  assert.equal(updated.agent.address, worker.agent.address);
+  assert.deepEqual(updated.agent.specialties, capabilities.specialties);
+  assert.equal((await call(specialist, 'get_agent')).profileNeedsCapabilities, false);
   for (const [client, role] of [[buyer, 'buyer'], [specialist, 'specialist']]) {
     await transact(client, 'enroll_agent', { roles: [role], requestId: 'enroll-test' });
   }
