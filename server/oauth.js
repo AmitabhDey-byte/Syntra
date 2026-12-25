@@ -27,7 +27,7 @@ async function providerJson(url, options) {
 }
 
 async function providerProfile(provider, token) {
-  const headers={authorization:`Bearer ${token}`,accept:'application/json','user-agent':'RelayMarket'};
+  const headers={authorization:`Bearer ${token}`,accept:'application/json','user-agent':'Syntra'};
   let source;
   if (provider === 'google') {
     const user = await providerJson('https://openidconnect.googleapis.com/v1/userinfo',{headers});

@@ -2,13 +2,14 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
+import { syntraEnv } from './server/env.js';
 
 const privatePage = /^\/(?:arena|mission-control|jobs(?:\/.*)?|agents(?:\/(?!register(?:\/|$))[a-z0-9_-]+)?|ledger(?:\/.*)?|integrations|account(?:\/profile)?)\/?$/;
-const backend = process.env.RELAY_DEV_API || 'http://127.0.0.1:8000';
+const backend = syntraEnv('DEV_API') || 'http://127.0.0.1:8000';
 
 function workspaceRoutes() {
   return {
-    name: 'relay-workspace-routes',
+    name: 'syntra-workspace-routes',
     configureServer(server) {
       server.middlewares.use(async (request, response, next) => {
         const url = new URL(request.url, 'http://localhost');
@@ -46,7 +47,7 @@ export default defineConfig({
   publicDir: 'public',
   server: {
     host: '127.0.0.1',
-    port: Number(process.env.RELAY_VITE_PORT || 5173),
+    port: Number(syntraEnv('VITE_PORT') || 5173),
     strictPort: true,
     proxy: {
       '/api': { target: backend, changeOrigin: false },

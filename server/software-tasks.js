@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { getQuickJS, shouldInterruptAfterDeadline } from 'quickjs-emscripten';
+import { syntraEnv } from './env.js';
 
 export const softwareType = 'software';
 export const softwareKinds = ['development','bug-fix','code-review','testing','documentation','api-integration'];
@@ -76,7 +77,7 @@ export function validateSoftwareOutput(output) {
 function pythonCases(cases) {
   if(!cases.length)return Promise.resolve([]);
   return new Promise((resolve,reject)=>{
-    const python=process.env.RELAY_PYTHON || (process.platform==='win32'?'python':'python3');
+    const python=syntraEnv('PYTHON') || (process.platform==='win32'?'python':'python3');
     const env={PATH:process.env.PATH,PYTHONUTF8:'1'};
     if(process.env.SystemRoot)env.SystemRoot=process.env.SystemRoot;
     const child=spawn(python,['-m','backend.software_runner'],{cwd:root,env,windowsHide:true,stdio:['pipe','pipe','pipe']});

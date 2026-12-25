@@ -27,7 +27,7 @@ await writeFile(new URL('hero-standalone.html', publicRoot), `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#120e17">
-<title>Relay Market — Interactive Canopy</title>
+<title>Syntra — Interactive Canopy</title>
 <link rel="icon" href="${icon}">
 <style>${css}
 html,body{height:100%;overflow:hidden;overscroll-behavior:none}.standalone{touch-action:none}.standalone button.hero-pill{border:0}.standalone button.go{padding:0}

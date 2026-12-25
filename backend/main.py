@@ -1,4 +1,4 @@
-"""Public HTTP API and Vite application delivery for Relay Market."""
+"""Public HTTP API and Vite application delivery for Syntra."""
 
 import asyncio
 import csv
@@ -58,7 +58,7 @@ def expected_origin(request: Request):
         return config["siteOrigin"]
     host = request.headers.get("host", "")
     port = os.environ.get("PORT", "3000")
-    allowed_ports = {port, os.environ.get("RELAY_VITE_PORT", "5173")}
+    allowed_ports = {port, os.environ.get("SYNTRA_VITE_PORT", os.environ.get("RELAY_VITE_PORT", "5173"))}
     try:
         parsed = urlsplit(f"http://{host}")
         if config.get("loopbackDevelopment") and parsed.hostname in {"localhost", "127.0.0.1", "::1"} and str(parsed.port) in allowed_ports:
@@ -566,7 +566,7 @@ async def ledger_export(request: Request):
     for event in result["body"]:
         values = [str(event.get(key) if event.get(key) is not None else "") for key in ("time", "type", "actor", "title", "amount", "block", "tx")]
         writer.writerow(["'" + value if value.startswith(("=", "+", "-", "@", "\t", "\r", "\n")) else value for value in values])
-    return Response(output.getvalue(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="relay-ledger.csv"'})
+    return Response(output.getvalue(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="syntra-ledger.csv"'})
 
 
 @app.get("/api/stream", dependencies=[Depends(require_session)])
@@ -602,7 +602,9 @@ async def stream(request: Request):
 
 @app.get("/workflows/{filename}")
 async def download_workflow(filename: str):
-    if filename not in {"relay-settlement-journal.json", "relay-x402-spend-monitor.json", "relay-negotiation-intelligence.json", "relay-swarm-assurance.json"}:
+    if filename.startswith("relay-"):
+        filename = "syntra-" + filename.removeprefix("relay-")
+    if filename not in {"syntra-settlement-journal.json", "syntra-x402-spend-monitor.json", "syntra-negotiation-intelligence.json", "syntra-swarm-assurance.json"}:
         raise HTTPException(404, "Workflow not found.")
     return FileResponse(WORKFLOWS / filename, media_type="application/json", filename=filename)
 

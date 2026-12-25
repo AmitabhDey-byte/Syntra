@@ -30,7 +30,7 @@ class MarketWorker:
     async def start(self):
         env = dict(os.environ)
         port = env.get("PORT", "3000")
-        env["RELAY_INTERNAL_ORIGIN"] = f"http://127.0.0.1:{port}"
+        env["SYNTRA_INTERNAL_ORIGIN"] = f"http://127.0.0.1:{port}"
         self.process = await asyncio.create_subprocess_exec(
             "node", "--env-file-if-exists=.env", "--env-file-if-exists=.env.local", "server/worker.js",
             cwd=ROOT, env=env, stdin=asyncio.subprocess.PIPE,

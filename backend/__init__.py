@@ -1,1 +1,1 @@
-"""Relay Market FastAPI application."""
+"""Syntra FastAPI application."""

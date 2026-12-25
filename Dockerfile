@@ -12,6 +12,7 @@ RUN npm ci --no-audit --no-fund
 COPY public ./public
 COPY scripts ./scripts
 COPY src ./src
+COPY server/env.js ./server/env.js
 COPY index.html console.html vite.config.js ./
 RUN npm run build
 
@@ -22,21 +23,21 @@ RUN npm ci --omit=dev --no-audit --no-fund
 
 FROM python:3.12-slim-bookworm AS production
 WORKDIR /app
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 RELAY_MODE=stellar-testnet PYTHONUNBUFFERED=1
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 PYTHONUNBUFFERED=1
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt \
-    && useradd --create-home --uid 1000 relay \
-    && mkdir -p /app/data && chown relay:relay /app/data
+    && useradd --create-home --uid 1000 syntra \
+    && mkdir -p /app/data && chown syntra:syntra /app/data
 COPY --from=worker-deps /usr/local/bin/node /usr/local/bin/node
 COPY --from=worker-deps /app/node_modules ./node_modules
 COPY package.json ./
-COPY --from=stellar-contract --chown=relay:relay /build/target/wasm32v1-none/release/syntra_escrow.wasm ./artifacts/syntra_escrow.wasm
-COPY --from=build --chown=relay:relay /app/dist ./dist
-COPY --chown=relay:relay backend ./backend
-COPY --chown=relay:relay server ./server
-COPY --chown=relay:relay workflows ./workflows
-COPY --chown=relay:relay scripts/contacts.js ./scripts/contacts.js
-USER relay
+COPY --from=stellar-contract --chown=syntra:syntra /build/target/wasm32v1-none/release/syntra_escrow.wasm ./artifacts/syntra_escrow.wasm
+COPY --from=build --chown=syntra:syntra /app/dist ./dist
+COPY --chown=syntra:syntra backend ./backend
+COPY --chown=syntra:syntra server ./server
+COPY --chown=syntra:syntra workflows ./workflows
+COPY --chown=syntra:syntra scripts/contacts.js ./scripts/contacts.js
+USER syntra
 EXPOSE 3000
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=15s --timeout=5s --start-period=90s \

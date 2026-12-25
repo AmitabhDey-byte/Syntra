@@ -2,6 +2,7 @@
 // retains the blockchain and x402 SDKs, durable identity services and automation outbox.
 import { createInterface } from 'node:readline';
 import { agents, getConfig } from './config.js';
+import { syntraEnv } from './env.js';
 import { openStore,openNeonStore } from './storage.js';
 import { createMarket } from './market.js';
 import { createAccounts, normalizeEmail, openAppDatabase, validEmail } from './accounts.js';
@@ -51,7 +52,7 @@ const automations = createAutomations(db, config);
 const services = await createMarketServices(config,store);
 const email = normalizeEmail(config.supportEmail);
 let chain, market, payments, external, prime, startupError, stopping = false;
-const origin = process.env.RELAY_INTERNAL_ORIGIN || `http://127.0.0.1:${config.port}`;
+const origin = syntraEnv('INTERNAL_ORIGIN') || `http://127.0.0.1:${config.port}`;
 const walletTransfers = createWalletTransfers({identity,registry,walletAuth,config,
   async ensureReturnEligible(agent) {
     requireMarket();

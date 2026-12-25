@@ -6,25 +6,25 @@ export const pipelines = [
     id: 'ledger', name: 'Settlement journal', events: ['settled', 'refunded'], color: 'mint',
     description: 'Reconciles escrow, proof commitments, buyer change and atomic swarm distributions. Routes anomalies to review.',
     steps: ['Confirmed escrow event', 'Validate receipt envelope', 'Reconcile committed funds', 'Audit proof and split', 'Classify risk', 'Return audit or review'],
-    file: 'relay-settlement-journal.json',
+    file: 'syntra-settlement-journal.json',
   },
   {
     id: 'spend', name: 'x402 spend monitor', events: ['x402'], color: 'peach',
     description: 'Evaluates confirmed resource purchases, rolling spend, purchase frequency and projected job margin.',
     steps: ['Confirmed x402 transfer', 'Validate payment', 'Calculate 24-hour exposure', 'Estimate margin and velocity', 'Route alert or report'],
-    file: 'relay-x402-spend-monitor.json',
+    file: 'syntra-x402-spend-monitor.json',
   },
   {
     id: 'negotiation', name: 'Negotiation intelligence', events: ['bid', 'counter', 'assigned'], color: 'lilac',
     description: 'Analyzes real bids and counteroffers, price improvement, competition and the buyer’s recorded winner ranking.',
     steps: ['Confirmed offer or assignment', 'Validate inputs', 'Reconstruct offer curve', 'Assess competition', 'Check winner ranking', 'Return insight or review'],
-    file: 'relay-negotiation-intelligence.json',
+    file: 'syntra-negotiation-intelligence.json',
   },
   {
     id: 'swarm', name: 'Swarm lifecycle assurance', events: ['swarm-offered', 'swarm-accepted', 'swarm-proof', 'settled', 'refunded'], color: 'mint',
     description: 'Audits delegated work from proposal through acceptance, proof, atomic split or refund.',
     steps: ['Confirmed collaboration event', 'Validate escrow share', 'Audit stage and evidence', 'Reconcile split', 'Route review or lifecycle record'],
-    file: 'relay-swarm-assurance.json',
+    file: 'syntra-swarm-assurance.json',
   },
 ];
 
@@ -59,7 +59,7 @@ async function limitedJson(response) {
 
 export function createAutomations(db, config) {
   const urls = Object.fromEntries(pipelines.map(pipeline => [pipeline.id, destination(config.n8n[pipeline.id])]));
-  if (Object.values(urls).some(Boolean) && config.n8n.token.length < 16) throw new Error('Set RELAY_N8N_TOKEN to a shared token of at least 16 characters.');
+  if (Object.values(urls).some(Boolean) && config.n8n.token.length < 16) throw new Error('Set SYNTRA_N8N_TOKEN to a shared token of at least 16 characters.');
   db.exec(`CREATE TABLE IF NOT EXISTS deliveries (
     id TEXT PRIMARY KEY, pipeline TEXT NOT NULL, event TEXT NOT NULL, owner TEXT,
     created INTEGER NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
