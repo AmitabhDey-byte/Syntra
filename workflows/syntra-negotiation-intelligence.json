@@ -1,6 +1,6 @@
 {
   "id": "RelayNegotiationV1",
-  "name": "Relay Market · Negotiation intelligence",
+  "name": "Syntra · Negotiation intelligence",
   "active": false,
   "nodes": [
     {
@@ -13,7 +13,7 @@
         "options": {}
       },
       "id": "hook-relay-negotiation",
-      "name": "Relay webhook",
+      "name": "Syntra webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [
@@ -148,7 +148,7 @@
     }
   ],
   "connections": {
-    "Relay webhook": {
+    "Syntra webhook": {
       "main": [
         [
           {

@@ -5,16 +5,18 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { getConfig } from '../server/config.js';
+import { syntraEnv } from '../server/env.js';
+import { pipelines } from '../server/automations.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const home = process.env.RELAY_N8N_DEMO_HOME ? resolve(process.env.RELAY_N8N_DEMO_HOME) : resolve(root, 'data', 'n8n-demo');
+const home = resolve(syntraEnv('N8N_DEMO_HOME') || resolve(root, 'data', 'n8n-demo'));
 const credentialFile = resolve(home, 'relay-credential.json');
 const marker = resolve(home, 'installed-v2');
-const port = Number(process.env.RELAY_N8N_DEMO_PORT || 5679);
-if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('RELAY_N8N_DEMO_PORT must be a valid unprivileged port.');
+const port = Number(syntraEnv('N8N_DEMO_PORT') || 5679);
+if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('SYNTRA_N8N_DEMO_PORT must be a valid unprivileged port.');
 const n8nOrigin = `http://127.0.0.1:${port}`;
-const cli = process.env.RELAY_N8N_CLI || resolve(execSync('npm root -g', { encoding: 'utf8' }).trim(), 'n8n', 'bin', 'n8n');
-try { await access(cli); } catch { throw new Error('Install n8n globally, or set RELAY_N8N_CLI to its Node.js entry point.'); }
+const cli = syntraEnv('N8N_CLI') || resolve(execSync('npm root -g', { encoding: 'utf8' }).trim(), 'n8n', 'bin', 'n8n');
+try { await access(cli); } catch { throw new Error('Install n8n globally, or set SYNTRA_N8N_CLI to its Node.js entry point.'); }
 
 await mkdir(home, { recursive: true, mode: 0o700 });
 let credential;
@@ -47,11 +49,13 @@ function cliRun(args) {
 try { await access(marker); }
 catch {
   await cliRun(['import:credentials', `--input=${credentialFile}`]);
-  for (const [file,id] of [['relay-settlement-journal.json','RelayLedgerV1'],['relay-x402-spend-monitor.json','RelaySpendV1'],['relay-negotiation-intelligence.json','RelayNegotiationV1'],['relay-swarm-assurance.json','RelaySwarmV1']]) {
-    await cliRun(['import:workflow', `--input=${resolve(root,'workflows',file)}`]);
+  for (const { file } of pipelines) {
+    const workflow = resolve(root, 'workflows', file);
+    const { id } = JSON.parse(await readFile(workflow, 'utf8'));
+    await cliRun(['import:workflow', `--input=${workflow}`]);
     await cliRun(['publish:workflow', `--id=${id}`]);
   }
-  await writeFile(marker, 'Relay demo workflows v2\n');
+  await writeFile(marker, 'Syntra demo workflows v2\n');
 }
 
 const n8n = cliProcess(['start']);
@@ -73,19 +77,19 @@ try {
     await delay(500);
   }
   if (!ready) throw new Error('The isolated n8n instance did not become ready.');
-  const relayEnv = { ...process.env, RELAY_MODE: 'stellar-testnet',
-    RELAY_APP_DB: process.env.RELAY_APP_DB || resolve(home, 'relay-demo.sqlite'),
-    RELAY_N8N_LEDGER_URL: `${n8nOrigin}/webhook/relay-settlements`, RELAY_N8N_SPEND_URL: `${n8nOrigin}/webhook/relay-x402-spend`,
-    RELAY_N8N_NEGOTIATION_URL: `${n8nOrigin}/webhook/relay-negotiation`, RELAY_N8N_SWARM_URL: `${n8nOrigin}/webhook/relay-swarm`,
-    RELAY_N8N_TOKEN: credential[0].data.value,
+  const syntraProcessEnv = { ...process.env, SYNTRA_MODE: 'stellar-testnet',
+    SYNTRA_APP_DB: syntraEnv('APP_DB') || resolve(home, 'relay-demo.sqlite'),
+    SYNTRA_N8N_LEDGER_URL: `${n8nOrigin}/webhook/relay-settlements`, SYNTRA_N8N_SPEND_URL: `${n8nOrigin}/webhook/relay-x402-spend`,
+    SYNTRA_N8N_NEGOTIATION_URL: `${n8nOrigin}/webhook/relay-negotiation`, SYNTRA_N8N_SWARM_URL: `${n8nOrigin}/webhook/relay-swarm`,
+    SYNTRA_N8N_TOKEN: credential[0].data.value,
   };
-  const config = getConfig(relayEnv);
-  const relayOrigin = `http://127.0.0.1:${config.port}`;
-  const python = relayEnv.RELAY_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-  app = spawn(python, ['-m', 'backend.run'], { cwd: root, env: relayEnv, windowsHide: true, stdio: 'inherit' });
+  const config = getConfig(syntraProcessEnv);
+  const syntraOrigin = `http://127.0.0.1:${config.port}`;
+  const python = syntraEnv('PYTHON', syntraProcessEnv) || (process.platform === 'win32' ? 'python' : 'python3');
+  app = spawn(python, ['-m', 'backend.run'], { cwd: root, env: syntraProcessEnv, windowsHide: true, stdio: 'inherit' });
   app.once('error', error => { console.error(error.message); void close(); });
   app.once('exit', () => { void close(); });
-  console.log(`Relay and n8n are available at ${relayOrigin}/integrations and ${n8nOrigin}.`);
+  console.log(`Syntra and n8n are available at ${syntraOrigin}/integrations and ${n8nOrigin}.`);
 } catch (error) {
   await close();
   throw error;

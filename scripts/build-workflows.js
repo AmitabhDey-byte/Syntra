@@ -142,7 +142,7 @@ return [{json:{accepted:true,deliveryId:e.deliveryId,outcome:${review ? "'Review
 
 function createWorkflow(id, name, path, stages) {
   const hook = { parameters: { httpMethod: 'POST', path, authentication: 'headerAuth', responseMode: 'lastNode', responseData: 'firstEntryJson', options: {} },
-    id: `hook-${path}`, name: 'Relay webhook', type: 'n8n-nodes-base.webhook', typeVersion: 2, position: [0, 0], webhookId: path,
+    id: `hook-${path}`, name: 'Syntra webhook', type: 'n8n-nodes-base.webhook', typeVersion: 2, position: [0, 0], webhookId: path,
     credentials: { httpHeaderAuth: { id: 'RelayHeaderAuth01', name: 'Relay Webhook Token' } } };
   const node = ([label, code], index, y = 0) => ({ parameters: { mode: 'runOnceForAllItems', jsCode: code }, id: `${id}-code-${index}-${y}`, name: label,
     type: 'n8n-nodes-base.code', typeVersion: 2, position: [250 * (index+1), y] });
@@ -156,14 +156,14 @@ function createWorkflow(id, name, path, stages) {
   const connections = {};
   for (let i = 0; i < stages.length + 1; i++) connections[nodes[i].name] = { main: [link(nodes[i+1])] };
   connections[branch.name] = { main: [link(warning), link(normal)] };
-  return { id, name: `Relay Market · ${name}`, active: false, nodes, connections, settings: { executionOrder: 'v1', saveDataErrorExecution: 'all', saveDataSuccessExecution: 'all' }, pinData: {} };
+  return { id, name: `Syntra · ${name}`, active: false, nodes, connections, settings: { executionOrder: 'v1', saveDataErrorExecution: 'all', saveDataSuccessExecution: 'all' }, pinData: {} };
 }
 
 const workflows = [
-  ['relay-settlement-journal.json','RelayLedgerV1','Settlement journal','relay-settlements',ledger],
-  ['relay-x402-spend-monitor.json','RelaySpendV1','x402 spend monitor','relay-x402-spend',spend],
-  ['relay-negotiation-intelligence.json','RelayNegotiationV1','Negotiation intelligence','relay-negotiation',negotiation],
-  ['relay-swarm-assurance.json','RelaySwarmV1','Swarm lifecycle assurance','relay-swarm',swarm],
+  ['syntra-settlement-journal.json','RelayLedgerV1','Settlement journal','relay-settlements',ledger],
+  ['syntra-x402-spend-monitor.json','RelaySpendV1','x402 spend monitor','relay-x402-spend',spend],
+  ['syntra-negotiation-intelligence.json','RelayNegotiationV1','Negotiation intelligence','relay-negotiation',negotiation],
+  ['syntra-swarm-assurance.json','RelaySwarmV1','Swarm lifecycle assurance','relay-swarm',swarm],
 ];
 
 for (const [file,id,name,path,stages] of workflows) {

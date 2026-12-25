@@ -1,6 +1,6 @@
 {
   "id": "RelaySpendV1",
-  "name": "Relay Market · x402 spend monitor",
+  "name": "Syntra · x402 spend monitor",
   "active": false,
   "nodes": [
     {
@@ -13,7 +13,7 @@
         "options": {}
       },
       "id": "hook-relay-x402-spend",
-      "name": "Relay webhook",
+      "name": "Syntra webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [
@@ -148,7 +148,7 @@
     }
   ],
   "connections": {
-    "Relay webhook": {
+    "Syntra webhook": {
       "main": [
         [
           {

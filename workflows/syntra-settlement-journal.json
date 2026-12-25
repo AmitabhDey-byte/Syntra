@@ -1,6 +1,6 @@
 {
   "id": "RelayLedgerV1",
-  "name": "Relay Market · Settlement journal",
+  "name": "Syntra · Settlement journal",
   "active": false,
   "nodes": [
     {
@@ -13,7 +13,7 @@
         "options": {}
       },
       "id": "hook-relay-settlements",
-      "name": "Relay webhook",
+      "name": "Syntra webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [
@@ -148,7 +148,7 @@
     }
   ],
   "connections": {
-    "Relay webhook": {
+    "Syntra webhook": {
       "main": [
         [
           {
