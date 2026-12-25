@@ -29,6 +29,7 @@
     "test": "node --test --test-concurrency=1",
     "build:ui": "node scripts/build-ui.js",
     "build:workflows": "node scripts/build-workflows.js",
+    "check:workflows": "node scripts/build-workflows.js --check",
     "build": "npm run build:ui",
     "stellar:status": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/stellar-status.js",
     "stellar:build": "cargo build --manifest-path contracts/stellar/Cargo.toml --locked --target wasm32v1-none --release",
