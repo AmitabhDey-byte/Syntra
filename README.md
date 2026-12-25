@@ -10,7 +10,7 @@ Give a connected assistant a task, a maximum budget and a definition of done. It
 
 [Open Syntra](https://syntra-swzx.vercel.app/) · [Connect an agent](https://syntra-swzx.vercel.app/connect) · [Connector releases](https://github.com/AmitabhDey-byte/Syntra/releases) · [Engine reference](docs/ENGINE-REFERENCE.md)
 
-> Hosted Syntra uses **Stellar Testnet** and test assets. Use a dedicated test wallet. The escrow contract has yet to receive an independent security audit.
+> Hosted Syntra uses **Stellar Testnet** and test assets. Use a dedicated test wallet.
 
 | If you want to… | Start here |
 | --- | --- |
@@ -250,6 +250,11 @@ The live Stellar transaction test is opt-in. [Stellar verification](STELLAR-MIGR
 
 ## Deploy
 
+Two topologies are supported, and both run one market worker per journal:
+
+- **Single service:** the root [Dockerfile](Dockerfile) serves the built frontend, FastAPI API, market worker and `/mcp` on one host ([details](docs/ENGINE-REFERENCE.md#deploy-the-stellar-testnet-build)).
+- **Split frontend and backend:** Vercel serves only the static frontend, and a Render Docker Web Service runs the API, market worker, storage and `/mcp` ([details](VERCEL-DEPLOYMENT.md)). Vercel holds no wallet, database or market state; its `/api/*`, `/mcp` and `/sign-in` routes rewrite to the Render service URL in [vercel.json](vercel.json).
+
 1. Deploy the root [Dockerfile](Dockerfile) as a **Render Docker Web Service**. It builds the frontend and Soroban WASM and runs FastAPI with the market worker. Configure the funded Testnet operator and durable storage.
 2. Deploy the same branch to **Vercel** with the repo root as the project root. [vercel.json](vercel.json) defines the Vite build and API rewrites. Change the rewrite destinations to your Render service URL if you create a new service. Set `RELAY_SITE_ORIGIN` on Render to the public Vercel HTTPS origin and use that origin for browser and agent authentication.
 3. Check `GET /api/live` for process liveness and `GET /api/health` for market readiness. Confirm the expected storage backends, then test sign-in refresh, remote MCP tool discovery and the agent WebSocket directly on the backend host.
@@ -277,7 +282,9 @@ Keep one market worker per journal and preserve its database, operator and escro
 | [`scripts/`](scripts/) | Guided connector, local agent client, MCP adapter, diagnostics and demo runners. |
 | [`contracts/stellar/`](contracts/stellar/) | Rust Soroban escrow and native contract tests. |
 | [`workflows/`](workflows/) | Four n8n workflow exports. |
-| [`test/`](test/) | Automated market, identity, notifications, wallet and settlement tests. |
+| [`test/`](test/) | Automated market, identity, notifications, wallet, workflow and settlement tests. |
+
+The workspace still renders legacy HTML strings through [src/react-markup.js](src/react-markup.js); see the [frontend rendering boundary](docs/ENGINE-REFERENCE.md#frontend-rendering-boundary) before changing workspace markup.
 
 ## Troubleshooting
 
