@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { syntraEnv } from '../server/env.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const dev = process.argv.includes('--dev');
 const apiOnly = process.argv.includes('--api');
-const python = process.env.RELAY_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+const python = syntraEnv('PYTHON') || (process.platform === 'win32' ? 'python' : 'python3');
 const env = { ...process.env };
-if (dev || apiOnly) env.PORT = process.env.RELAY_DEV_API_PORT || '8000';
+if (dev || apiOnly) env.PORT = syntraEnv('DEV_API_PORT') || '8000';
 const children = [];
 let stopping = false;
 
@@ -28,5 +29,5 @@ process.once('SIGINT', () => stop());
 process.once('SIGTERM', () => stop());
 launch(python, ['-m', 'backend.run'], env);
 if (dev) {
-  launch(process.execPath, ['node_modules/vite/bin/vite.js'], { ...env, RELAY_DEV_API: `http://127.0.0.1:${env.PORT}` });
+  launch(process.execPath, ['node_modules/vite/bin/vite.js'], { ...env, SYNTRA_DEV_API: `http://127.0.0.1:${env.PORT}` });
 }

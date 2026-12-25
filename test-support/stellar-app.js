@@ -7,6 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Keypair } from '@stellar/stellar-sdk';
+import { syntraEnv } from '../server/env.js';
 import { fixtureAsset, fixtureEscrow, fixtureRpc } from './stellar-rpc.js';
 
 export const root = fileURLToPath(new URL('../', import.meta.url));
@@ -19,15 +20,15 @@ export async function startStellarApp(extra = {}) {
   await new Promise(resolve=>socket.close(resolve));
   const origin=`http://127.0.0.1:${port}`;
   const data=await mkdtemp(join(tmpdir(),'syntra-stellar-fixture-'));
-  const python=process.env.RELAY_PYTHON || (process.platform==='win32'?'python':'python3');
-  const env = { ...process.env, ...extra, NODE_ENV:'test', NODE_OPTIONS:`--import=${preload}`, HOST:'127.0.0.1', PORT:String(port), RELAY_SITE_ORIGIN:origin, RELAY_SECURE_COOKIE:'0',
-    RELAY_MODE:'stellar-testnet', STELLAR_OPERATOR_SECRET:Keypair.random().secret(), STELLAR_RPC_URL:fixtureRpc,
+  const python=syntraEnv('PYTHON') || (process.platform==='win32'?'python':'python3');
+  const env = { ...process.env, ...extra, NODE_ENV:'test', NODE_OPTIONS:`--import=${preload}`, HOST:'127.0.0.1', PORT:String(port), SYNTRA_SITE_ORIGIN:origin, SYNTRA_SECURE_COOKIE:'0',
+    SYNTRA_MODE:'stellar-testnet', STELLAR_OPERATOR_SECRET:Keypair.random().secret(), STELLAR_RPC_URL:fixtureRpc,
     STELLAR_ESCROW_CONTRACT:fixtureEscrow, STELLAR_ASSET_CONTRACT:fixtureAsset, STELLAR_FUND_DEMO:'0',
-    RELAY_AUTORUN:'0', RELAY_WARMUP:'0', RELAY_STATE_FILE:join(data,'journal.json'), RELAY_APP_DB:':memory:',
-    RELAY_NEON_URL:'', UPSTASH_REDIS_REST_URL:'', UPSTASH_REDIS_REST_TOKEN:'',
-    RELAY_N8N_LEDGER_URL:'', RELAY_N8N_SPEND_URL:'', RELAY_N8N_NEGOTIATION_URL:'', RELAY_N8N_SWARM_URL:'',
-    RELAY_EXTERNAL_TRADING:'1', RELAY_EXTERNAL_MAX_BUDGET:'25000000', RELAY_EXTERNAL_DAILY_SPEND:'125000000',
-    RELAY_EXTERNAL_MONTHLY_SPEND:'500000000',
+    SYNTRA_AUTORUN:'0', SYNTRA_WARMUP:'0', SYNTRA_STATE_FILE:join(data,'journal.json'), SYNTRA_APP_DB:':memory:',
+    SYNTRA_NEON_URL:'', UPSTASH_REDIS_REST_URL:'', UPSTASH_REDIS_REST_TOKEN:'',
+    SYNTRA_N8N_LEDGER_URL:'', SYNTRA_N8N_SPEND_URL:'', SYNTRA_N8N_NEGOTIATION_URL:'', SYNTRA_N8N_SWARM_URL:'',
+    SYNTRA_EXTERNAL_TRADING:'1', SYNTRA_EXTERNAL_MAX_BUDGET:'25000000', SYNTRA_EXTERNAL_DAILY_SPEND:'125000000',
+    SYNTRA_EXTERNAL_MONTHLY_SPEND:'500000000',
   };
   const app=spawn(python,['-m','backend.run'],{cwd:root,env,windowsHide:true,stdio:['ignore','ignore','pipe']});
   let output='';
