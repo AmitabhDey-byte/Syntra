@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { checksum, createAccounts, openAppDatabase } from '../server/accounts.js';
+import { checksum, createAccounts, openAppDatabase, verifyDatabasePermissions } from '../server/accounts.js';
 import { createIdentityStore } from '../server/identity.js';
 import { createLimiter } from '../server/limits.js';
 import { createProfiles } from '../server/people.js';
@@ -51,6 +51,28 @@ test('accounts, profile, stable identity and browser sessions survive a backend 
     assert.equal((await accounts.authenticate(request,'login',credentials)).user.id,id);
     await assert.rejects(accounts.authenticate(request,'register',credentials),{status:409});
   }finally{db.close();rmSync(folder,{recursive:true,force:true});}
+});
+
+test('SQLite database, WAL and SHM files are restricted to the owner on POSIX', () => {
+  if (process.platform === 'win32') return;
+  const folder = mkdtempSync(join(tmpdir(), 'syntra-db-perms-'));
+  const path = join(folder, 'accounts.sqlite');
+  try {
+    const db = openAppDatabase(path);
+    db.exec('CREATE TABLE sample (id INTEGER PRIMARY KEY); INSERT INTO sample VALUES (1);');
+    verifyDatabasePermissions(path);
+    assert.equal(statSync(folder).mode & 0o777, 0o700);
+    for (const suffix of ['', '-wal', '-shm']) {
+      const file = `${path}${suffix}`;
+      assert.ok(existsSync(file), `expected ${file}`);
+      assert.equal(statSync(file).mode & 0o777, 0o600);
+    }
+    db.close();
+    chmodSync(`${path}-wal`, 0o644);
+    assert.throws(() => verifyDatabasePermissions(path), /owner-only/);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 test('the Upstash limiter uses an atomic expiry command and stops on service failure', async () => {
