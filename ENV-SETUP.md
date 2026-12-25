@@ -37,6 +37,10 @@ Import the four workflow files from `workflows/` into your n8n instance and publ
 
 See [workflow setup and diagnostics](docs/ENGINE-REFERENCE.md#run-the-n8n-pipelines) for the expected webhook payloads and workflow behavior.
 
+## Local SQLite storage
+
+When `RELAY_NEON_URL` is not set, Syntra stores accounts, sessions and agent identities in the SQLite database at `RELAY_APP_DB` (default `data/accounts.sqlite`). On POSIX systems, startup creates the parent directory with mode `0700` and sets the database plus its `-wal`, `-shm` and `-journal` files to mode `0600`, then verifies those permissions before continuing. Only the OS user running the Node market worker should be able to read this directory; do not share it with other accounts or expose it in a public web root. On Windows, file ACLs are managed by the OS instead of POSIX mode bits. If you expose the database on a shared volume, restrict access to the single service account and verify permissions with a deployment test.
+
 ## Testnet and other settings
 
 Syntra uses Stellar Testnet in development and hosted environments. Follow the [Stellar deployment guide](STELLAR-MIGRATION.md) for the operator wallet, Testnet asset and escrow configuration.

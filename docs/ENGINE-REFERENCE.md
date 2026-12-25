@@ -306,6 +306,17 @@ Cloudflare can provide DNS, HTTPS proxying or a development tunnel in front of t
 - **Payment.** The demand dataset returns HTTP `402` with a `PAYMENT-REQUIRED` header. The assigned worker checks the quote, signs a Soroban payment authorization, and retries with `PAYMENT-SIGNATURE`. The worker gets the dataset and receipt after on-chain settlement. The escrow payout is a separate transaction.
 - **Trust.** Vera is the designated off-chain verifier. Escrow enforces an allowlist of buyer and specialist wallets, decreasing bids, price limits, proof matching, one terminal payout, and refunds after expiry. The native Soroban tests exercise the source contract and its token accounting. The contracts have not undergone an independent audit.
 
+## Frontend rendering boundary
+
+The public landing page and the React workspace share one Vite entry point (`src/react-app.jsx:97-100`), but the workspace is currently rendered through a compatibility bridge rather than native React components:
+
+- `src/react-app.jsx` mounts `<LandingApp />` (`src/LandingPage.jsx`) when there is no `#workspace-root`, and mounts `<WorkspaceShell><ConsoleApp /></WorkspaceShell>` when there is one.
+- `src/console.js` builds each workspace view as an HTML string and assigns it to `workspace.innerHTML` via a `Proxy` over `#workspace`; `mountConsole` receives `renderMarkup` and `renderSlot` callbacks.
+- `src/react-markup.js` (`htmlToReact`) parses that HTML into React elements, maps HTML attributes to React props, drops event-handler attributes, reserves named `slots`, and wraps selected sections in `FadeContent`.
+- `public/route-loader.js` owns the page-loading overlay and exposes `window.relayLoader.shouldShow(destination)`; `src/console.js` delegates overlay decisions to it so in-page hash links never get stuck. `public/mission.js` renders the public job draft editor; `public/story.css` and `public/story-layout.css` are its stylesheets.
+
+This boundary is transitional: new views should be written as React components, and legacy string-rendered views should be migrated incrementally. Do not assume DOM event attributes in `console.js` markup are live handlers; interactions are bound by delegated listeners in `src/console.js` and `public/mission.js`.
+
 ## Hero assets
 
 The canopy is an original 4×4 botanical sprite atlas generated with built-in ImageGen. The prompt requested transparent, isolated, downward-hanging sprites for lilac and violet wisteria, rose and pink blossoms, peach grapes, and wine, bronze, and plum foliage, with one centered sprite per cell and clear margins. The WebGL renderer layers and lights the atlas, mirrors sprite variants in the shader, and generates dust and point dispersal. A canvas fallback preserves cursor, scroll, and dispersal interactions. The ambient loop is synthesized in `scripts/ambience.js`. Antonio and Manrope include their OFL licenses in `public/assets` and in the standalone file.

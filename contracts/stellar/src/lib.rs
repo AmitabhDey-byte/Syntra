@@ -20,6 +20,12 @@ const DISPUTED: u32 = 6;
 const PAY: u32 = 1;
 const RETURN: u32 = 2;
 const STORAGE_TTL_LIMIT: u32 = 518_400;
+// Persistent job entries live at most STORAGE_TTL_LIMIT ledgers (~5s each on
+// Stellar). A job with no activity between post and deadline must still have a
+// live record when the deadline passes so refund_expired can return its funds.
+// Derive a conservative deadline window from that TTL, leaving 25% headroom.
+const LEDGER_SECONDS: u64 = 5;
+const MAX_DEADLINE_WINDOW: u64 = (STORAGE_TTL_LIMIT as u64) * LEDGER_SECONDS * 3 / 4;
 
 #[contracttype]
 #[derive(Clone)]
@@ -253,12 +259,14 @@ impl Escrow {
         touch(&e);
         actor.require_auth();
         let r = role(&e, &actor);
+        let now = e.ledger().timestamp();
         assert!(
             r & BUYER != 0
                 && r & PAUSED == 0
                 && spec != zero(&e)
                 && budget > 0
-                && deadline > e.ledger().timestamp()
+                && deadline > now
+                && deadline - now <= MAX_DEADLINE_WINDOW
         );
         assert!(!e.storage().persistent().has(&Key::Job(id.clone())));
         let current = e.current_contract_address();

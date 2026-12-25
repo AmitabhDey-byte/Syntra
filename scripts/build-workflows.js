@@ -1,4 +1,6 @@
-import { writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const validate = events => `const e = $input.first().json.body;
 const integer = value => Number.isSafeInteger(value) && value >= 0;
@@ -166,7 +168,27 @@ const workflows = [
   ['relay-swarm-assurance.json','RelaySwarmV1','Swarm lifecycle assurance','relay-swarm',swarm],
 ];
 
-for (const [file,id,name,path,stages] of workflows) {
-  await writeFile(new URL(`../workflows/${file}`, import.meta.url), JSON.stringify(createWorkflow(id,name,path,stages), null, 2) + '\n');
-  console.log(`Built ${file}`);
+const checkOnly = process.argv.includes('--check');
+const tempDir = checkOnly ? await mkdtemp(join(tmpdir(), 'syntra-workflows-')) : null;
+
+try {
+  for (const [file,id,name,path,stages] of workflows) {
+    const generated = JSON.stringify(createWorkflow(id,name,path,stages), null, 2) + '\n';
+    const committedUrl = new URL(`../workflows/${file}`, import.meta.url);
+    if (checkOnly) {
+      await writeFile(join(tempDir, file), generated);
+      const committed = (await readFile(committedUrl, 'utf8')).replace(/\r\n/g, '\n');
+      if (committed !== generated) {
+        console.error(`Workflow export drift in ${file}; run npm run build:workflows.`);
+        process.exitCode = 1;
+      } else {
+        console.log(`Verified ${file}`);
+      }
+    } else {
+      await writeFile(committedUrl, generated);
+      console.log(`Built ${file}`);
+    }
+  }
+} finally {
+  if (tempDir) await rm(tempDir, { recursive: true, force: true });
 }
