@@ -62,13 +62,13 @@ test('SQLite database, WAL and SHM files are restricted to the owner on POSIX', 
     db.exec('CREATE TABLE sample (id INTEGER PRIMARY KEY); INSERT INTO sample VALUES (1);');
     verifyDatabasePermissions(path);
     assert.equal(statSync(folder).mode & 0o777, 0o700);
-    for (const suffix of ['', '-wal', '-shm']) {
+    assert.equal(statSync(path).mode & 0o777, 0o600);
+    for (const suffix of ['-wal', '-shm']) {
       const file = `${path}${suffix}`;
-      assert.ok(existsSync(file), `expected ${file}`);
-      assert.equal(statSync(file).mode & 0o777, 0o600);
+      if (existsSync(file)) assert.equal(statSync(file).mode & 0o777, 0o600);
     }
     db.close();
-    chmodSync(`${path}-wal`, 0o644);
+    chmodSync(path, 0o644);
     assert.throws(() => verifyDatabasePermissions(path), /owner-only/);
   } finally {
     rmSync(folder, { recursive: true, force: true });

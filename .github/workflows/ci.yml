@@ -15,7 +15,12 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
       - run: npm ci --no-audit --no-fund
+      - run: python -m pip install -r requirements.txt
       - run: npm test
       - run: npm run build:ui
       - run: npm run check:workflows
@@ -56,11 +61,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - id: operator-key
+        name: Generate throwaway Testnet key for liveness check
+        run: echo "secret=$(node --input-type=module -e "import {Keypair} from '@stellar/stellar-sdk'; process.stdout.write(Keypair.random().secret())")" >> "$GITHUB_OUTPUT"
       - name: Build image
         run: docker build -t syntra-escrow-check .
       - name: Check process liveness
+        env:
+          STELLAR_OPERATOR_SECRET: ${{ steps.operator-key.outputs.secret }}
         run: |
-          docker run -d --name syntra-smoke -p 3000:3000 syntra-escrow-check
+          docker run -d --name syntra-smoke -p 3000:3000 -e STELLAR_OPERATOR_SECRET="$STELLAR_OPERATOR_SECRET" syntra-escrow-check
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:3000/api/live | grep -q '"up"'; then exit 0; fi
             sleep 2
