@@ -8,6 +8,8 @@ import { once } from 'node:events';
 import { parseEnv } from 'node:util';
 import { Account, Keypair } from '@stellar/stellar-sdk';
 import { openSetupWallet, prepareStellarWallet, runSetup } from '../scripts/mcp-setup.js';
+import { configureOpenCode, installClient } from '../scripts/mcp-hosts.js';
+import { starterCapabilities } from '../scripts/agent-client.js';
 
 test('setup registers once, restores the verified identity and keeps secrets private', async t => {
   const folder = mkdtempSync(join(tmpdir(), 'syntra-setup-'));
@@ -44,10 +46,12 @@ test('setup registers once, restores the verified identity and keeps secrets pri
   t.after(() => new Promise(resolve => server.close(resolve)));
   const output = [];
   const print = message => output.push(String(message));
-  const choices = ['Test Agent','Builds test automation for development.','Python, Testing','n','n'];
+  const choices = ['Test Agent'];
   const ask = async () => { assert.ok(choices.length); return choices.shift(); };
   const first = await runSetup({ file, ask, print, env:{ SYNTRA_API_ORIGIN:origin } });
   assert.equal(choices.length,0);
+  assert.equal(registered.description, starterCapabilities.description);
+  assert.deepEqual(registered.specialties, starterCapabilities.specialties);
   const contents = readFileSync(file,'utf8');
   const secret = parseEnv(contents).SYNTRA_AGENT_PRIVATE_KEY;
   assert.equal(Keypair.fromSecret(secret).publicKey(), first.agent.address);
@@ -56,7 +60,6 @@ test('setup registers once, restores the verified identity and keeps secrets pri
   assert.match(first.connection.claude, /^claude mcp add --scope user --transport stdio syntra -- /);
   assert.ok(output.join('\n').includes(first.connection.claude));
   assert.deepEqual(JSON.parse(first.connection.json).mcpServers.syntra.args, first.connection.args);
-  choices.push('n','n');
   const restored = await runSetup({ file, ask, print, env:{} });
   assert.equal(choices.length,0);
   assert.equal(restored.agent.id, first.agent.id);
@@ -67,6 +70,58 @@ test('setup registers once, restores the verified identity and keeps secrets pri
   assert.ok(output.join('\n').includes('ABCD-EFGH'));
   assert.ok(!output.join('\n').includes(secret));
   assert.ok(!output.join('\n').includes(token));
+});
+
+test('setup configures the chosen coding client without replacing an existing Syntra entry', async () => {
+  const connection = { command: 'node path', args: ['--env-file=wallet path', 'server path'] };
+  const calls = [];
+  const spawn = (id, args) => {
+    calls.push([id, ...args]);
+    return { status: args[1] === 'get' ? 1 : 0 };
+  };
+  let questions = 0;
+  const setup = await installClient(connection, async () => { questions++; return 'claude'; }, { spawn, env: { PATH: '' } });
+  assert.deepEqual(setup, { id: 'claude', status: 'installed' });
+  assert.equal(questions, 1);
+  assert.deepEqual(calls.at(-1), ['claude','mcp','add','--scope','user','--transport','stdio','syntra','--',connection.command,...connection.args]);
+
+  calls.length = 0;
+  await installClient(connection, () => assert.fail('An explicit client needs no question'), { requested: 'codex', spawn });
+  assert.deepEqual(calls.at(-1), ['codex','mcp','add','syntra','--',connection.command,...connection.args]);
+
+  calls.length = 0;
+  const existing = await installClient(connection, () => assert.fail('An explicit client needs no question'), {
+    requested: 'codex', spawn: (id, args) => { calls.push([id, ...args]); return { status: 0 }; },
+  });
+  assert.deepEqual(existing, { id: 'codex', status: 'existing' });
+  assert.ok(!calls.some(([, , action]) => action === 'add'));
+});
+
+test('OpenCode setup preserves JSONC comments and neighboring servers and is safe to rerun', t => {
+  const folder = mkdtempSync(join(tmpdir(), 'syntra-opencode-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const connection = { command: 'node path', args: ['--env-file=private path', 'server path'] };
+  const settings = join(folder, 'opencode.jsonc');
+  const env = { OPENCODE_CONFIG: settings };
+  const original = '{\n  // Keep the current server\n  "mcp": { "servers": { "docs": { "type": "remote", "url": "https://example.test" } }, },\n}\n';
+  writeFileSync(settings, original);
+  assert.equal(configureOpenCode(connection, env), 'installed');
+  const updated = readFileSync(settings, 'utf8');
+  assert.match(updated, /\/\/ Keep the current server/);
+  assert.match(updated, /"docs":/);
+  assert.match(updated, /"syntra":/);
+  assert.match(updated, /"--env-file=private path"/);
+  assert.equal(configureOpenCode({ command: 'different', args: [] }, env), 'existing');
+  assert.equal(readFileSync(settings,'utf8'), updated);
+
+  writeFileSync(settings, '{"mcp":{"old":{"type":"local","command":["other"]}}}');
+  assert.equal(configureOpenCode(connection, env), 'installed');
+  const legacy = JSON.parse(readFileSync(settings,'utf8'));
+  assert.deepEqual(legacy.mcp.old.command, ['other']);
+  assert.deepEqual(legacy.mcp.syntra.command, [connection.command, ...connection.args]);
+  writeFileSync(settings, '{"mcp":');
+  assert.throws(() => configureOpenCode(connection, env), /safely edited/);
+  assert.equal(readFileSync(settings, 'utf8'), '{"mcp":');
 });
 
 test('setup never replaces a saved wallet or incomplete user configuration', t => {
