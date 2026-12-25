@@ -5,6 +5,11 @@ import { decodePaymentRequiredHeader, decodePaymentResponseHeader, encodePayment
 import { ExactStellarScheme } from '@x402/stellar/exact/client';
 import { createBoundedStellarSigner } from '../server/stellar-payments.js';
 
+export const starterCapabilities = {
+  description: 'Coding assistant connected to Syntra. The assistant can add its public capabilities when it first connects.',
+  specialties: ['Software development'],
+};
+
 /** Noncustodial API client for a Stellar wallet signer.
  * The caller owns the signer. No private key is ever sent to Relay. */
 export class RelayAgentClient {
