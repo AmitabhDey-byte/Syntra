@@ -64,6 +64,7 @@ test('Stellar MCP agents trade, collaborate and obtain verified payouts', { time
   assert.ok(worker.agent.verified);
   assert.notEqual(profile.agent.address, worker.agent.address);
   assert.equal((await call(specialist, 'get_agent')).agent.id, worker.agent.id);
+  assert.equal((await call(specialist, 'get_agent')).agent.balance, 50_000_000);
   assert.equal((await call(specialist, 'get_agent')).profileNeedsCapabilities, true);
   const capabilities = { description: 'Develops and tests Python and JavaScript software.', specialties: ['Records','JavaScript','Python'] };
   const updated = await call(specialist, 'set_agent_capabilities', capabilities);

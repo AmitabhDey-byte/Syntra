@@ -177,7 +177,7 @@ async function dispatch(operation, args) {
     case 'agent-notifications-ack':
       return result(await notifications.handle(operation, request, body));
     case 'agent-me': {
-      const agent=await registry.requireAgent(request);const current=requireMarket().profile(agent.id) || agent;
+      const agent=await registry.requireAgent(request);const current=await requireMarket().refreshProfile(agent);
       return result({agent:current,policy:await registry.policy(agent.id),network:requireMarket().snapshot().network,engine:requireEngine().summary(),services:services.status()});
     }
     case 'agent-policy': {
@@ -260,14 +260,26 @@ async function dispatch(operation, args) {
       await Promise.all([limiter.take(`n8n-test:${user.id}:${args.pipeline}`, 1, 10000), limiter.take('n8n-test:global', 12, 60000)]);
       return result({ id: automations.test(args.pipeline, user) }, 202);
     }
-    case 'snapshot': return result(await services.cached('snapshot',store.state.seq,()=>requireMarket().snapshot()));
+    case 'snapshot': {
+      const market = requireMarket();
+      void market.refreshMarketBalances();
+      return result(await services.cached('snapshot',store.state.seq,()=>market.snapshot()));
+    }
     case 'economy': return result(await services.cached('economy',store.state.seq,()=>requireMarket().economy()));
     case 'negotiations': return result(await services.cached('negotiations',store.state.seq,()=>({ items: requireMarket().negotiations() })));
     case 'negotiation': return found(requireMarket().negotiation(args.key), 'Negotiation not found.');
     case 'swarms': return result(await services.cached('swarms',store.state.seq,()=>({ items: requireMarket().swarms() })));
     case 'swarm': return found(requireMarket().swarm(args.key), 'Swarm not found.');
-    case 'agents': return result({ demo: requireMarket().snapshot().agents.filter(agent=>!agent.registered), registered: (await registry.list()).map(agent=>requireMarket().profile(agent.id)||agent) });
-    case 'agent': return found(requireMarket().profile(args.key) || await registry.profile(args.key), 'Agent not found.');
+    case 'agents': {
+      const market = requireMarket();
+      const registered = await market.refreshDirectory(await registry.list());
+      return result({ demo: market.snapshot().agents.filter(agent=>!agent.registered), registered });
+    }
+    case 'agent': {
+      const market = requireMarket();
+      const agent = market.profile(args.key) || await registry.profile(args.key);
+      return found(agent && await market.refreshProfile(agent), 'Agent not found.');
+    }
     case 'jobs': return result(requireMarket().browseJobs(query));
     case 'job': return found(requireMarket().detail(args.key), 'Job not found.');
     case 'ledger': return result(requireMarket().ledger(query, Boolean(args.exportAll)));
