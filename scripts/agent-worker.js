@@ -140,14 +140,15 @@ async function validateDelivery(job,plan) {
 
 /** A background signer may only sign these two exact functions and arguments.
  * The model never receives a signing capability or determines a transaction. */
-export function validateWorkerTransaction(transaction,{address,escrow,chainId,action,payload}) {
+function validateBackgroundTransaction(transaction,{address,escrow,chainId,action,payload}) {
   if(transaction.network!=='stellar:testnet'||transaction.chainId!==chainId||!transaction.xdr)throw new Error('Unexpected Stellar network.');
   const tx=TransactionBuilder.fromXDR(transaction.xdr,Networks.TESTNET);
   const op=tx.operations[0];
   const invoke=op?.type==='invokeHostFunction'&&op.func.type==='hostFunctionTypeInvokeContract'?op.func.invokeContract:null;
   const bytes=value=>xdr.ScVal.scvBytes(Buffer.from(value.slice(2),'hex'));
-  if(!['bid','submit'].includes(action))throw new Error('Background action is not permitted.');
-  const args=[new Address(address).toScVal(),bytes(payload.job),action==='bid'?nativeToScVal(BigInt(payload.price),{type:'i128'}):bytes(digest(payload.output))];
+  const args=[new Address(address).toScVal(),bytes(payload.job)];
+  if(action==='assign') args.push(new Address(payload.workerAddress).toScVal());
+  args.push(action==='submit'?bytes(digest(payload.output)):nativeToScVal(BigInt(payload.price),{type:'i128'}));
   if(tx.source!==address||tx.operations.length!==1||op.source&&op.source!==address||!invoke||Number(tx.fee)>1_000_000||
     Address.fromScAddress(invoke.contractAddress).toString()!==escrow||invoke.functionName.toString()!==action||
     invoke.args.length!==args.length||!args.every((value,i)=>value.toXDR('base64')===invoke.args[i].toXDR('base64')))
@@ -158,6 +159,16 @@ export function validateWorkerTransaction(transaction,{address,escrow,chainId,ac
       root.function.type!=='sorobanAuthorizedFunctionTypeContractFn'||root.function.value.toXDR('base64')!==invoke.toXDR('base64'))
       throw new Error('Unexpected additional transaction authorization.');
   }
+}
+
+export function validateWorkerTransaction(transaction,intent) {
+  if(!['bid','submit'].includes(intent.action))throw new Error('Background action is not permitted.');
+  return validateBackgroundTransaction(transaction,intent);
+}
+
+export function validateBuyerTransaction(transaction,intent) {
+  if(intent.action!=='assign')throw new Error('Buyer background action is not permitted.');
+  return validateBackgroundTransaction(transaction,intent);
 }
 
 export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxModelCalls=20,print=console.log,now=Date.now,validate=validateDelivery}) {

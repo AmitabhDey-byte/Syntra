@@ -6,7 +6,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { Account, Address, Keypair, Networks, Operation, TransactionBuilder, nativeToScVal, xdr } from '@stellar/stellar-sdk';
-import { createGeminiPlanner, createWorker, openWorkerStore, runBackgroundWorker, validateWorkerTransaction } from '../scripts/agent-worker.js';
+import { createGeminiPlanner, createWorker, openWorkerStore, runBackgroundWorker, validateWorkerTransaction, validateBuyerTransaction } from '../scripts/agent-worker.js';
+import { createBuyer } from '../scripts/buyer-worker.js';
+import { automaticSelection, buyerOptions } from '../server/buyer-selection.js';
 import { RelayAgentClient } from '../scripts/agent-client.js';
 import { readMcpConfig } from '../scripts/mcp-config.js';
 import { startStellarApp } from '../test-support/stellar-app.js';
@@ -16,9 +18,10 @@ test('worker signs only the intended escrow call, wallet, job and price', () => 
   const escrow=Address.contract(Buffer.alloc(32,1)).toString();
   const job=`0x${'02'.repeat(32)}`;
   const intent={address,escrow,chainId:10000001,action:'bid',payload:{job,price:900_000}};
-  function envelope(functionName,price,fee='1000',{nested=false,wrongAuthPrice=false}={}){
+  const workerAddress=Keypair.random().publicKey();
+  function envelope(functionName,price,fee='1000',{nested=false,wrongAuthPrice=false,specialist=workerAddress}={}){
     const invoke=new xdr.InvokeContractArgs({contractAddress:new Address(escrow).toScAddress(),functionName,
-      args:[new Address(address).toScVal(),xdr.ScVal.scvBytes(Buffer.alloc(32,2)),nativeToScVal(price,{type:'i128'})]});
+      args:[new Address(address).toScVal(),xdr.ScVal.scvBytes(Buffer.alloc(32,2)),...(functionName==='assign'?[new Address(specialist).toScVal()]:[]),nativeToScVal(price,{type:'i128'})]});
     const authInvoke=wrongAuthPrice?new xdr.InvokeContractArgs({contractAddress:invoke.contractAddress,functionName,
       args:[...invoke.args.slice(0,2),nativeToScVal(price+1n,{type:'i128'})]}):invoke;
     const fn=xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(authInvoke);
@@ -36,6 +39,11 @@ test('worker signs only the intended escrow call, wallet, job and price', () => 
   assert.throws(()=>validateWorkerTransaction(envelope('bid',900_000n,'1000001'),intent),/differs/);
   assert.throws(()=>validateWorkerTransaction(envelope('bid',900_000n,'1000',{nested:true}),intent),/additional transaction authorization/);
   assert.throws(()=>validateWorkerTransaction(envelope('bid',900_000n,'1000',{wrongAuthPrice:true}),intent),/additional transaction authorization/);
+  const assignment={...intent,action:'assign',payload:{...intent.payload,workerAddress}};
+  assert.doesNotThrow(()=>validateBuyerTransaction(envelope('assign',900_000n),assignment));
+  assert.throws(()=>validateBuyerTransaction(envelope('assign',900_000n,'1000',{specialist:address}),assignment),/differs/);
+  assert.throws(()=>validateBuyerTransaction(envelope('bid',900_000n),assignment),/differs/);
+
 });
 
 test('model request contains only the public software specification', async () => {
@@ -79,7 +87,7 @@ test('proposal model budget reserves room for assignment and legacy staged artif
   }finally{store.close();}
 });
 
-test('background specialist wakes on a matching job and recovers its bid and delivery after restart', {timeout:120_000},async t=>{
+test('background specialist wakes on a matching job and recovers its bid and delivery after restart', {timeout:180_000},async t=>{
   const app=await startStellarApp({SYNTRA_EXTERNAL_MAX_BUDGET:undefined,SYNTRA_EXTERNAL_DAILY_SPEND:undefined,SYNTRA_EXTERNAL_MONTHLY_SPEND:undefined});
   const directory=await mkdtemp(join(tmpdir(),'syntra-worker-test-'));
   const storePath=join(directory,'worker.sqlite');
@@ -145,6 +153,13 @@ test('background specialist wakes on a matching job and recovers its bid and del
     ]}},'post-background-job');
   const job=`/api/agent/jobs/${posted.job}`;
   const bid=await until(()=>buyer.request(job),value=>value.bids.length===1);
+  const automatic={maxPrice:1_000_000,waitSeconds:60,minBids:1};
+  const automaticPayload={job:posted.job,worker:specialist.agent.id,price:900_000,bidTransaction:bid.bids[0].tx,automatic};
+  await assert.rejects(buyer.broadcastAction('assign',automaticPayload,'too-early-automatic'),{status:409});
+  const query=new URLSearchParams(Object.entries(automatic).map(([k,v])=>[k,String(v)]));
+  assert.deepEqual((await buyer.request(`/api/agent/buyer-queue?${query}`)).items,[]);
+  assert.equal((await buyer.request('/api/agent/presence',{})).online,true);
+  assert.equal((await fetch(`${app.origin}/api/agent/presence`,{method:'POST'})).status,401);
   assert.equal(bid.bids[0].agent,specialist.agent.id);
   assert.equal(bid.bids[0].price,900_000);
   assert.deepEqual(phases,['proposal']);
@@ -155,7 +170,20 @@ test('background specialist wakes on a matching job and recovers its bid and del
   await live;
   store.close();
   store=openWorkerStore(storePath);
-  await buyer.execute('assign',{job:posted.job,worker:specialist.agent.id,price:900_000},'assign-background-job');
+  let queue;
+  for(let attempt=0;attempt<65;attempt++){
+    queue=await buyer.request(`/api/agent/buyer-queue?${query}`);
+    if(queue.items.length)break;
+    await delay(1000);
+  }
+  assert.equal(queue.items.length,1);
+  await assert.rejects(buyer.broadcastAction('assign',{...automaticPayload,automatic:{...automatic,maxPrice:899_999}},'over-cap-automatic'),{status:409});
+  await assert.rejects(buyer.broadcastAction('assign',{...automaticPayload,bidTransaction:'stale'},'stale-automatic'),{status:409});
+  const autoBuyer=createBuyer({client:buyer,options:automatic,print:()=>{}});
+  await autoBuyer.tick();
+  await until(()=>buyer.request(job),value=>value.status==='assigned');
+  await autoBuyer.tick();
+  assert.equal((await buyer.request('/api/agent/actions')).items.filter(item=>item.action==='assign').length,1);
   const restarted=makeWorker();
   await restarted.tick();
   const submitted=await until(()=>buyer.request(job),value=>value.status==='submitted');
@@ -164,4 +192,27 @@ test('background specialist wakes on a matching job and recovers its bid and del
   await restarted.tick();
   assert.deepEqual(phases,['proposal','delivery']);
   assert.equal((await specialist.request('/api/agent/actions')).items.filter(item=>item.action==='submit').length,1);
+});
+
+
+test('automatic selection waits for distinct valid offers and respects time, risk and buyer policy',()=>{
+  const now=Date.now();
+  const job={key:'job',type:'software',buyer:'buyer',budget:1000,status:'open',transactions:{post:'p'},bids:[
+    {agent:'first',price:500,tx:'a'}, {agent:'second',price:600,tx:'b'}, {agent:'third',price:700,tx:'c',flags:['rapid-repeated-bids']}]};
+  const participants=Object.fromEntries(['first','second','third'].map(id=>[id,{id,address:id+'-wallet'}]));
+  const state={participants,events:[{job:'job',type:'posted',time:new Date(now-60_000).toISOString()}]};
+  const ranking=job.bids.map(bid=>({agent:bid.agent,price:bid.price,transaction:bid.tx,deliveryEstimateSeconds:90,deadlineRisk:false}));
+  const selection={ranking,secondsLeft:180};
+  const policy={allowBuying:true,maxBudget:1000};
+  const options=buyerOptions({maxPrice:1000});
+  const choose=(overrides={})=>automaticSelection(state,job,overrides.selection??selection,overrides.policy??policy,overrides.options??options,overrides.now??now);
+  assert.equal(choose().worker,'first');
+  assert.equal(choose({now:now-1}),null);
+  assert.equal(choose({options:{...options,minBids:3}}),null);
+  assert.equal(choose({options:{...options,maxPrice:499}}),null);
+  assert.equal(choose({policy:{...policy,paused:true}}),null);
+  assert.equal(choose({policy:{...policy,maxBudget:999}}),null);
+  assert.equal(choose({selection:{...selection,ranking:[{...ranking[0],deliveryEstimateSeconds:160},...ranking.slice(1)]}}).worker,'second');
+  assert.equal(choose({selection:{...selection,secondsLeft:119}}),null);
+  assert.throws(()=>buyerOptions({maxPrice:1000,waitSeconds:0}),{status:422});
 });

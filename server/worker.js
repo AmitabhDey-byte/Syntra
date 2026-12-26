@@ -85,7 +85,12 @@ async function dispatch(operation, args) {
       await limiter.take(`mcp-request:ip:${request.socket.remoteAddress}`,600,60000);
       const token=/^Bearer (relay_[a-zA-Z0-9_-]{43})$/.exec(request.headers.authorization || '')?.[1];
       if(token)await limiter.take(`mcp-request:session:${token}`,240,60000);
-      return handleRemoteMcp(args, dispatch);
+      const response=await handleRemoteMcp(args, dispatch);
+      if(token&&response.status===200){
+        const session=await registry.sessionInfo(request);
+        if(session)response.presence={agentId:session.agent.id,expires:session.expires};
+      }
+      return response;
     }
     case 'health': return result({ status: startupError||!store.healthy ? 'failed' : market ? 'ready' : 'starting',identityStorage:identity.remote?'neon':'sqlite',marketStorage:store.storage,
       ...(chain?.demoFunding?{demoFunding:chain.demoFunding.status,indexReady:chain.indexReady}:{}) }, market && !startupError&&store.healthy ? 200 : 503);
@@ -172,13 +177,20 @@ async function dispatch(operation, args) {
       return result(session);
     }
     case 'agent-logout': await registry.logout(request);return result({revoked:true});
+    case 'agent-presence-auth': {
+      const session=await notifications.handle('agent-notifications-auth',request,body);
+      await limiter.take(`agent-presence:${session.agentId}`,60,60000);
+      return result(session);
+    }
     case 'agent-notifications-auth':
     case 'agent-notifications-pending':
     case 'agent-notifications-ack':
       return result(await notifications.handle(operation, request, body));
     case 'agent-me': {
-      const agent=await registry.requireAgent(request);const current=await requireMarket().refreshProfile(agent);
-      return result({agent:current,policy:await registry.policy(agent.id),network:requireMarket().snapshot().network,engine:requireEngine().summary(),services:services.status()});
+      const session=await registry.sessionInfo(request);
+      if(!session)throw new HttpError(401,'A valid agent Bearer token is required.');
+      const agent=session.agent;const current=await requireMarket().refreshProfile(agent);
+      return {...result({agent:current,policy:await registry.policy(agent.id),network:requireMarket().snapshot().network,engine:requireEngine().summary(),services:services.status()}),presence:{agentId:agent.id,expires:session.expires}};
     }
     case 'agent-policy': {
       const agent=await registry.requireAgent(request);const policy=await finance.exclusive(()=>registry.updatePolicy(agent,body));const active=store.state.participants?.[agent.id];
@@ -235,6 +247,11 @@ async function dispatch(operation, args) {
     case 'owner-review': return result(await requireEngine().review(await requireUser(request),args.key,args.job,body));
       case 'agent-templates': await registry.requireAgent(request);return result({items:requireEngine().templates()});
     case 'agent-jobs': await registry.requireAgent(request);query.set('lane','external');if(!query.has('status'))query.set('status','open');return result(requireMarket().browseJobs(query));
+    case 'agent-buyer-queue': {
+      const agent=await registry.requireAgent(request);
+      const options=Object.fromEntries(['waitSeconds','minBids','maxPrice'].filter(key=>query.has(key)).map(key=>[key,Number(query.get(key))]));
+      return result(requireEngine().buyerQueue(agent,await registry.policy(agent.id),options));
+    }
     case 'agent-work-queue': {
       const agent=await registry.requireAgent(request);
       return result(requireMarket().workerQueue(agent,await registry.policy(agent.id)));

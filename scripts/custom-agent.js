@@ -160,7 +160,8 @@ async function main(argv) {
   }
   if(command==='mcp'){
     const {client,server}=localMarket(config);
-    server.server.onclose=()=>{void logout(client);};
+    const onclose=server.server.onclose;
+    server.server.onclose=()=>{onclose?.();void logout(client);};
     await server.connect(new StdioServerTransport());
     return;
   }

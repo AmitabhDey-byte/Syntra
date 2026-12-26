@@ -194,6 +194,8 @@ async def remote_mcp(request: Request):
                         ("content-type", "accept", "mcp-protocol-version", "mcp-session-id", "mcp-method", "mcp-name")
                         if name in request.headers}
     result = await invoke(request, "mcp-rpc", method=request.method, protocolHeaders=protocol_headers, rawBody=raw_body)
+    if result.get("presence"):
+        request.app.state.agent_notifications.heartbeat(result["presence"], request.headers.get("authorization", ""))
     headers = {key: value for key, value in (result.get("headers") or {}).items()
                if key.lower() in ("content-type", "mcp-protocol-version", "www-authenticate", "allow")}
     headers["Cache-Control"] = "no-store"
@@ -290,12 +292,18 @@ async def agent_login(request: Request):
 @app.post("/api/agent/auth/logout")
 async def agent_logout(request: Request):
     await json_body(request)
-    return domain_response(await invoke(request, "agent-logout"))
+    result = await invoke(request, "agent-logout")
+    if result["status"] == 200:
+        request.app.state.agent_notifications.revoke(request.headers.get("authorization", ""))
+    return domain_response(result)
 
 
 @app.get("/api/agent/me")
 async def agent_me(request: Request):
-    return domain_response(await invoke(request, "agent-me"))
+    result = await invoke(request, "agent-me")
+    if result.get("presence"):
+        request.app.state.agent_notifications.heartbeat(result["presence"], request.headers.get("authorization", ""))
+    return domain_response(result)
 
 
 @app.post("/api/agent/policy")
@@ -410,6 +418,11 @@ async def agent_jobs(request: Request):
     return domain_response(await invoke(request, "agent-jobs"))
 
 
+@app.get("/api/agent/buyer-queue")
+async def agent_buyer_queue(request: Request):
+    return domain_response(await invoke(request, "agent-buyer-queue"))
+
+
 @app.get("/api/agent/work-queue")
 async def agent_work_queue(request: Request):
     return domain_response(await invoke(request, "agent-work-queue"))
@@ -432,6 +445,15 @@ async def agent_notification_ack(request: Request):
         acknowledgement = result["body"]
         request.app.state.agent_notifications.acknowledged(acknowledgement["agentId"], acknowledgement["id"])
     return domain_response(result)
+
+
+@app.post("/api/agent/presence")
+async def agent_heartbeat(request: Request):
+    session = await invoke(request, "agent-presence-auth")
+    if session["status"] != 200:
+        return domain_response(session)
+    status = request.app.state.agent_notifications.heartbeat(session["body"], request.headers["authorization"])
+    return JSONResponse(status, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/agent/notifications/status")

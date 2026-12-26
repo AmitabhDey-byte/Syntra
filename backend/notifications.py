@@ -1,6 +1,7 @@
 """Agent-specific WebSocket delivery backed by the market worker's durable inbox."""
 
 import asyncio
+import hashlib
 import json
 import random
 import re
@@ -180,6 +181,8 @@ class AgentConnection:
 class AgentNotificationHub:
     def __init__(self):
         self.connections = {}
+        self.leases = {}
+        self.last_prune = 0
         self.auth_slots = asyncio.Semaphore(32)
 
     def notify(self, agent_ids):
@@ -191,12 +194,40 @@ class AgentNotificationHub:
         if connection := self.connections.get(agent_id):
             connection.acknowledged(event_id)
 
+    def prune_leases(self):
+        now = time.time()
+        self.last_prune = now
+        for agent_id, sessions in list(self.leases.items()):
+            for key, (last, expires) in list(sessions.items()):
+                if now >= min(last + HEARTBEAT_TIMEOUT, expires):
+                    del sessions[key]
+            if not sessions:
+                del self.leases[agent_id]
+
+    def heartbeat(self, session, authorization):
+        if time.time() - self.last_prune >= HEARTBEAT_INTERVAL:
+            self.prune_leases()
+        key = hashlib.sha256(authorization.encode()).digest()
+        self.leases.setdefault(session["agentId"], {})[key] = (time.time(), session["expires"] / 1000)
+        return self.status(session["agentId"])
+
+    def revoke(self, authorization):
+        key = hashlib.sha256(authorization.encode()).digest()
+        for sessions in self.leases.values():
+            sessions.pop(key, None)
+        self.prune_leases()
+
     def status(self, agent_id):
         connection = self.connections.get(agent_id)
-        online = bool(connection and not connection.stopped.is_set()
-                      and time.time() < connection.expires
-                      and time.monotonic() - connection.last_pong < HEARTBEAT_TIMEOUT)
-        return {"online": online, "lastHeartbeat": int(connection.last_heartbeat * 1000) if online else None}
+        socket_online = bool(connection and not connection.stopped.is_set()
+                             and time.time() < connection.expires
+                             and time.monotonic() - connection.last_pong < HEARTBEAT_TIMEOUT)
+        now = time.time()
+        heartbeats = [last for last, expires in self.leases.get(agent_id, {}).values()
+                      if now < min(last + HEARTBEAT_TIMEOUT, expires)]
+        if socket_online:
+            heartbeats.append(connection.last_heartbeat)
+        return {"online": bool(heartbeats), "lastHeartbeat": int(max(heartbeats) * 1000) if heartbeats else None}
 
     async def connect(self, socket: WebSocket, worker, origin):
         authorization = socket.headers.get("authorization", "")

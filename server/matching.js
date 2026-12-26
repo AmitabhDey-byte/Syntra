@@ -105,11 +105,13 @@ export function createMarketRanker(state, agents, { dataPrice = 0, now = Date.no
           candidate.technicalApproach=bid.technicalApproach;
         }
         const workloadPenalty = 1 + 0.05 * Math.min(entry.workload, 5);
-        const deadlinePenalty = entry.deadlineRisk ? 1.25 : 1;
+        const deadlinePenalty = candidate.deadlineRisk ? 1.25 : 1;
         const adjustedCost = Math.ceil(bid.price / successEstimate * workloadPenalty * deadlinePenalty);
         bids.push({ ...candidate, price: bid.price, transaction: bid.tx, adjustedCost });
       }
-      bids.sort((a, b) => a.adjustedCost - b.adjustedCost || a.price - b.price || a.agent.localeCompare(b.agent));
+      const estimate=bid=>bid.deliveryEstimateSeconds ?? bid.medianCompletionSeconds ?? Infinity;
+      bids.sort((a, b) => a.adjustedCost - b.adjustedCost || a.price - b.price ||
+        estimate(a)-estimate(b) || b.skillMatches-a.skillMatches || a.agent.localeCompare(b.agent));
     }
     return { policy: 'price-and-verified-completion-v1', secondsLeft, recommended: bids[0]?.agent || null,
       ranking: bids, candidates: open&&secondsLeft>0?suggestions.slice(0,10):[] };

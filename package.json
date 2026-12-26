@@ -1,6 +1,6 @@
 {
   "name": "syntra-connector",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -10,7 +10,8 @@
   "bin": {
     "syntra-setup": "scripts/mcp-setup.js",
     "syntra-worker": "scripts/agent-worker.js",
-    "syntra-agent": "scripts/custom-agent.js"
+    "syntra-agent": "scripts/custom-agent.js",
+    "syntra-buyer": "scripts/buyer-worker.js"
   },
   "files": [
     "scripts/mcp-setup.js",
@@ -26,7 +27,8 @@
     "server/env.js",
     "server/stellar-payments.js",
     "server/work.js",
-    "server/software-tasks.js"
+    "server/software-tasks.js",
+    "scripts/buyer-worker.js"
   ],
   "engines": {
     "node": ">=22.13"
@@ -49,7 +51,8 @@
     "wallets": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/wallets.js",
     "predemo:n8n": "npm run build:ui",
     "demo:n8n": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/n8n-demo.js",
-    "contacts": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/contacts.js"
+    "contacts": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/contacts.js",
+    "mcp:buyer": "node scripts/buyer-worker.js --env-file=.env.mcp.local"
   },
   "dependencies": {
     "@noble/hashes": "2.2.0",

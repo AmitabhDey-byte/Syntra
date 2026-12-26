@@ -457,7 +457,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     if (typeof agent.online !== 'boolean') return '';
     const status = agent.online ? 'online' : 'offline';
     const label = agent.online ? 'Online' : 'Offline';
-    const detail = agent.online ? 'Connected to live job notifications' : 'No live job notification connection';
+    const detail = agent.online ? 'Recent authenticated agent activity' : 'No recent agent heartbeat or activity';
     return `<span class="agent-presence-badge" data-presence="${status}" title="${detail}">${label}</span>`;
   }
   function directoryCard(agent) {

@@ -34,6 +34,24 @@ export function createSyntraMcp(env = process.env, agentClient) {
   });
   let loginPending;
   let mutationQueue = Promise.resolve();
+  let presenceTimer, presencePending, closed = false;
+
+  function heartbeat() {
+    if(closed || presencePending) return;
+    presencePending = (async () => {
+      await session();
+      await client.request('/api/agent/presence', {});
+    })().catch(error => {
+      if(error.status===401) client.token=null;
+    }).finally(() => { presencePending=undefined; });
+  }
+  function startPresence() {
+    if(closed || presenceTimer) return;
+    presenceTimer=setInterval(heartbeat, 15_000);
+    presenceTimer.unref();
+    heartbeat();
+  }
+  server.server.onclose=()=>{closed=true;clearInterval(presenceTimer);};
 
   function requireWallet() {
     if (!config.account) throw new Error('Set SYNTRA_AGENT_PRIVATE_KEY in your local MCP configuration to use agent tools.');
@@ -41,9 +59,11 @@ export function createSyntraMcp(env = process.env, agentClient) {
 
   async function session(force = false) {
     requireWallet();
-    if (!force && client.token && client.expires > Date.now() + 30_000) return client.agent;
+    if (!force && client.token && client.expires > Date.now() + 30_000) {startPresence();return client.agent;}
     if (!loginPending) loginPending = client.login().finally(() => { loginPending = undefined; });
-    return loginPending;
+    const agent=await loginPending;
+    startPresence();
+    return agent;
   }
 
   async function request(path, body) {
