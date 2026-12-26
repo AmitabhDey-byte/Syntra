@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import { Account, Address, Keypair, Networks, Operation, TransactionBuilder, nativeToScVal, xdr } from '@stellar/stellar-sdk';
 import { createGeminiPlanner, createWorker, openWorkerStore, runBackgroundWorker, validateWorkerTransaction } from '../scripts/agent-worker.js';
 import { RelayAgentClient } from '../scripts/agent-client.js';
@@ -45,10 +46,37 @@ test('model request contains only the public software specification', async () =
     assert.equal(options.redirect,'error');
     assert.doesNotMatch(options.body,/fixture-credential|private fixture|hidden fixture|wallet fixture/);
     assert.equal(JSON.parse(request.contents[0].parts[0].text).description,'public fixture');
+    assert.equal(request.generationConfig.maxOutputTokens,1024);
+    assert.match(request.systemInstruction.parts[0].text,/Do not generate source files/);
     return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'{"accept":false}'}]}}]});
   }});
   assert.deepEqual(await plan({title:'Test',wallet:'wallet fixture',spec:{description:'public fixture',
     sourceFiles:{'private.txt':'private fixture'},hiddenAcceptanceCriteria:['hidden fixture']}}),{accept:false});
+});
+
+test('proposal model budget reserves room for assignment and legacy staged artifacts survive migration',async t=>{
+  const directory=await mkdtemp(join(tmpdir(),'syntra-worker-migration-'));
+  const file=join(directory,'legacy.sqlite');
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  const db=new DatabaseSync(file);
+  db.exec('CREATE TABLE jobs (key TEXT PRIMARY KEY,status TEXT NOT NULL,plan TEXT,updated INTEGER NOT NULL); CREATE TABLE model_calls (called INTEGER NOT NULL);');
+  db.prepare('INSERT INTO jobs VALUES(?,?,?,?)').run('declined','declined',null,Date.now());
+  const existing={price:900_000,technicalApproach:'A valid staged plan.',deliveryEstimateSeconds:120,output:{files:{'a.js':'function a() { return 1; }'}}};
+  db.prepare('INSERT INTO jobs VALUES(?,?,?,?)').run('staged','planned',JSON.stringify(existing),Date.now());
+  db.prepare('INSERT INTO model_calls VALUES(?)').run(Date.now());
+  db.close();
+  const store=openWorkerStore(file);
+  try{
+    assert.deepEqual(store.read('staged').plan,existing);
+    assert.equal(store.read('declined').status,'proposal-retry');
+    assert.equal(store.claim('declined',2),false);
+    assert.equal(store.claim('declined',3),true);
+    store.save('declined','planned',{price:1000,technicalApproach:'Implement a testable method.',deliveryEstimateSeconds:200});
+    assert.equal(store.claim('other',3),false);
+    assert.equal(store.claim('declined',3,Date.now(),'delivery'),true);
+    assert.equal(store.read('declined').plan.deliveryAttempts,1);
+    assert.equal(store.claim('another',3),false);
+  }finally{store.close();}
 });
 
 test('background specialist wakes on a matching job and recovers its bid and delivery after restart', {timeout:120_000},async t=>{
@@ -56,7 +84,8 @@ test('background specialist wakes on a matching job and recovers its bid and del
   const directory=await mkdtemp(join(tmpdir(),'syntra-worker-test-'));
   const storePath=join(directory,'worker.sqlite');
   const signal=new AbortController();
-  let store, live, modelCalls=0;
+  let store, live;
+  const phases=[];
   t.after(async()=>{
     signal.abort();
     await live;
@@ -89,9 +118,15 @@ test('background specialist wakes on a matching job and recovers its bid and del
 
   store=openWorkerStore(storePath);
   const output={files:{'sum.js':'function sum(a, b) { return a + b; }'},summary:'Add two numbers.'};
-  const makeWorker=()=>createWorker({client:specialist,store,minPrice:100_000,print:()=>{},plan:async()=>{
-    modelCalls++;
-    return {accept:true,technicalApproach:'Implement numeric addition as a pure JavaScript function.',output};
+  const makeWorker=()=>createWorker({client:specialist,store,minPrice:100_000,print:()=>{},plan:async(job,signal,phase)=>{
+    phases.push(phase);
+    if(phase==='proposal'){
+      assert.equal(job.status,'open');
+      return {accept:true,technicalApproach:'Implement numeric addition as a pure JavaScript function.',deliveryEstimateSeconds:180};
+    }
+    assert.equal(job.status,'assigned');
+    assert.equal(job.worker,specialist.agent.id);
+    return {accept:true,output};
   }});
   live=runBackgroundWorker({client:specialist,worker:makeWorker(),signal:signal.signal,print:()=>{}});
   async function until(read,match){
@@ -112,6 +147,8 @@ test('background specialist wakes on a matching job and recovers its bid and del
   const bid=await until(()=>buyer.request(job),value=>value.bids.length===1);
   assert.equal(bid.bids[0].agent,specialist.agent.id);
   assert.equal(bid.bids[0].price,900_000);
+  assert.deepEqual(phases,['proposal']);
+  assert.equal(store.read(posted.job).plan.output,undefined);
   assert.equal((await unmatched.request('/api/agent/work-queue')).candidates.length,0);
   assert.equal((await buyer.request('/api/agent/work-queue')).candidates.length,0);
   signal.abort();
@@ -125,6 +162,6 @@ test('background specialist wakes on a matching job and recovers its bid and del
   assert.equal(submitted.bids.length,1);
   assert.deepEqual(submitted.output,output);
   await restarted.tick();
-  assert.equal(modelCalls,1);
+  assert.deepEqual(phases,['proposal','delivery']);
   assert.equal((await specialist.request('/api/agent/actions')).items.filter(item=>item.action==='submit').length,1);
 });
