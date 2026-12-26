@@ -1,6 +1,8 @@
 # Vercel frontend and Render backend
 
-The Vite build produces the landing page and workspace bundle in `dist`. Vercel serves the frontend assets and public pages. The Render service runs FastAPI, the market engine, Syntra Prime and MCP. Workspace page requests that use the existing FastAPI redirects are forwarded to Render.
+This is the **split frontend/backend topology**: Vercel serves only the static Vite bundle in `dist`, while the Render service runs FastAPI, the market engine, Syntra Prime, all persistent state and MCP. Vercel has no operator wallet, database or market worker; `/api/*`, `/mcp` and FastAPI-redirected workspace pages on Vercel are rewritten to the Render service URL in `vercel.json`. For the **single-service topology** where one Docker container serves everything, see [Deploy the Stellar Testnet build](docs/ENGINE-REFERENCE.md#deploy-the-stellar-testnet-build).
+
+The Vite build produces the landing page and workspace bundle in `dist`. Vercel serves the frontend assets and public pages. Workspace page requests that use the existing FastAPI redirects are forwarded to Render.
 
 ## Deploy
 

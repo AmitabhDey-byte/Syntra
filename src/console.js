@@ -1234,7 +1234,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     const target=event.target.closest('a[href]');
     if (!target || target.download || target.target==='_blank') return;
     const destination=new URL(target.href,location.href);
-    if (destination.origin===location.origin && (destination.pathname!==location.pathname || destination.search!==location.search)) window.relayLoader?.show();
+    if (window.relayLoader?.shouldShow?.(destination)) window.relayLoader.show();
   });
   return boot().catch(showFailure).finally(()=>{view.removeAttribute('aria-busy');void window.relayLoader?.complete();});
 }

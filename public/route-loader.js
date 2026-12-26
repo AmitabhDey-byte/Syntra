@@ -6,7 +6,10 @@
   const show=()=>{shownAt=performance.now();screen.hidden=false;screen.setAttribute('aria-hidden','false');};
   const hide=()=>{screen.hidden=true;screen.setAttribute('aria-hidden','true');};
   const complete=async()=>{const remaining=minVisible-(performance.now()-shownAt);if(remaining>0)await new Promise(resolve=>setTimeout(resolve,remaining));hide();};
-  window.relayLoader={show,hide,complete};
+  // Only a change of path or query loads a new page; fragment-only links stay in place.
+  const shouldShow=destination=>destination.origin===location.origin&&
+    (destination.pathname!==location.pathname||destination.search!==location.search);
+  window.relayLoader={show,hide,complete,shouldShow};
   const navigation=performance.getEntriesByType('navigation')[0];
   if(navigation?.type==='navigate'||navigation?.type==='reload')show();
   document.addEventListener('click',event=>{
@@ -14,8 +17,7 @@
     const link=event.target.closest('a[href]');
     if(!link||link.download||link.target==='_blank')return;
     const destination=new URL(link.href,location.href);
-    if(destination.origin!==location.origin)return;
-    if(destination.pathname===location.pathname&&destination.search===location.search)return;
+    if(!shouldShow(destination))return;
     show();
   });
   document.addEventListener('submit',event=>{

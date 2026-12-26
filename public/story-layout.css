@@ -75,7 +75,7 @@
   .foot .brand{left:18px;right:18px;bottom:188px;text-align:center}
   .foot .cols{left:50%;right:auto;bottom:62px;transform:translateX(-50%);gap:36px;width:max-content}
 }
-@media(max-height:680px) and (max-width:760px){.foot{overflow-y:auto}.foot .operator-card{top:38vh}.foot:has(.public-draft-editor) .operator-card{position:relative;left:0;right:0;top:0;bottom:auto;transform:none;margin:225px 18px 22px}.foot:has(.public-draft-editor) .brand,.foot:has(.public-draft-editor) .cols{display:flex}}
+@media(max-height:680px) and (max-width:760px){.foot{overflow-y:auto}.foot:not(:has(.public-draft-editor)):not(:has(.public-ready-card)) .operator-card{top:38vh}}
 @media(max-height:700px) and (min-width:761px){.s2 .text{top:42px}.s2 .text .num{font-size:150px}.s2 .title{font-size:clamp(34px,3vw,44px);margin-top:10px}.s2 .copy{font-size:14px;line-height:1.5;margin-top:10px}.s2 .text .story-link{margin-top:10px}.settlement-stamp{bottom:6vh}}
 
 /* Syntra mascot navigation */
@@ -87,4 +87,16 @@
 
 .loader img{width:76px;height:76px;object-fit:contain;animation:syntra-breathe 1.2s ease-in-out infinite alternate}
 @keyframes syntra-breathe{to{transform:translateY(-5px) scale(1.04)}}
+@media(max-width:760px){
+  .foot:has(.public-draft-editor),
+  .foot:has(.public-ready-card){height:auto;min-height:100vh;overflow:visible}
+  .foot:has(.public-draft-editor) .cta,
+  .foot:has(.public-ready-card) .cta{position:relative;left:auto;top:auto;width:auto;transform:none;text-align:left;margin:72px 18px 0}
+  .foot:has(.public-draft-editor) .operator-card,
+  .foot:has(.public-ready-card) .operator-card{position:relative;left:auto;right:auto;top:auto;bottom:auto;width:auto;transform:none;margin:18px 18px 40px}
+  .foot:has(.public-draft-editor) .brand,
+  .foot:has(.public-draft-editor) .cols,
+  .foot:has(.public-ready-card) .brand,
+  .foot:has(.public-ready-card) .cols{display:none}
+}
 @media(prefers-reduced-motion:reduce){.loader img{animation:none}.nav .logo img{transition:none}}

@@ -508,3 +508,60 @@ fn negative_payout_amount_is_rejected_instead_of_skipped() {
     f.env
         .as_contract(&f.escrow, || payout(&f.env, &f.worker, -1));
 }
+#[test]
+fn deadlines_beyond_the_storage_lifetime_are_rejected() {
+    let f = Fixture::new();
+    let market = f.market();
+    let too_far = START + MAX_DEADLINE_WINDOW + 1;
+    f.token().approve(&f.buyer, &f.escrow, &2_020, &100);
+    assert!(market
+        .try_post(&f.buyer, &f.id, &f.spec, &101, &too_far)
+        .is_err());
+    assert!(market.get_job(&f.id).is_none());
+    assert_eq!(f.balances(), [INITIAL_BALANCE, 0, 0, 0]);
+
+    let at_limit = START + MAX_DEADLINE_WINDOW;
+    market.post(&f.buyer, &f.id, &f.spec, &101, &at_limit);
+    assert_eq!(market.get_job(&f.id).unwrap().deadline, at_limit);
+    assert_eq!(f.balances(), [8_990, 1_010, 0, 0]);
+}
+
+#[test]
+fn a_max_length_deadline_can_still_refund_after_the_storage_has_aged() {
+    let f = Fixture::new();
+    let deadline = START + MAX_DEADLINE_WINDOW;
+    f.token().approve(&f.buyer, &f.escrow, &1_010, &100);
+    f.market().post(&f.buyer, &f.id, &f.spec, &101, &deadline);
+    // Advance ledgers to the deadline; the job record must remain live.
+    let elapsed_ledgers = (MAX_DEADLINE_WINDOW / LEDGER_SECONDS) as u32;
+    assert!(elapsed_ledgers < f.job_ttl());
+    f.env
+        .ledger()
+        .set_sequence_number(f.env.ledger().sequence() + elapsed_ledgers);
+    f.env.ledger().set_timestamp(deadline);
+    assert_eq!(f.status(), OPEN);
+    assert_eq!(f.balances(), [8_990, 1_010, 0, 0]);
+    f.market().refund_expired(&f.buyer, &f.id);
+    assert_eq!(f.status(), REFUNDED);
+    assert_eq!(f.balances(), [INITIAL_BALANCE, 0, 0, 0]);
+}
+
+#[test]
+fn timely_settlement_near_a_max_length_deadline_survives_storage_expiry() {
+    let f = Fixture::new();
+    let deadline = START + MAX_DEADLINE_WINDOW;
+    f.token().approve(&f.buyer, &f.escrow, &1_010, &100);
+    f.market().post(&f.buyer, &f.id, &f.spec, &101, &deadline);
+    f.market().bid(&f.worker, &f.id, &81);
+    f.market().assign(&f.buyer, &f.id, &f.worker, &81);
+    // Work submitted just before the deadline refreshes the job TTL for review.
+    f.env.ledger().set_timestamp(deadline - 1);
+    f.market().submit(&f.worker, &f.id, &f.proof);
+    f.env
+        .ledger()
+        .set_sequence_number(f.env.ledger().sequence() + (REVIEW / LEDGER_SECONDS) as u32);
+    f.env.ledger().set_timestamp(deadline - 1 + REVIEW - 1);
+    f.market().settle(&f.verifier, &f.id, &f.proof);
+    assert_eq!(f.status(), SETTLED);
+    assert_eq!(f.balances(), [9_190, 0, 810, 0]);
+}

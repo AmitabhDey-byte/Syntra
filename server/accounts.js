@@ -1,5 +1,5 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
@@ -17,10 +17,47 @@ export const stellarWalletProvider = 'stellar-wallet';
 export const stellarWalletNetwork = 'stellar:testnet';
 const walletEmailPrefix = 'wallet:';
 
+const dbDirMode = 0o700;
+const dbFileMode = 0o600;
+const dbSuffixes = ['', '-wal', '-shm', '-journal'];
+
+function isPosix() {
+  return process.platform !== 'win32';
+}
+
+export function verifyDatabasePermissions(path) {
+  if (path === ':memory:' || !isPosix()) return;
+  const dir = dirname(path);
+  const dirMode = statSync(dir).mode & 0o777;
+  if (dirMode & 0o077) {
+    throw new Error(`Database directory ${dir} must be owner-only (0700), found ${dirMode.toString(8)}.`);
+  }
+  for (const suffix of dbSuffixes) {
+    const file = `${path}${suffix}`;
+    if (!existsSync(file)) continue;
+    const mode = statSync(file).mode & 0o777;
+    if (mode & 0o077) {
+      throw new Error(`Database file ${file} must be owner-only (0600), found ${mode.toString(8)}.`);
+    }
+  }
+}
+
+function restrictDatabasePermissions(path) {
+  if (path === ':memory:' || !isPosix()) return;
+  const dir = dirname(path);
+  if (dir !== '.' && dir !== '/') chmodSync(dir, dbDirMode);
+  for (const suffix of dbSuffixes) {
+    const file = `${path}${suffix}`;
+    if (existsSync(file)) chmodSync(file, dbFileMode);
+  }
+  verifyDatabasePermissions(path);
+}
+
 export function openAppDatabase(path) {
-  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: dbDirMode });
   const db = new DatabaseSync(path);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+  restrictDatabasePermissions(path);
   return db;
 }
 
