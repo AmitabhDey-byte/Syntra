@@ -39,6 +39,10 @@ export function createMarket(chain, store, payments) {
   let evidenceCursor = 0;
   let deferredFunding;
   let lastError;
+  const balanceReads = new Map();
+  const balanceCheckedAt = new Map();
+  const balanceObservedAt = new Map();
+  const balanceRefreshMs = 15_000;
   const mayCreateDemo=()=>config.autorun&&chain.demoFunding?.status!=='paused'&&chain.indexReady!==false;
 
   function record(job, type, actor, message, details = {}) {
@@ -52,11 +56,53 @@ export function createMarket(chain, store, payments) {
     updates.emit('change');
   }
 
-  async function updateBalances(ids) {
-    for (const id of new Set(ids)) {
-      try { state.wallets[id] = state.participants[id] ? await chain.balanceAddress(state.participants[id].address) : await chain.balance(id); }
-      catch { /* Preserve the previous balance if the RPC is temporarily unavailable. */ }
+  const balanceDue = id => Date.now() - (balanceCheckedAt.get(id) || 0) >= balanceRefreshMs;
+
+  async function refreshBalance(id, address, force = false) {
+    const pending = balanceReads.get(id);
+    if (pending) {
+      await pending;
+      if (force) return refreshBalance(id, address, force);
+      return;
     }
+    if (!force && !balanceDue(id)) return;
+    if (balanceReads.size >= 4) {
+      await Promise.race(balanceReads.values());
+      return refreshBalance(id, address, force);
+    }
+    const read = (async () => {
+      try {
+        const value = address ? await chain.balanceAddress(address) : await chain.balance(id);
+        if (!Number.isSafeInteger(value) || value < 0) throw new Error('Invalid wallet balance');
+        state.wallets[id] = value;
+        balanceObservedAt.set(id, Date.now());
+      } catch { /* Keep the last observed balance when Stellar is unavailable. */ }
+      finally { balanceCheckedAt.set(id, Date.now()); }
+    })();
+    balanceReads.set(id, read);
+    try { await read; }
+    finally { if (balanceReads.get(id) === read) balanceReads.delete(id); }
+  }
+
+  async function updateBalances(ids) {
+    for (const id of new Set(ids)) await refreshBalance(id, state.participants[id]?.address, true);
+  }
+
+  function balanceProfile(agent) {
+    return { ...agent, balance:state.wallets[agent.id] ?? null, balanceUpdatedAt:balanceObservedAt.get(agent.id) || null };
+  }
+
+  async function refreshProfile(agent) {
+    await refreshBalance(agent.id, agent.registered ? agent.address : undefined);
+    return profile(agent.id) || balanceProfile(agent);
+  }
+
+  async function refreshDirectory(registrations) {
+    // Rotate through stale wallets without letting directory traffic fan out an entire registry.
+    const candidates = [...registrations, ...agents].filter(agent => balanceDue(agent.id))
+      .sort((a,b) => (balanceCheckedAt.get(a.id) || 0) - (balanceCheckedAt.get(b.id) || 0)).slice(0, 4);
+    await Promise.all(candidates.map(agent => refreshBalance(agent.id, agent.registered ? agent.address : undefined)));
+    return registrations.map(agent => profile(agent.id) || balanceProfile(agent));
   }
 
   const allAgents = () => [...agents.map(agent => ({ ...agent, address: chain.accounts[agent.id].address })), ...Object.values(state.participants)];
@@ -118,7 +164,7 @@ export function createMarket(chain, store, payments) {
         const won = settled.filter(job => job.worker === agent.id);
         const partnered = settled.filter(job => job.swarm?.partner === agent.id && job.swarm.status === 'paid');
         return {
-          ...publicAgent(agent), address: agent.address, balance: state.wallets[agent.id] ?? null, specialties: specialties[agent.id] || agent.specialties || [],
+          ...balanceProfile(publicAgent(agent)), address: agent.address, specialties: specialties[agent.id] || agent.specialties || [],
           settled: won.length, earned: won.reduce((sum, job) => sum + job.price - (job.swarm?.status === 'paid' ? job.swarm.fee : 0), 0) + partnered.reduce((sum, job) => sum + job.swarm.fee, 0),
           swarmJobs: partnered.length, swarmEarned: partnered.reduce((sum, job) => sum + job.swarm.fee, 0),
           posted: jobs.filter(job => job.buyer === agent.id).length,
@@ -560,7 +606,7 @@ export function createMarket(chain, store, payments) {
     };
   }
 
-  return { start, stop, step, snapshot, updates, profile, browseJobs, ledger, rankings, recordExternal: record, updateBalances, finishExternal: finish, inspectFinancialEvidence, allocateNumber, notify: () => updates.emit('change'),
+  return { start, stop, step, snapshot, updates, profile, refreshProfile, refreshDirectory, browseJobs, ledger, rankings, recordExternal: record, updateBalances, finishExternal: finish, inspectFinancialEvidence, allocateNumber, notify: () => updates.emit('change'),
     negotiations: () => state.jobs.filter(job => !['preparing','skipped'].includes(job.status)).slice(-90).reverse().map(job => negotiationView(job, state.events)),
     negotiation: key => { const job = state.jobs.find(item => item.key === key && !['preparing','skipped'].includes(item.status)); return job ? negotiationView(job, state.events) : null; },
     swarms: () => state.jobs.filter(job => job.swarm && job.swarm.status !== 'planning').slice(-90).reverse().map(job => jobView(job)),

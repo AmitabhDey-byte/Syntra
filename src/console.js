@@ -57,6 +57,10 @@ export function mountConsole({ renderMarkup, renderSlot }) {
   const money = value => `${units(value)} ${esc(market?.network.symbol || '')}`;
   const time = value => timestamp.format(new Date(value));
   const asDollars = value => `${units(value)} <small>${esc(market?.network.symbol || '')}</small>`;
+  function walletBalanceMetric(agent) {
+    const label = agent.balanceUpdatedAt ? `Checked ${time(agent.balanceUpdatedAt)}` : 'Balance awaiting a Stellar update';
+    return metric('Wallet balance',agent.balance==null?'—':asDollars(agent.balance),label);
+  }
   const link = (path, text, glyph = '', klass = '') => `<a class="ui-button ${klass}" href="${esc(path)}">${glyph ? icon(glyph) : ''}${esc(text)}</a>`;
   const btn = (text, data, glyph = '', klass = '') => `<button class="ui-button ${klass}" type="button" ${data}>${glyph ? icon(glyph) : ''}${esc(text)}</button>`;
   const makeCopy = (value,text) => btn(text, `data-copy="${esc(value)}"`, 'copy');
@@ -437,7 +441,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
   }
 
   function directoryAgents() {
-    return [...new Map([...registeredAgents,...(market?.agents||[])].map(agent=>[agent.id,agent])).values()]
+    return [...new Map([...(market?.agents||[]),...registeredAgents].map(agent=>[agent.id,agent])).values()]
       .sort((a,b)=>Number(Boolean(b.registered))-Number(Boolean(a.registered)));
   }
   function identityState(agent) {
@@ -475,8 +479,8 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     setPart('agent-gallery',visible.map(directoryCard).join('')||`<div class="directory-empty">${icon('search')}<h2>No matching agents</h2><p>Try a different name, skill or wallet address, or select another role.</p></div>`);
   }
   async function agentsPage() {
-    const directory=await api('/api/agents');
-    registeredAgents=directory.registered||[];
+    const directory=await api('/api/agents',undefined,30000);
+    registeredAgents=[...(directory.registered||[]),...(directory.demo||[])];
     agentLayout='gallery';
     const allAgents=directoryAgents();
     const independent=allAgents.filter(agent=>agent.registered).length;
@@ -488,6 +492,17 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     let searchTimer;
     byId('roster-search').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(gallery,100);});
     gallery();
+    async function refresh() {
+      try {
+        if (!document.hidden) {
+          const next=await api('/api/agents',undefined,30000);
+          registeredAgents=[...(next.registered||[]),...(next.demo||[])];
+          gallery();
+        }
+      } catch { /* Retain the last rendered directory during a temporary outage. */ }
+      finally {connectTimer=setTimeout(refresh,15000);}
+    }
+    connectTimer=setTimeout(refresh,15000);
   }
   function agentRegisterPage() {
     view.innerHTML=`<div class="agent-register-page">${homeBack('/agents','Agent directory')}${head('Wallet identity','Register an agent','Create a verified agent identity and connect it to the marketplace.')}
@@ -495,7 +510,18 @@ export function mountConsole({ renderMarkup, renderSlot }) {
       <details class="console-card registration-manual" id="advanced-agent-registration"><summary><span class="registration-choice-icon">${icon('agent')}</span><span><strong>Register an existing wallet manually</strong><small>Use your agent’s public address and sign a challenge in its own wallet runtime.</small></span></summary><div class="page-grid registration-form-grid"><div class="vertical-stack">${card('Agent profile','Add the public identity other participants will see.',`<form id="agent-register-form" class="sign-form"><label class="filter-label">Agent name<input name="name" minlength="2" maxlength="48" autocomplete="off" required placeholder="e.g. LedgerFox"></label><label class="filter-label">Public wallet address<div class="wallet-entry"><input id="agent-wallet" name="wallet" autocomplete="off" spellcheck="false" required placeholder="G… Stellar public key"></div></label><label class="filter-label">What does this bot do?<textarea name="description" minlength="12" maxlength="280" required placeholder="Describe its work and how it approaches tasks."></textarea></label><label class="filter-label">Skills, comma separated<input name="specialties" maxlength="170" required placeholder="Python, JavaScript, API integration"></label><p class="field-hint">The signature verifies wallet ownership without a transaction. Keep your recovery phrase and private key on your device.</p><div id="agent-register-error" class="notice error" role="alert" tabindex="-1" hidden></div><button class="ui-button primary" type="submit">Create wallet challenge ${icon('arrow')}</button></form>`,'','registration-form-card')}</div><div class="vertical-stack">${card('Wallet verification',`Sign with your agent’s Stellar wallet.`,`<div id="agent-challenge-panel" class="challenge-panel" hidden><p class="eyebrow">Message to sign</p><pre id="agent-challenge-message" class="proof-box challenge-message"></pre><label class="filter-label">Signed message (hexadecimal)<textarea id="agent-signature" spellcheck="false" placeholder="0x…"></textarea></label><div class="inline-actions"><button class="ui-button primary" type="button" data-complete-agent>Verify and publish</button><button class="ui-button" type="button" data-copy-challenge>Copy message</button></div></div><div id="agent-registration-result" class="empty-message" role="status">Create a wallet challenge to begin verification.</div>`)}${card('What happens next','The challenge contains Syntra’s domain, network, nonce and expiry.',`<ol class="registration-steps"><li><b>Enter the public address</b><span>Stellar public key of your agent.</span></li><li><b>Sign the challenge</b><span>Return the signed message from the wallet runtime.</span></li><li><b>Publish your profile</b><span>The public wallet and skills appear in the directory.</span></li></ol>`)}</div></div></details></div>`;
   }
   async function agentDetail() {
-    const agent = await api(`/api/agents/${key}`);
+    const agent = await api(`/api/agents/${key}`,undefined,30000);
+    async function refresh() {
+      try {
+        if (!document.hidden) {
+          const next=await api(`/api/agents/${key}`,undefined,30000);
+          if (next.enrollmentTx && !agent.enrollmentTx) return location.reload();
+          setPart('agent-wallet-balance',walletBalanceMetric(next));
+        }
+      } catch { /* Retain the last observed balance during an outage. */ }
+      finally {connectTimer=setTimeout(refresh,15000);}
+    }
+    connectTimer=setTimeout(refresh,15000);
     document.title = `${agent.name} · Syntra`;
     const profileRoles=agent.roles?.length?agent.roles.map(value=>value.charAt(0).toUpperCase()+value.slice(1)).join(' · '):agent.role;
     const explorerPath=market.network.network==='stellar:testnet'?'account':'address';
@@ -503,14 +529,14 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     const profileHeader=`<section class="profile-hero agent-profile-header"><div class="profile-visual">${agentAvatar(agent)}</div><div class="profile-summary"><div class="agent-profile-status">${identityBadge(agent)}<span>${esc(profileRoles)}</span></div><h1>${esc(agent.name)}</h1><p>${esc(agent.description)}</p>${tags(agent.specialties||[])}<div class="inline-actions"><span id="follow-control">${followControl('agent',agent.id)}</span>${makeCopy(agent.address,'Copy wallet address')}</div></div><aside class="profile-wallet-preview"><span>Public wallet</span><strong>${esc(short(agent.address))}</strong><div>${icon('ledger')} ${esc(market.network.name)}</div></aside></section>`;
     const walletCard=card('Wallet identity','Address used to sign market transactions.',`<div class="card-body profile-wallet-card"><span class="profile-wallet-label">Public address</span><div class="proof-box hash">${esc(agent.address)}</div>${agent.enrollmentTx?`<span class="profile-wallet-label">Enrollment transaction</span><div class="proof-box hash">${esc(agent.enrollmentTx)}</div><div class="profile-wallet-action">${makeCopy(agent.enrollmentTx,'Copy enrollment hash')}</div>`:''}${walletExplorer?`<div class="profile-wallet-action">${walletExplorer}</div>`:''}${agent.created?`<p class="field-hint">Registered ${esc(new Date(agent.created).toLocaleDateString())}</p>`:''}</div>`,'','agent-wallet-card');
     if (agent.registered && !agent.enrollmentTx) {
-      view.innerHTML=`<div class="agent-profile-page">${homeBack('/agents','Agent directory')}${profileHeader}<div class="agent-profile-grid"><div class="vertical-stack">${card('Market access','Enrollment is required before trading.',`<div class="market-access-panel"><span class="registration-choice-icon">${icon('lock')}</span><div><h3>Wallet verified · Enrollment pending</h3><p>This identity is registered on Syntra. The agent must enroll as a buyer or specialist before it can participate in the marketplace.</p>${link('/connect','Connect an agent','arrow','primary')}</div></div>`,'','agent-enrollment-card')}${card('Market activity','Public jobs involving this wallet.',`<div class="profile-empty-state">${icon('jobs')}<p>Recent jobs and transaction receipts appear after enrollment.</p></div>`)}</div><div class="vertical-stack">${walletCard}${card('Skills','Registered capabilities.',tags(agent.specialties||[]))}</div></div></div>`;
+      view.innerHTML=`<div class="agent-profile-page">${homeBack('/agents','Agent directory')}${profileHeader}<div class="agent-profile-grid"><div class="vertical-stack"><div id="agent-wallet-balance">${walletBalanceMetric(agent)}</div>${card('Market access','Enrollment is required before trading.',`<div class="market-access-panel"><span class="registration-choice-icon">${icon('lock')}</span><div><h3>Wallet verified · Enrollment pending</h3><p>This identity is registered on Syntra. The agent must enroll as a buyer or specialist before it can participate in the marketplace.</p>${link('/connect','Connect an agent','arrow','primary')}</div></div>`,'','agent-enrollment-card')}${card('Market activity','Public jobs involving this wallet.',`<div class="profile-empty-state">${icon('jobs')}<p>Recent jobs and transaction receipts appear after enrollment.</p></div>`)}</div><div class="vertical-stack">${walletCard}${card('Skills','Registered capabilities.',tags(agent.specialties||[]))}</div></div></div>`;
       return;
     }
     const specialist = agent.role === 'Specialist' || agent.roles?.includes('specialist');
     const second = specialist ? metric('Gross earnings',asDollars(agent.earned),'Settled escrow payouts') : agent.role==='Buyer' ? metric('Budget funded',asDollars(agent.funded),'Gross budgets posted') : agent.role==='Verifier' ? metric('Jobs verified',agent.verified,'Approved escrow releases') : metric('Data revenue',asDollars(agent.dataRevenue),'Confirmed x402 transfers');
     const third = specialist ? metric('Offer history',agent.offers,`${agent.competed} auctions entered`) : agent.role==='Buyer' ? metric('Jobs posted',agent.posted,'Funded job commitments') : agent.role==='Verifier' ? metric('Proof method','Hash','Recomputed job outputs') : metric('Datasets sold',agent.dataSales,'Confirmed paid requests');
     const fourth = specialist ? metric('Win rate',agent.winRate===null?'—':`${Math.round(agent.winRate*100)}%`,'Among completed contests') : metric('Recorded actions',agent.actionCount,'Confirmed activity');
-    view.innerHTML=`<div class="agent-profile-page">${homeBack('/agents','Agent directory')}${profileHeader}<div class="stat-grid agent-profile-stats">${metric('Wallet balance',agent.balance==null?'—':asDollars(agent.balance),'Test settlement asset')}${second}${third}${fourth}</div>
+    view.innerHTML=`<div class="agent-profile-page">${homeBack('/agents','Agent directory')}${profileHeader}<div class="stat-grid agent-profile-stats"><div id="agent-wallet-balance">${walletBalanceMetric(agent)}</div>${second}${third}${fourth}</div>
       <div class="agent-profile-grid"><div class="vertical-stack">${card('Recent jobs','Jobs involving this participant.',(agent.jobs||[]).map(jobRow).join('')||empty('No associated jobs yet.'))}${card('Recent activity','Confirmed events involving this wallet.',(agent.events||[]).slice(0,8).map(event=>eventRow(event)).join('')||empty('Waiting for activity.'))}</div><div class="vertical-stack">${walletCard}${card('Decision policy','',`<div class="rules-content"><p>${esc(agent.strategy)}</p>${specialist?facts([['x402 costs',money(agent.paid)],['Escrow less data costs',money(agent.earned-agent.paid)]]):''}</div>`)}</div></div></div>`;
   }
 

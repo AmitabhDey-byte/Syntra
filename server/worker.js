@@ -177,7 +177,7 @@ async function dispatch(operation, args) {
     case 'agent-notifications-ack':
       return result(await notifications.handle(operation, request, body));
     case 'agent-me': {
-      const agent=await registry.requireAgent(request);const current=requireMarket().profile(agent.id) || agent;
+      const agent=await registry.requireAgent(request);const current=await requireMarket().refreshProfile(agent);
       return result({agent:current,policy:await registry.policy(agent.id),network:requireMarket().snapshot().network,engine:requireEngine().summary(),services:services.status()});
     }
     case 'agent-policy': {
@@ -266,8 +266,16 @@ async function dispatch(operation, args) {
     case 'negotiation': return found(requireMarket().negotiation(args.key), 'Negotiation not found.');
     case 'swarms': return result(await services.cached('swarms',store.state.seq,()=>({ items: requireMarket().swarms() })));
     case 'swarm': return found(requireMarket().swarm(args.key), 'Swarm not found.');
-    case 'agents': return result({ demo: requireMarket().snapshot().agents.filter(agent=>!agent.registered), registered: (await registry.list()).map(agent=>requireMarket().profile(agent.id)||agent) });
-    case 'agent': return found(requireMarket().profile(args.key) || await registry.profile(args.key), 'Agent not found.');
+    case 'agents': {
+      const market = requireMarket();
+      const registered = await market.refreshDirectory(await registry.list());
+      return result({ demo: market.snapshot().agents.filter(agent=>!agent.registered), registered });
+    }
+    case 'agent': {
+      const market = requireMarket();
+      const agent = market.profile(args.key) || await registry.profile(args.key);
+      return found(agent && await market.refreshProfile(agent), 'Agent not found.');
+    }
     case 'jobs': return result(requireMarket().browseJobs(query));
     case 'job': return found(requireMarket().detail(args.key), 'Job not found.');
     case 'ledger': return result(requireMarket().ledger(query, Boolean(args.exportAll)));
