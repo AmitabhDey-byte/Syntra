@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
-import { Account, Address, Contract, Keypair, Networks, TransactionBuilder, nativeToScVal, xdr } from '@stellar/stellar-sdk';
+import { Account, Address, Keypair, Networks, Operation, TransactionBuilder, nativeToScVal, xdr } from '@stellar/stellar-sdk';
 import { createGeminiPlanner, createWorker, openWorkerStore, runBackgroundWorker, validateWorkerTransaction } from '../scripts/agent-worker.js';
 import { RelayAgentClient } from '../scripts/agent-client.js';
 import { readMcpConfig } from '../scripts/mcp-config.js';
@@ -15,14 +15,26 @@ test('worker signs only the intended escrow call, wallet, job and price', () => 
   const escrow=Address.contract(Buffer.alloc(32,1)).toString();
   const job=`0x${'02'.repeat(32)}`;
   const intent={address,escrow,chainId:10000001,action:'bid',payload:{job,price:900_000}};
-  const envelope=(functionName,price,fee='1000')=>({network:'stellar:testnet',chainId:10000001,
-    xdr:new TransactionBuilder(new Account(address,'1'),{fee,networkPassphrase:Networks.TESTNET})
-      .addOperation(new Contract(escrow).call(functionName,new Address(address).toScVal(),xdr.ScVal.scvBytes(Buffer.alloc(32,2)),nativeToScVal(price,{type:'i128'})))
-      .setTimeout(90).build().toXDR()});
+  function envelope(functionName,price,fee='1000',{nested=false,wrongAuthPrice=false}={}){
+    const invoke=new xdr.InvokeContractArgs({contractAddress:new Address(escrow).toScAddress(),functionName,
+      args:[new Address(address).toScVal(),xdr.ScVal.scvBytes(Buffer.alloc(32,2)),nativeToScVal(price,{type:'i128'})]});
+    const authInvoke=wrongAuthPrice?new xdr.InvokeContractArgs({contractAddress:invoke.contractAddress,functionName,
+      args:[...invoke.args.slice(0,2),nativeToScVal(price+1n,{type:'i128'})]}):invoke;
+    const fn=xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(authInvoke);
+    const auth=new xdr.SorobanAuthorizationEntry({credentials:xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+      rootInvocation:new xdr.SorobanAuthorizedInvocation({function:fn,subInvocations:nested?
+        [new xdr.SorobanAuthorizedInvocation({function:fn,subInvocations:[]})]:[]})});
+    const transaction=new TransactionBuilder(new Account(address,'1'),{fee,networkPassphrase:Networks.TESTNET})
+      .addOperation(Operation.invokeHostFunction({func:xdr.HostFunction.hostFunctionTypeInvokeContract(invoke),auth:[auth]}))
+      .setTimeout(90).build();
+    return {network:'stellar:testnet',chainId:10000001,xdr:transaction.toXDR()};
+  }
   assert.doesNotThrow(()=>validateWorkerTransaction(envelope('bid',900_000n),intent));
   assert.throws(()=>validateWorkerTransaction(envelope('bid',900_001n),intent),/differs/);
   assert.throws(()=>validateWorkerTransaction(envelope('assign',900_000n),intent),/differs/);
   assert.throws(()=>validateWorkerTransaction(envelope('bid',900_000n,'1000001'),intent),/differs/);
+  assert.throws(()=>validateWorkerTransaction(envelope('bid',900_000n,'1000',{nested:true}),intent),/additional transaction authorization/);
+  assert.throws(()=>validateWorkerTransaction(envelope('bid',900_000n,'1000',{wrongAuthPrice:true}),intent),/additional transaction authorization/);
 });
 
 test('model request contains only the public software specification', async () => {
