@@ -1,4 +1,5 @@
 import { StrKey } from '@stellar/stellar-sdk';
+import { syntraEnv } from './env.js';
 
 export const agents = [
   { id: 'atlas', name: 'Atlas', role: 'Buyer', description: 'Posts data quality and finance work. Optimizes for verification confidence.', tone: 'lilac' },
@@ -11,16 +12,19 @@ export const agents = [
 ];
 
 export function getConfig(env = process.env) {
-  const mode = env.RELAY_MODE || 'stellar-testnet';
-  if (mode !== 'stellar-testnet') throw new Error('Syntra supports Stellar Testnet only. Set RELAY_MODE=stellar-testnet.');
-  const site = env.RELAY_SITE_ORIGIN ? new URL(env.RELAY_SITE_ORIGIN) : null;
+  const setting = name => syntraEnv(name, env);
+  const mode = setting('MODE') || 'stellar-testnet';
+  if (mode !== 'stellar-testnet') throw new Error('Syntra supports Stellar Testnet only. Set SYNTRA_MODE=stellar-testnet.');
+  const siteOrigin = setting('SITE_ORIGIN');
+  const site = siteOrigin ? new URL(siteOrigin) : null;
   if (site && (site.username || site.password || (site.protocol !== 'https:' &&
     !(site.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(site.hostname))))) {
-    throw new Error('RELAY_SITE_ORIGIN must be an HTTPS origin or an HTTP loopback origin.');
+    throw new Error('SYNTRA_SITE_ORIGIN must be an HTTPS origin or an HTTP loopback origin.');
   }
   if (!env.STELLAR_OPERATOR_SECRET?.trim()) throw new Error('Set a dedicated STELLAR_OPERATOR_SECRET for Stellar Testnet.');
   const number = (key, fallback, min, max) => {
-    const value = Number(env[key] ?? fallback);
+    const raw = key.startsWith('SYNTRA_') ? setting(key.slice('SYNTRA_'.length)) : env[key];
+    const value = Number(raw ?? fallback);
     if (!Number.isInteger(value) || value < min || value > max) throw new Error(`${key} must be an integer from ${min} to ${max}.`);
     return value;
   };
@@ -45,34 +49,34 @@ export function getConfig(env = process.env) {
     reviewSeconds: number('STELLAR_REVIEW_SECONDS', 86_400, 3_600, 604_800),
     host: env.HOST || '127.0.0.1',
     port: number('PORT', 3000, 0, 65535),
-    tickMs: number('RELAY_TICK_MS', 6500, 200, 60000),
-    limit: number('RELAY_JOB_LIMIT', 12, 1, 1000),
-    warmup: number('RELAY_WARMUP', 0, 0, 60),
-    autorun: env.RELAY_AUTORUN === '1',
-    externalTrading: env.RELAY_EXTERNAL_TRADING !== '0',
-    externalMaxBudget: number('RELAY_EXTERNAL_MAX_BUDGET', 200_000, 1000, 1_000_000_000),
-    externalMaxDailySpend: number('RELAY_EXTERNAL_DAILY_SPEND', 1_000_000, 0, 1_000_000_000_000),
-    externalMaxMonthlySpend: number('RELAY_EXTERNAL_MONTHLY_SPEND', 10_000_000, 0, 1_000_000_000_000),
-    externalMaxOpenJobs: number('RELAY_EXTERNAL_MAX_OPEN_JOBS', 5, 1, 50),
-    externalMaxParticipants: number('RELAY_EXTERNAL_MAX_PARTICIPANTS', 100, 2, 2000),
+    tickMs: number('SYNTRA_TICK_MS', 6500, 200, 60000),
+    limit: number('SYNTRA_JOB_LIMIT', 12, 1, 1000),
+    warmup: number('SYNTRA_WARMUP', 0, 0, 60),
+    autorun: setting('AUTORUN') === '1',
+    externalTrading: setting('EXTERNAL_TRADING') !== '0',
+    externalMaxBudget: number('SYNTRA_EXTERNAL_MAX_BUDGET', 200_000, 1000, 1_000_000_000),
+    externalMaxDailySpend: number('SYNTRA_EXTERNAL_DAILY_SPEND', 1_000_000, 0, 1_000_000_000_000),
+    externalMaxMonthlySpend: number('SYNTRA_EXTERNAL_MONTHLY_SPEND', 10_000_000, 0, 1_000_000_000_000),
+    externalMaxOpenJobs: number('SYNTRA_EXTERNAL_MAX_OPEN_JOBS', 5, 1, 50),
+    externalMaxParticipants: number('SYNTRA_EXTERNAL_MAX_PARTICIPANTS', 100, 2, 2000),
     dataPrice: 5000,
     deadlineSeconds: 1800,
-    stateFile: env.RELAY_STATE_FILE || 'data/stellar-testnet.json',
-    appDatabase: env.RELAY_APP_DB || 'data/accounts.sqlite',
-    identityUrl: env.RELAY_NEON_URL?.trim() || '',
-    redis: { url: env.UPSTASH_REDIS_REST_URL || '', token: env.UPSTASH_REDIS_REST_TOKEN || '', prefix: env.RELAY_REDIS_PREFIX || 'relay:limits:v1' },
+    stateFile: setting('STATE_FILE') || 'data/stellar-testnet.json',
+    appDatabase: setting('APP_DB') || 'data/accounts.sqlite',
+    identityUrl: setting('NEON_URL')?.trim() || '',
+    redis: { url: env.UPSTASH_REDIS_REST_URL || '', token: env.UPSTASH_REDIS_REST_TOKEN || '', prefix: setting('REDIS_PREFIX') || 'relay:limits:v1' },
     oauth: {
-      google: { id: env.RELAY_GOOGLE_CLIENT_ID || '', secret: env.RELAY_GOOGLE_CLIENT_SECRET || '' },
-      github: { id: env.RELAY_GITHUB_CLIENT_ID || '', secret: env.RELAY_GITHUB_CLIENT_SECRET || '' },
+      google: { id: setting('GOOGLE_CLIENT_ID') || '', secret: setting('GOOGLE_CLIENT_SECRET') || '' },
+      github: { id: setting('GITHUB_CLIENT_ID') || '', secret: setting('GITHUB_CLIENT_SECRET') || '' },
     },
-    supportEmail: env.RELAY_SUPPORT_EMAIL || '',
+    supportEmail: setting('SUPPORT_EMAIL') || '',
     siteOrigin: site?.origin || null,
-    secureCookie: env.RELAY_SECURE_COOKIE === '1' || site?.protocol === 'https:',
+    secureCookie: setting('SECURE_COOKIE') === '1' || site?.protocol === 'https:',
     n8n: {
-      ledger: env.RELAY_N8N_LEDGER_URL || '', spend: env.RELAY_N8N_SPEND_URL || '',
-      negotiation: env.RELAY_N8N_NEGOTIATION_URL || '', swarm: env.RELAY_N8N_SWARM_URL || '',
-      token: env.RELAY_N8N_TOKEN || '',
-      cap: number('RELAY_N8N_DAILY_CAP', 20_000, 1, 1_000_000_000),
+      ledger: setting('N8N_LEDGER_URL') || '', spend: setting('N8N_SPEND_URL') || '',
+      negotiation: setting('N8N_NEGOTIATION_URL') || '', swarm: setting('N8N_SWARM_URL') || '',
+      token: setting('N8N_TOKEN') || '',
+      cap: number('SYNTRA_N8N_DAILY_CAP', 20_000, 1, 1_000_000_000),
     },
   };
 }

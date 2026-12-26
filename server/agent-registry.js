@@ -35,7 +35,7 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
       limiter.take(`agent-challenge:ip:${request.socket.remoteAddress}`, 20, 60_000),
       limiter.take(`agent-challenge:wallet:${wallet.toLowerCase()}`, 8, 60_000),
     ]);
-    if (reserved.has(wallet.toLowerCase())) throw new HttpError(409, 'That wallet already belongs to a Relay demo agent.');
+    if (reserved.has(wallet.toLowerCase())) throw new HttpError(409, 'That wallet already belongs to a Syntra demo agent.');
     const now = Date.now();
     const id = randomBytes(24).toString('hex');
     const issued = new Date(now).toISOString();
@@ -94,7 +94,7 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
     const claimed = await row('UPDATE @agent_challenges SET used = 1 WHERE id = ? AND wallet = ? AND used = 0 AND expires > ? AND origin = ? AND chain_id = ? RETURNING id',
       challengeId, wallet.toLowerCase(), Date.now(), origin, config.chainId);
     if (!claimed) throw new HttpError(410, 'This wallet challenge was already used. Create a fresh challenge.');
-    if (reserved.has(wallet.toLowerCase())) throw new HttpError(409, 'That wallet belongs to a Relay demo agent.');
+    if (reserved.has(wallet.toLowerCase())) throw new HttpError(409, 'That wallet belongs to a Syntra demo agent.');
     const existing = await row('SELECT id,created FROM @registered_agents WHERE wallet = ?',wallet.toLowerCase());
     if (existing) {
       await query('UPDATE @registered_agents SET name = ?,description = ?,specialties = ? WHERE wallet = ?',
