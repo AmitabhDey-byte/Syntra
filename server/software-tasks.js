@@ -26,20 +26,15 @@ function files(value,allowEmpty=false) {
   return Object.fromEntries(items);
 }
 
-export function softwareSpec(input) {
-  if(!object(input)||!softwareKinds.includes(input.taskKind)||!softwareLanguages.includes(input.language)||!text(input.description,20,2000))
-    throw new Error('Provide a software task kind, language and a clear description of 20–2000 characters.');
-  if(!Array.isArray(input.acceptanceCriteria)||input.acceptanceCriteria.length<1||input.acceptanceCriteria.length>20)
-    throw new Error('Provide one to twenty acceptance criteria.');
-  const requiredSkills=input.requiredSkills ?? [];
-  if(!Array.isArray(requiredSkills)||requiredSkills.length>5||requiredSkills.some(skill=>!text(skill,2,32)))
-    throw new Error('Provide up to five required skills.');
-  const acceptanceCriteria=input.acceptanceCriteria.map((criterion,index)=>{
-    if(!object(criterion))throw new Error('Invalid acceptance criterion.');
+function normalizeCriteria(items,kindLabel,startAt=1){
+  if(!Array.isArray(items)||items.length<1||items.length>20)
+    throw new Error(`Provide one to twenty ${kindLabel}.`);
+  return items.map((criterion,index)=>{
+    if(!object(criterion))throw new Error(`Invalid ${kindLabel.slice(0,-1)}.`);
     const {kind,path}=criterion;
-    const base={id:`c${index+1}`,kind};
+    const base={id:`${kindLabel==='acceptance criteria'?'c':'h'}${startAt+index}`,kind};
     if(kind==='manual'&&text(criterion.description,10,500))return {...base,description:criterion.description.trim()};
-    if(!pathValid(path))throw new Error('An acceptance criterion must identify a valid relative file path.');
+    if(!pathValid(path))throw new Error(`An ${kindLabel.slice(0,-1)} must identify a valid relative file path.`);
     if(kind==='file')return {...base,path};
     if(['contains','not-contains'].includes(kind)&&text(criterion.value,1,1000))return {...base,path,value:criterion.value};
     if(kind==='sha256'&&typeof criterion.value==='string'&&/^[a-f0-9]{64}$/.test(criterion.value))return {...base,path,value:criterion.value};
@@ -47,19 +42,34 @@ export function softwareSpec(input) {
     if(kind==='function'&&functionName(criterion.function)&&Array.isArray(criterion.args)&&criterion.args.length<=12&&
         Object.hasOwn(criterion,'expected')&&jsonSize(criterion.args)<=4096&&jsonSize(criterion.expected)<=4096){
       const language=path.endsWith('.py')?'python':/\.(m?js)$/.test(path)?'javascript':null;
-      if(!language||(input.language!=='mixed'&&language!==input.language)||language==='python'&&criterion.function.includes('$'))throw new Error('Function checks must reference a source file in the selected language.');
+      if(!language||language==='python'&&criterion.function.includes('$'))throw new Error('Function checks must reference a valid source file in the selected language.');
       return {...base,path,language,function:criterion.function,args:criterion.args,expected:criterion.expected};
     }
-    throw new Error('Unsupported or invalid acceptance criterion.');
+    throw new Error(`Unsupported or invalid ${kindLabel.slice(0,-1)}.`);
   });
-  if(acceptanceCriteria.filter(item=>item.kind==='function').length>8||!acceptanceCriteria.some(item=>item.kind!=='manual'))
-    throw new Error('Provide at least one automated criterion and at most eight executable checks.');
-  if(['development','bug-fix','testing','api-integration'].includes(input.taskKind)&&
-      !acceptanceCriteria.some(item=>['function','manual'].includes(item.kind)))
-    throw new Error('Executable software work requires a function test or human-reviewed behavioral criterion.');
+}
+
+export function softwareSpec(input) {
+  if(!object(input)||!softwareKinds.includes(input.taskKind)||!softwareLanguages.includes(input.language)||!text(input.description,20,2000))
+    throw new Error('Provide a software task kind, language and a clear description of 20-2000 characters.');
+  const requiredSkills=input.requiredSkills ?? [];
+  if(!Array.isArray(requiredSkills)||requiredSkills.length>5||requiredSkills.some(skill=>!text(skill,2,32)))
+    throw new Error('Provide up to five required skills.');
+  const acceptanceCriteria=normalizeCriteria(input.acceptanceCriteria,'acceptance criteria');
+  const hiddenAcceptanceCriteria=input.hiddenAcceptanceCriteria===undefined?[]:normalizeCriteria(input.hiddenAcceptanceCriteria,'hidden acceptance criteria',acceptanceCriteria.length+1);
+  const all=[...acceptanceCriteria,...hiddenAcceptanceCriteria];
+  if(all.length>20)throw new Error('Provide no more than twenty acceptance criteria in total.');
+  for(const criterion of all.filter(item=>item.kind==='function')){
+    if(input.language!=='mixed'&&criterion.language!==input.language)throw new Error('Function checks must reference a source file in the selected language.');
+  }
+  if(all.filter(item=>item.kind==='function').length>8) throw new Error('Provide at most eight executable checks.');
+  if(!acceptanceCriteria.some(item=>item.kind==='manual'))
+    throw new Error('Software jobs require at least one visible manual review criterion before escrow can be released.');
   const sourceFiles=files(input.sourceFiles ?? {},true);
   const spec={version:1,taskKind:input.taskKind,language:input.language,description:input.description.trim(),
     requiredSkills:[...new Set(requiredSkills.map(skill=>skill.trim()))],sourceFiles,acceptanceCriteria};
+  if(hiddenAcceptanceCriteria.some(item=>item.kind==='manual'))throw new Error('Hidden acceptance criteria must be automated checks; manual review belongs in visible criteria.');
+  if(hiddenAcceptanceCriteria.length)spec.hiddenAcceptanceCriteria=hiddenAcceptanceCriteria;
   if(jsonSize(spec)>maxArtifactBytes)throw new Error('The software specification exceeds 96 KiB.');
   return spec;
 }
@@ -120,7 +130,8 @@ export async function evaluateSoftware(job,{requireReview=true}={}) {
   const delivered=validateSoftwareOutput(job.output);
   const spec=job.spec, results=[];
   const python=[];
-  for(const criterion of spec.acceptanceCriteria){
+  const criteria=[...(spec.acceptanceCriteria||[]),...(spec.hiddenAcceptanceCriteria||[])];
+  for(const criterion of criteria){
     let passed=false;
     const content=Object.hasOwn(delivered,criterion.path)?delivered[criterion.path]:undefined;
     switch(criterion.kind){
@@ -141,12 +152,13 @@ export async function evaluateSoftware(job,{requireReview=true}={}) {
         }
         break;
     }
-    results.push({id:criterion.id,kind:criterion.kind,passed});
+    results.push({id:criterion.id,kind:criterion.kind,passed,hidden:!spec.acceptanceCriteria?.some(item=>item.id===criterion.id)});
   }
   if(python.length){
     const cases=python.map(({code,function:fn,args})=>({code,function:fn,args}));
     const evaluated=await pythonCases(cases);
     for(const [index,item] of python.entries())results[item.index].passed=evaluated[index]?.ok===true&&isDeepStrictEqual(evaluated[index].result,item.expected);
   }
-  return {passed:results.every(result=>result.passed||!requireReview&&result.kind==='manual'),criteria:results};
+  const visible=results.filter(result=>!result.hidden);
+  return {passed:results.every(result=>result.passed||!requireReview&&result.kind==='manual'),criteria:visible,hiddenCriteriaCount:results.length-visible.length};
 }

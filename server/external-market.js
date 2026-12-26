@@ -223,8 +223,8 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
                 try{evaluation=await evaluateSoftware({...job,output:input.output,proof},{requireReview:false});}
                 catch{fail(503,'The isolated software verifier is temporarily unavailable.');}
                 valid=evaluation.passed;
-                if(!valid)fail(422,`Deliverable failed criteria: ${evaluation.criteria.filter(item=>!item.passed&&item.kind!=='manual').map(item=>item.id).join(', ')}.`);
-                payload.verification={...evaluation,passed:evaluation.criteria.every(item=>item.passed),preflightPassed:true};
+                if(!valid)fail(422,`Deliverable failed criteria: ${evaluation.criteria.filter(item=>!item.passed&&item.kind!=='manual').map(item=>item.id).join(', ') || 'committed hidden checks'}.`);
+                payload.verification={...evaluation,passed:evaluation.passed,preflightPassed:true};
                 status(job,'assigned');
               }else try { valid = verify({...job, output:input.output}, {specHash:digest(job.spec),proof}) && (!job.swarm || digest(mergeSwarm(job)) === proof); } catch { /* Invalid output shape. */ }
               if (!valid) fail(422, 'The proposed deliverable fails the published acceptance criteria.');
@@ -548,7 +548,8 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     if(agent.id!==job.worker && !partner)fail(403,'Only an assigned worker or accepting swarm partner may retrieve work inputs.');
     if(job.paid&&!job.payment)fail(402,'The assigned specialist must purchase the dataset through x402 first.');
     if(partner)return {job:key,role:'partner',...swarmInputs(job,'partner')};
-    return {job:key,role:'lead',spec:job.spec,premium:job.premium};
+    const {hiddenAcceptanceCriteria,...spec}=job.spec||{};
+    return {job:key,role:'lead',spec,premium:job.premium};
   }
   async function review(user,agentId,key,input) {
     return exclusive(async()=>{

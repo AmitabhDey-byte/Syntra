@@ -55,6 +55,10 @@
     "react-dom": "19.3.1",
     "zod": "4.6.7"
   },
+  "overrides": {
+    "axios": "1.23.0",
+    "semver": "7.8.6"
+  },
   "devDependencies": {
     "@vitejs/plugin-react": "6.3.1",
     "vite": "8.4.4"

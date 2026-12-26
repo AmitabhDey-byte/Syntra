@@ -155,3 +155,21 @@ test('expired review enters dispute and holds escrow until a confirmed panel rec
     assert.equal(f.job.transactions.settle,transaction);
   }
 });
+
+test('hidden acceptance criteria stay out of worker inputs and public detail',async()=>{
+  const f = fixture(true);
+  f.job.spec = softwareSpec({
+    taskKind:'documentation',language:'javascript',description:'Write the usage instructions for the example.',
+    acceptanceCriteria:[{kind:'contains',path:'README.md',value:'Usage'},{kind:'manual',description:'Confirm the usage instructions are clear.'}],
+    hiddenAcceptanceCriteria:[{kind:'not-contains',path:'README.md',value:'TODO'}]
+  });
+  f.onchain.specHash = digest(f.job.spec);
+  const input = f.engine.workInput({id:f.job.worker},key);
+  assert.equal(input.spec.hiddenAcceptanceCriteria,undefined);
+  assert.equal(input.spec.acceptanceCriteria.length,2);
+  const detail = f.market.detail(key,false);
+  assert.equal(detail.spec.hiddenAcceptanceCriteria,undefined);
+  assert.equal(detail.hiddenCriteriaCount,1);
+  const buyerView = f.market.detail(key,true);
+  assert.equal(buyerView.hiddenAcceptanceCriteria.length,1);
+});

@@ -97,7 +97,7 @@ export async function createStellarChain(config, store, { deploymentOnly = false
     const map={post:()=>['post',[id,bytes(args[1]),amount(args[2]),u64(args[3])]],bid:()=>['bid',[id,amount(args[1])]],
       assign:()=>['assign',[id,addr(args[1]),amount(args[2])]],offerSwarm:()=>['offer_swarm',[id,addr(args[1]),amount(args[2])]],
       acceptSwarm:()=>['accept_swarm',[id]],submitSwarm:()=>['submit_swarm',[id,bytes(args[1])]],submit:()=>['submit',[id,bytes(args[1])]],
-      settle:()=>['settle',[id,bytes(args[1])]],openDispute:()=>['open_dispute',[id,bytes(args[1])]],refundExpired:()=>['refund_expired',[id]],
+      settle:()=>['settle',[id,bytes(args[1])]],openDispute:()=>['open_dispute',[id,bytes(args[1])]],refundExpired:()=>['refund_expired',[id]],refundStaleDispute:()=>['refund_stale_dispute',[id]],
       enrollParticipant:()=>['enroll',[uint(args[0]),u64(args[1]),bytes(args[2])]]};
     const [name,values]=map[fn]();
     return new Contract(deployment.escrow).call(name,addr(actor),...values);
