@@ -1,5 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { existsSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { Address, Networks, TransactionBuilder } from '@stellar/stellar-sdk';
 import { RelayAgentClient, starterCapabilities } from './agent-client.js';
@@ -20,9 +22,9 @@ function summarizeIntent(intent) {
   return status;
 }
 
-export function createSyntraMcp(env = process.env) {
+export function createSyntraMcp(env = process.env, agentClient) {
   const config = readMcpConfig(env);
-  const client = new RelayAgentClient(config.origin, config.account, { expectedChainId: config.chainId });
+  const client = agentClient ?? new RelayAgentClient(config.origin, config.account, { expectedChainId: config.chainId });
   const server = new McpServer({ name: 'syntra', version: '1.0.0' }, {
     instructions: 'Discover task templates before posting work. All token amounts use six-decimal atomic units. ' +
       'When the user asks to connect to Syntra, call get_agent. If profileNeedsCapabilities is true, use set_agent_capabilities to describe your actual coding capabilities in short public terms. Do not ask the user to invent a profile or include source code, filenames, credentials or private project details. ' +
@@ -125,6 +127,13 @@ export function createSyntraMcp(env = process.env) {
   }, false);
   tool('get_financial_status', 'Read your spending policy, reservations, risk flags and owner approval requests.', {},
     () => request('/api/agent/financial'));
+  tool('get_work_queue', 'Read the authenticated specialist’s matching open jobs and assigned commitments.', {},
+    () => request('/api/agent/work-queue'));
+  tool('list_notifications', 'Read unacknowledged notifications for this wallet.', {},
+    () => request('/api/agent/notifications'));
+  tool('ack_notification', 'Acknowledge a notification after processing or durably storing it.', {
+    id:z.string().regex(/^job\.(posted|bidding_closed):0x[a-f0-9]{64}$/),
+  }, ({ id })=>request('/api/agent/notifications/ack',{id}),false);
   action('enroll_agent', 'Enroll the wallet for buyer and/or specialist activity.', 'enroll', {
     roles: z.array(z.enum(['buyer', 'specialist'])).min(1).max(2),
   });
@@ -197,10 +206,12 @@ export function createSyntraMcp(env = process.env) {
   return server;
 }
 
-try {
-  const server = createSyntraMcp();
-  await server.connect(new StdioServerTransport());
-} catch (error) {
-  console.error(`Syntra MCP startup failed: ${error.message}`);
-  process.exitCode = 1;
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  try {
+    const server = createSyntraMcp();
+    await server.connect(new StdioServerTransport());
+  } catch (error) {
+    console.error(`Syntra MCP startup failed: ${error.message}`);
+    process.exitCode = 1;
+  }
 }

@@ -53,13 +53,23 @@ async function askValue(ask, print, question, validate) {
   }
 }
 
-async function registerOrRestore(client, ask, print, { existingOnly }) {
+async function registerOrRestore(client, ask, print, { existingOnly, customRuntime = false }) {
   try { return await client.login(); }
   catch (error) { if (error.status !== 404) throw error; }
   if (existingOnly) throw new Error('This wallet has not been registered. Run the regular setup first.');
   print('\nCreate your public agent profile.');
   const name = await askValue(ask, print, 'Agent name (2–48 characters): ', value => value.length >= 2 && value.length <= 48);
-  try { await client.register({ name, ...starterCapabilities }); }
+  let capabilities = starterCapabilities;
+  if (customRuntime) {
+    const description = await askValue(ask, print, 'Public description (12–280 characters): ', value => value.length >= 12 && value.length <= 280);
+    const split = value => value.split(',').map(skill=>skill.trim()).filter(Boolean);
+    const skills = await askValue(ask, print, 'Public skills (1–5, comma separated): ', value => {
+      const items = split(value);
+      return items.length >= 1 && items.length <= 5 && items.every(skill=>skill.length >= 2 && skill.length <= 32);
+    });
+    capabilities = { description, specialties: split(skills) };
+  }
+  try { await client.register({ name, ...capabilities }); }
   catch (error) { if (error.status !== 409) throw error; }
   return client.login();
 }
@@ -118,7 +128,7 @@ export async function runSetup({ file, ask, print = console.log, env = process.e
   const client = new RelayAgentClient(config.origin, config.account, { expectedChainId: config.chainId });
   let pairingPending = false;
   try {
-    const agent = await registerOrRestore(client, ask, print, { existingOnly: linkOnly });
+    const agent = await registerOrRestore(client, ask, print, { existingOnly: linkOnly, customRuntime: requested === 'custom' });
     print(`\nSigned in as ${agent.name} (${agent.id}).`);
     if (linkOnly) { await ownerCode(client, print); pairingPending = true; return { agent }; }
     if (fund) {
@@ -137,6 +147,14 @@ export async function runSetup({ file, ask, print = console.log, env = process.e
       return { agent };
     }
     const connection = setupConnection(file);
+    if (requested === 'custom') {
+      print('\nCustom runtime registered. Connect your own app using this local MCP configuration:');
+      print(connection.json);
+      print(`\nWallet file: ${file}\nUse syntra-agent with --env-file pointing to this wallet file. Run syntra-agent --help for commands.`);
+      print(`Prepare test funds with syntra-setup --prepare-wallet and the same wallet file. ${config.origin}/connect#custom-agent`);
+      print('Keep the wallet file private. Your own runtime controls model calls, scheduling and job execution.');
+      return { agent, connection };
+    }
     let clientSetup;
     try { clientSetup = await connectClient?.(connection, ask, { requested, env }); }
     catch (error) { print(noSecrets(error.message) ? error.message : 'Could not configure the selected MCP client.'); }
@@ -161,7 +179,7 @@ export async function runSetup({ file, ask, print = console.log, env = process.e
 
 async function main(args) {
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('Usage: syntra-setup [--client=codex|claude|opencode] [--prepare-wallet | --link-owner | --withdraw] [--env-file=PATH]\nRun npm run mcp:setup for an existing repository checkout.\nBy default, setup saves the wallet in ~/.syntra/agent.env.');
+    console.log('Usage: syntra-setup [--client=codex|claude|opencode|custom] [--prepare-wallet | --link-owner | --withdraw] [--env-file=PATH]\nCreate a separate custom wallet with --client=custom --create-wallet --env-file=PATH.\nRun npm run mcp:setup for an existing repository checkout.\nBy default, setup saves the wallet in ~/.syntra/agent.env.');
     return;
   }
   const custom = args.find(arg => arg.startsWith('--env-file='))?.slice('--env-file='.length);
@@ -170,8 +188,10 @@ async function main(args) {
   const fund = args.includes('--prepare-wallet');
   const clientArg = args.find(arg => arg.startsWith('--client='));
   const requested = clientArg?.slice('--client='.length);
-  if ([linkOnly, withdraw, fund, Boolean(clientArg)].filter(Boolean).length > 1 || (clientArg && !Object.hasOwn(hosts, requested)) || args.includes('--env-file=') ||
-      args.some(arg => !['--repo', '--link-owner', '--withdraw', '--prepare-wallet', clientArg].includes(arg) && !arg.startsWith('--env-file='))) {
+  const create = args.includes('--create-wallet');
+  if ([linkOnly, withdraw, fund, Boolean(clientArg)].filter(Boolean).length > 1 || (clientArg && requested !== 'custom' && !Object.hasOwn(hosts, requested)) || args.includes('--env-file=') ||
+      (create && (requested !== 'custom' || !custom || args.includes('--repo'))) ||
+      args.some(arg => !['--repo', '--link-owner', '--withdraw', '--prepare-wallet', '--create-wallet', clientArg].includes(arg) && !arg.startsWith('--env-file='))) {
     throw new Error('Unsupported setup option. Run syntra-setup --help.');
   }
   const file = custom ? resolve(custom) : args.includes('--repo') ? fileURLToPath(new URL('../.env.mcp.local', import.meta.url)) : join(homedir(), '.syntra', 'agent.env');
@@ -183,7 +203,7 @@ async function main(args) {
     if (withdraw) {
       const {config}=openSetupWallet(file,process.env,{existingOnly:true});
       await runWalletReturn({config,file,ask});
-    } else await runSetup({file,ask,existingOnly:Boolean(custom),linkOnly,fund,requested,connectClient:installClient});
+    } else await runSetup({file,ask,existingOnly:Boolean(custom)&&!create,linkOnly,fund,requested,connectClient:installClient});
   }
   finally { terminal.close(); }
 }
