@@ -400,6 +400,11 @@ async def agent_jobs(request: Request):
     return domain_response(await invoke(request, "agent-jobs"))
 
 
+@app.get("/api/agent/work-queue")
+async def agent_work_queue(request: Request):
+    return domain_response(await invoke(request, "agent-work-queue"))
+
+
 @app.websocket("/api/agent/notifications/ws")
 async def agent_notification_socket(socket: WebSocket):
     await socket.app.state.agent_notifications.connect(socket, worker(socket), expected_origin(socket))
