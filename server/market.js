@@ -3,7 +3,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { agents } from './config.js';
 import { deliver, digest, makeTask, mergeSwarm, swarmTask, verify } from './work.js';
 import { economyGraph, negotiationView } from './intelligence.js';
-import { createMarketRanker } from './matching.js';
+import { createMarketRanker, eligibleSpecialist, skillMatches } from './matching.js';
 import { acceptsBids } from './job-lifecycle.js';
 import { holdForDispute } from './review-policy.js';
 
@@ -125,6 +125,7 @@ export function createMarket(chain, store, payments) {
     if(job.type==='software'){
       const {sourceFiles,hiddenAcceptanceCriteria,...publicSpec}=job.spec||{};
       view.spec=includeSoftwareArtifacts?{...publicSpec,sourceFiles}:publicSpec;
+      view.hasSourceFiles=Object.keys(sourceFiles||{}).length>0;
       if(hiddenAcceptanceCriteria?.length)view.hiddenCriteriaCount=hiddenAcceptanceCriteria.length;
       if(includeHiddenCriteria&&hiddenAcceptanceCriteria?.length)view.hiddenAcceptanceCriteria=hiddenAcceptanceCriteria;
     }
@@ -577,6 +578,18 @@ export function createMarket(chain, store, payments) {
     return pageResult(sorted.map(job => jobView(job)), query);
   }
 
+  function workerQueue(agent, policy) {
+    const participant = {...agent, ...state.participants?.[agent.id], specialties:agent.specialties, ...policy};
+    const jobs = state.jobs.filter(job => job.external);
+    const assigned = jobs.filter(job => job.status === 'assigned' && job.worker === agent.id);
+    const openBids = jobs.filter(job => acceptsBids(state,job) && job.bids.some(bid => bid.agent === agent.id));
+    const candidates = jobs.filter(job => job.type === 'software' && !Object.keys(job.spec?.sourceFiles||{}).length && acceptsBids(state,job) &&
+      eligibleSpecialist(participant,job) && skillMatches(participant,job)>0 &&
+      !job.bids.some(bid => bid.agent === agent.id));
+    return { assigned:assigned.map(job=>jobView(job)), commitments:assigned.length+openBids.length,
+      candidates:candidates.sort((a,b)=>b.budget-a.budget).map(job=>jobView(job)) };
+  }
+
   function ledger(query, exportAll = false) {
     const type = query.get('type');
     const actor = query.get('agent');
@@ -612,7 +625,7 @@ export function createMarket(chain, store, payments) {
 
   return { start, stop, step, snapshot, updates, profile, refreshProfile, refreshDirectory,
     refreshMarketBalances: () => refreshListedBalances(Object.values(state.participants)),
-    browseJobs, ledger, rankings, recordExternal: record, updateBalances, finishExternal: finish, inspectFinancialEvidence, allocateNumber, notify: () => updates.emit('change'),
+    browseJobs, workerQueue, ledger, rankings, recordExternal: record, updateBalances, finishExternal: finish, inspectFinancialEvidence, allocateNumber, notify: () => updates.emit('change'),
     negotiations: () => state.jobs.filter(job => !['preparing','skipped'].includes(job.status)).slice(-90).reverse().map(job => negotiationView(job, state.events)),
     negotiation: key => { const job = state.jobs.find(item => item.key === key && !['preparing','skipped'].includes(item.status)); return job ? negotiationView(job, state.events) : null; },
     swarms: () => state.jobs.filter(job => job.swarm && job.swarm.status !== 'planning').slice(-90).reverse().map(job => jobView(job)),

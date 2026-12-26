@@ -21,14 +21,15 @@ export async function startStellarApp(extra = {}) {
   const origin=`http://127.0.0.1:${port}`;
   const data=await mkdtemp(join(tmpdir(),'syntra-stellar-fixture-'));
   const python=syntraEnv('PYTHON') || (process.platform==='win32'?'python':'python3');
-  const env = { ...process.env, ...extra, NODE_ENV:'test', NODE_OPTIONS:`--import=${preload}`, HOST:'127.0.0.1', PORT:String(port), SYNTRA_SITE_ORIGIN:origin, SYNTRA_SECURE_COOKIE:'0',
+  const env = { ...process.env, SYNTRA_EXTERNAL_MAX_BUDGET:'25000000', SYNTRA_EXTERNAL_DAILY_SPEND:'125000000',
+    SYNTRA_EXTERNAL_MONTHLY_SPEND:'500000000', ...extra,
+    NODE_ENV:'test', NODE_OPTIONS:`--import=${preload}`, HOST:'127.0.0.1', PORT:String(port), SYNTRA_SITE_ORIGIN:origin, SYNTRA_SECURE_COOKIE:'0',
     SYNTRA_MODE:'stellar-testnet', STELLAR_OPERATOR_SECRET:Keypair.random().secret(), STELLAR_RPC_URL:fixtureRpc,
     STELLAR_ESCROW_CONTRACT:fixtureEscrow, STELLAR_ASSET_CONTRACT:fixtureAsset, STELLAR_FUND_DEMO:'0',
     SYNTRA_AUTORUN:'0', SYNTRA_WARMUP:'0', SYNTRA_STATE_FILE:join(data,'journal.json'), SYNTRA_APP_DB:':memory:',
     SYNTRA_NEON_URL:'', UPSTASH_REDIS_REST_URL:'', UPSTASH_REDIS_REST_TOKEN:'',
     SYNTRA_N8N_LEDGER_URL:'', SYNTRA_N8N_SPEND_URL:'', SYNTRA_N8N_NEGOTIATION_URL:'', SYNTRA_N8N_SWARM_URL:'',
-    SYNTRA_EXTERNAL_TRADING:'1', SYNTRA_EXTERNAL_MAX_BUDGET:'25000000', SYNTRA_EXTERNAL_DAILY_SPEND:'125000000',
-    SYNTRA_EXTERNAL_MONTHLY_SPEND:'500000000',
+    SYNTRA_EXTERNAL_TRADING:'1',
   };
   const app=spawn(python,['-m','backend.run'],{cwd:root,env,windowsHide:true,stdio:['ignore','ignore','pipe']});
   let output='';

@@ -235,6 +235,10 @@ async function dispatch(operation, args) {
     case 'owner-review': return result(await requireEngine().review(await requireUser(request),args.key,args.job,body));
       case 'agent-templates': await registry.requireAgent(request);return result({items:requireEngine().templates()});
     case 'agent-jobs': await registry.requireAgent(request);query.set('lane','external');if(!query.has('status'))query.set('status','open');return result(requireMarket().browseJobs(query));
+    case 'agent-work-queue': {
+      const agent=await registry.requireAgent(request);
+      return result(requireMarket().workerQueue(agent,await registry.policy(agent.id)));
+    }
     case 'agent-job': {
       const agent=await registry.requireAgent(request);const job=requireMarket().detail(args.key);
       const panelReviewer=job?.status==='disputed'&&chain.deployment.reviewPolicy?.panel.includes(agent.address);
