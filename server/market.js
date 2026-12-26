@@ -97,11 +97,15 @@ export function createMarket(chain, store, payments) {
     return profile(agent.id) || balanceProfile(agent);
   }
 
-  async function refreshDirectory(registrations) {
+  async function refreshListedBalances(registrations) {
     // Rotate through stale wallets without letting directory traffic fan out an entire registry.
     const candidates = [...registrations, ...agents].filter(agent => balanceDue(agent.id))
       .sort((a,b) => (balanceCheckedAt.get(a.id) || 0) - (balanceCheckedAt.get(b.id) || 0)).slice(0, 4);
     await Promise.all(candidates.map(agent => refreshBalance(agent.id, agent.registered ? agent.address : undefined)));
+  }
+
+  async function refreshDirectory(registrations) {
+    await refreshListedBalances(registrations);
     return registrations.map(agent => profile(agent.id) || balanceProfile(agent));
   }
 
@@ -606,7 +610,9 @@ export function createMarket(chain, store, payments) {
     };
   }
 
-  return { start, stop, step, snapshot, updates, profile, refreshProfile, refreshDirectory, browseJobs, ledger, rankings, recordExternal: record, updateBalances, finishExternal: finish, inspectFinancialEvidence, allocateNumber, notify: () => updates.emit('change'),
+  return { start, stop, step, snapshot, updates, profile, refreshProfile, refreshDirectory,
+    refreshMarketBalances: () => refreshListedBalances(Object.values(state.participants)),
+    browseJobs, ledger, rankings, recordExternal: record, updateBalances, finishExternal: finish, inspectFinancialEvidence, allocateNumber, notify: () => updates.emit('change'),
     negotiations: () => state.jobs.filter(job => !['preparing','skipped'].includes(job.status)).slice(-90).reverse().map(job => negotiationView(job, state.events)),
     negotiation: key => { const job = state.jobs.find(item => item.key === key && !['preparing','skipped'].includes(item.status)); return job ? negotiationView(job, state.events) : null; },
     swarms: () => state.jobs.filter(job => job.swarm && job.swarm.status !== 'planning').slice(-90).reverse().map(job => jobView(job)),

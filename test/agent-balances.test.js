@@ -34,6 +34,7 @@ test('wallet profiles refresh deposits made outside the marketplace and deduplic
   balance = 25_000_000;
   assert.equal((await market.refreshProfile(neel)).balance, 30_040_000_000);
   now += 15_001;
+  await market.refreshMarketBalances();
   assert.equal((await market.refreshProfile(neel)).balance, balance);
   assert.equal(market.profile(neel.id).balance, balance);
   fail = true;

@@ -260,7 +260,11 @@ async function dispatch(operation, args) {
       await Promise.all([limiter.take(`n8n-test:${user.id}:${args.pipeline}`, 1, 10000), limiter.take('n8n-test:global', 12, 60000)]);
       return result({ id: automations.test(args.pipeline, user) }, 202);
     }
-    case 'snapshot': return result(await services.cached('snapshot',store.state.seq,()=>requireMarket().snapshot()));
+    case 'snapshot': {
+      const market = requireMarket();
+      void market.refreshMarketBalances();
+      return result(await services.cached('snapshot',store.state.seq,()=>market.snapshot()));
+    }
     case 'economy': return result(await services.cached('economy',store.state.seq,()=>requireMarket().economy()));
     case 'negotiations': return result(await services.cached('negotiations',store.state.seq,()=>({ items: requireMarket().negotiations() })));
     case 'negotiation': return found(requireMarket().negotiation(args.key), 'Negotiation not found.');
