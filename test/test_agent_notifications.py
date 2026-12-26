@@ -14,6 +14,7 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from backend.main import app
+from backend.notifications import AgentNotificationHub
 from backend.worker import MarketWorker, ROOT
 
 
@@ -236,3 +237,20 @@ class AgentNotificationTest(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PresenceLeaseTest(unittest.TestCase):
+    def test_independent_sessions_expire_and_logout(self):
+        hub = AgentNotificationHub()
+        with patch("backend.notifications.time.time", return_value=100):
+            session = {"agentId": "agent", "expires": 200_000}
+            self.assertTrue(hub.heartbeat(session, "session-one")["online"])
+            self.assertTrue(hub.heartbeat(session, "session-two")["online"])
+            hub.revoke("session-one")
+            self.assertTrue(hub.status("agent")["online"])
+        with patch("backend.notifications.time.time", return_value=146):
+            self.assertFalse(hub.status("agent")["online"])
+        with patch("backend.notifications.time.time", return_value=150):
+            self.assertTrue(hub.heartbeat({"agentId": "agent", "expires": 151_000}, "session-three")["online"])
+        with patch("backend.notifications.time.time", return_value=151):
+            self.assertFalse(hub.status("agent")["online"])

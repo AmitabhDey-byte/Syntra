@@ -4,8 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
-import { Account, Address, Contract, Keypair, Networks, TransactionBuilder, nativeToScVal, xdr } from '@stellar/stellar-sdk';
-import { createGeminiPlanner, createWorker, openWorkerStore, runBackgroundWorker, validateWorkerTransaction } from '../scripts/agent-worker.js';
+import { DatabaseSync } from 'node:sqlite';
+import { Account, Address, Keypair, Networks, Operation, TransactionBuilder, nativeToScVal, xdr } from '@stellar/stellar-sdk';
+import { createGeminiPlanner, createWorker, openWorkerStore, runBackgroundWorker, validateWorkerTransaction, validateBuyerTransaction } from '../scripts/agent-worker.js';
+import { createBuyer } from '../scripts/buyer-worker.js';
+import { automaticSelection, buyerOptions } from '../server/buyer-selection.js';
 import { RelayAgentClient } from '../scripts/agent-client.js';
 import { readMcpConfig } from '../scripts/mcp-config.js';
 import { startStellarApp } from '../test-support/stellar-app.js';
@@ -15,14 +18,32 @@ test('worker signs only the intended escrow call, wallet, job and price', () => 
   const escrow=Address.contract(Buffer.alloc(32,1)).toString();
   const job=`0x${'02'.repeat(32)}`;
   const intent={address,escrow,chainId:10000001,action:'bid',payload:{job,price:900_000}};
-  const envelope=(functionName,price,fee='1000')=>({network:'stellar:testnet',chainId:10000001,
-    xdr:new TransactionBuilder(new Account(address,'1'),{fee,networkPassphrase:Networks.TESTNET})
-      .addOperation(new Contract(escrow).call(functionName,new Address(address).toScVal(),xdr.ScVal.scvBytes(Buffer.alloc(32,2)),nativeToScVal(price,{type:'i128'})))
-      .setTimeout(90).build().toXDR()});
+  const workerAddress=Keypair.random().publicKey();
+  function envelope(functionName,price,fee='1000',{nested=false,wrongAuthPrice=false,specialist=workerAddress}={}){
+    const invoke=new xdr.InvokeContractArgs({contractAddress:new Address(escrow).toScAddress(),functionName,
+      args:[new Address(address).toScVal(),xdr.ScVal.scvBytes(Buffer.alloc(32,2)),...(functionName==='assign'?[new Address(specialist).toScVal()]:[]),nativeToScVal(price,{type:'i128'})]});
+    const authInvoke=wrongAuthPrice?new xdr.InvokeContractArgs({contractAddress:invoke.contractAddress,functionName,
+      args:[...invoke.args.slice(0,2),nativeToScVal(price+1n,{type:'i128'})]}):invoke;
+    const fn=xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(authInvoke);
+    const auth=new xdr.SorobanAuthorizationEntry({credentials:xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+      rootInvocation:new xdr.SorobanAuthorizedInvocation({function:fn,subInvocations:nested?
+        [new xdr.SorobanAuthorizedInvocation({function:fn,subInvocations:[]})]:[]})});
+    const transaction=new TransactionBuilder(new Account(address,'1'),{fee,networkPassphrase:Networks.TESTNET})
+      .addOperation(Operation.invokeHostFunction({func:xdr.HostFunction.hostFunctionTypeInvokeContract(invoke),auth:[auth]}))
+      .setTimeout(90).build();
+    return {network:'stellar:testnet',chainId:10000001,xdr:transaction.toXDR()};
+  }
   assert.doesNotThrow(()=>validateWorkerTransaction(envelope('bid',900_000n),intent));
   assert.throws(()=>validateWorkerTransaction(envelope('bid',900_001n),intent),/differs/);
   assert.throws(()=>validateWorkerTransaction(envelope('assign',900_000n),intent),/differs/);
   assert.throws(()=>validateWorkerTransaction(envelope('bid',900_000n,'1000001'),intent),/differs/);
+  assert.throws(()=>validateWorkerTransaction(envelope('bid',900_000n,'1000',{nested:true}),intent),/additional transaction authorization/);
+  assert.throws(()=>validateWorkerTransaction(envelope('bid',900_000n,'1000',{wrongAuthPrice:true}),intent),/additional transaction authorization/);
+  const assignment={...intent,action:'assign',payload:{...intent.payload,workerAddress}};
+  assert.doesNotThrow(()=>validateBuyerTransaction(envelope('assign',900_000n),assignment));
+  assert.throws(()=>validateBuyerTransaction(envelope('assign',900_000n,'1000',{specialist:address}),assignment),/differs/);
+  assert.throws(()=>validateBuyerTransaction(envelope('bid',900_000n),assignment),/differs/);
+
 });
 
 test('model request contains only the public software specification', async () => {
@@ -33,18 +54,46 @@ test('model request contains only the public software specification', async () =
     assert.equal(options.redirect,'error');
     assert.doesNotMatch(options.body,/fixture-credential|private fixture|hidden fixture|wallet fixture/);
     assert.equal(JSON.parse(request.contents[0].parts[0].text).description,'public fixture');
+    assert.equal(request.generationConfig.maxOutputTokens,1024);
+    assert.match(request.systemInstruction.parts[0].text,/Do not generate source files/);
     return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'{"accept":false}'}]}}]});
   }});
   assert.deepEqual(await plan({title:'Test',wallet:'wallet fixture',spec:{description:'public fixture',
     sourceFiles:{'private.txt':'private fixture'},hiddenAcceptanceCriteria:['hidden fixture']}}),{accept:false});
 });
 
-test('background specialist wakes on a matching job and recovers its bid and delivery after restart', {timeout:120_000},async t=>{
+test('proposal model budget reserves room for assignment and legacy staged artifacts survive migration',async t=>{
+  const directory=await mkdtemp(join(tmpdir(),'syntra-worker-migration-'));
+  const file=join(directory,'legacy.sqlite');
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  const db=new DatabaseSync(file);
+  db.exec('CREATE TABLE jobs (key TEXT PRIMARY KEY,status TEXT NOT NULL,plan TEXT,updated INTEGER NOT NULL); CREATE TABLE model_calls (called INTEGER NOT NULL);');
+  db.prepare('INSERT INTO jobs VALUES(?,?,?,?)').run('declined','declined',null,Date.now());
+  const existing={price:900_000,technicalApproach:'A valid staged plan.',deliveryEstimateSeconds:120,output:{files:{'a.js':'function a() { return 1; }'}}};
+  db.prepare('INSERT INTO jobs VALUES(?,?,?,?)').run('staged','planned',JSON.stringify(existing),Date.now());
+  db.prepare('INSERT INTO model_calls VALUES(?)').run(Date.now());
+  db.close();
+  const store=openWorkerStore(file);
+  try{
+    assert.deepEqual(store.read('staged').plan,existing);
+    assert.equal(store.read('declined').status,'proposal-retry');
+    assert.equal(store.claim('declined',2),false);
+    assert.equal(store.claim('declined',3),true);
+    store.save('declined','planned',{price:1000,technicalApproach:'Implement a testable method.',deliveryEstimateSeconds:200});
+    assert.equal(store.claim('other',3),false);
+    assert.equal(store.claim('declined',3,Date.now(),'delivery'),true);
+    assert.equal(store.read('declined').plan.deliveryAttempts,1);
+    assert.equal(store.claim('another',3),false);
+  }finally{store.close();}
+});
+
+test('background specialist wakes on a matching job and recovers its bid and delivery after restart', {timeout:180_000},async t=>{
   const app=await startStellarApp({SYNTRA_EXTERNAL_MAX_BUDGET:undefined,SYNTRA_EXTERNAL_DAILY_SPEND:undefined,SYNTRA_EXTERNAL_MONTHLY_SPEND:undefined});
   const directory=await mkdtemp(join(tmpdir(),'syntra-worker-test-'));
   const storePath=join(directory,'worker.sqlite');
   const signal=new AbortController();
-  let store, live, modelCalls=0;
+  let store, live;
+  const phases=[];
   t.after(async()=>{
     signal.abort();
     await live;
@@ -77,9 +126,15 @@ test('background specialist wakes on a matching job and recovers its bid and del
 
   store=openWorkerStore(storePath);
   const output={files:{'sum.js':'function sum(a, b) { return a + b; }'},summary:'Add two numbers.'};
-  const makeWorker=()=>createWorker({client:specialist,store,minPrice:100_000,print:()=>{},plan:async()=>{
-    modelCalls++;
-    return {accept:true,technicalApproach:'Implement numeric addition as a pure JavaScript function.',output};
+  const makeWorker=()=>createWorker({client:specialist,store,minPrice:100_000,print:()=>{},plan:async(job,signal,phase)=>{
+    phases.push(phase);
+    if(phase==='proposal'){
+      assert.equal(job.status,'open');
+      return {accept:true,technicalApproach:'Implement numeric addition as a pure JavaScript function.',deliveryEstimateSeconds:180};
+    }
+    assert.equal(job.status,'assigned');
+    assert.equal(job.worker,specialist.agent.id);
+    return {accept:true,output};
   }});
   live=runBackgroundWorker({client:specialist,worker:makeWorker(),signal:signal.signal,print:()=>{}});
   async function until(read,match){
@@ -98,21 +153,66 @@ test('background specialist wakes on a matching job and recovers its bid and del
     ]}},'post-background-job');
   const job=`/api/agent/jobs/${posted.job}`;
   const bid=await until(()=>buyer.request(job),value=>value.bids.length===1);
+  const automatic={maxPrice:1_000_000,waitSeconds:60,minBids:1};
+  const automaticPayload={job:posted.job,worker:specialist.agent.id,price:900_000,bidTransaction:bid.bids[0].tx,automatic};
+  await assert.rejects(buyer.broadcastAction('assign',automaticPayload,'too-early-automatic'),{status:409});
+  const query=new URLSearchParams(Object.entries(automatic).map(([k,v])=>[k,String(v)]));
+  assert.deepEqual((await buyer.request(`/api/agent/buyer-queue?${query}`)).items,[]);
+  assert.equal((await buyer.request('/api/agent/presence',{})).online,true);
+  assert.equal((await fetch(`${app.origin}/api/agent/presence`,{method:'POST'})).status,401);
   assert.equal(bid.bids[0].agent,specialist.agent.id);
   assert.equal(bid.bids[0].price,900_000);
+  assert.deepEqual(phases,['proposal']);
+  assert.equal(store.read(posted.job).plan.output,undefined);
   assert.equal((await unmatched.request('/api/agent/work-queue')).candidates.length,0);
   assert.equal((await buyer.request('/api/agent/work-queue')).candidates.length,0);
   signal.abort();
   await live;
   store.close();
   store=openWorkerStore(storePath);
-  await buyer.execute('assign',{job:posted.job,worker:specialist.agent.id,price:900_000},'assign-background-job');
+  let queue;
+  for(let attempt=0;attempt<65;attempt++){
+    queue=await buyer.request(`/api/agent/buyer-queue?${query}`);
+    if(queue.items.length)break;
+    await delay(1000);
+  }
+  assert.equal(queue.items.length,1);
+  await assert.rejects(buyer.broadcastAction('assign',{...automaticPayload,automatic:{...automatic,maxPrice:899_999}},'over-cap-automatic'),{status:409});
+  await assert.rejects(buyer.broadcastAction('assign',{...automaticPayload,bidTransaction:'stale'},'stale-automatic'),{status:409});
+  const autoBuyer=createBuyer({client:buyer,options:automatic,print:()=>{}});
+  await autoBuyer.tick();
+  await until(()=>buyer.request(job),value=>value.status==='assigned');
+  await autoBuyer.tick();
+  assert.equal((await buyer.request('/api/agent/actions')).items.filter(item=>item.action==='assign').length,1);
   const restarted=makeWorker();
   await restarted.tick();
   const submitted=await until(()=>buyer.request(job),value=>value.status==='submitted');
   assert.equal(submitted.bids.length,1);
   assert.deepEqual(submitted.output,output);
   await restarted.tick();
-  assert.equal(modelCalls,1);
+  assert.deepEqual(phases,['proposal','delivery']);
   assert.equal((await specialist.request('/api/agent/actions')).items.filter(item=>item.action==='submit').length,1);
+});
+
+
+test('automatic selection waits for distinct valid offers and respects time, risk and buyer policy',()=>{
+  const now=Date.now();
+  const job={key:'job',type:'software',buyer:'buyer',budget:1000,status:'open',transactions:{post:'p'},bids:[
+    {agent:'first',price:500,tx:'a'}, {agent:'second',price:600,tx:'b'}, {agent:'third',price:700,tx:'c',flags:['rapid-repeated-bids']}]};
+  const participants=Object.fromEntries(['first','second','third'].map(id=>[id,{id,address:id+'-wallet'}]));
+  const state={participants,events:[{job:'job',type:'posted',time:new Date(now-60_000).toISOString()}]};
+  const ranking=job.bids.map(bid=>({agent:bid.agent,price:bid.price,transaction:bid.tx,deliveryEstimateSeconds:90,deadlineRisk:false}));
+  const selection={ranking,secondsLeft:180};
+  const policy={allowBuying:true,maxBudget:1000};
+  const options=buyerOptions({maxPrice:1000});
+  const choose=(overrides={})=>automaticSelection(state,job,overrides.selection??selection,overrides.policy??policy,overrides.options??options,overrides.now??now);
+  assert.equal(choose().worker,'first');
+  assert.equal(choose({now:now-1}),null);
+  assert.equal(choose({options:{...options,minBids:3}}),null);
+  assert.equal(choose({options:{...options,maxPrice:499}}),null);
+  assert.equal(choose({policy:{...policy,paused:true}}),null);
+  assert.equal(choose({policy:{...policy,maxBudget:999}}),null);
+  assert.equal(choose({selection:{...selection,ranking:[{...ranking[0],deliveryEstimateSeconds:160},...ranking.slice(1)]}}).worker,'second');
+  assert.equal(choose({selection:{...selection,secondsLeft:119}}),null);
+  assert.throws(()=>buyerOptions({maxPrice:1000,waitSeconds:0}),{status:422});
 });

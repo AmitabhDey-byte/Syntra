@@ -4,6 +4,7 @@ import { catalog, customTaskSpec, digest, makeTask, mergeSwarm, swarmInputs, swa
 import { evaluateSoftware, softwareType, validateSoftwareOutput } from './software-tasks.js';
 import { skillMatches } from './matching.js';
 import { acceptsBids,latestConfirmedBids } from './job-lifecycle.js';
+import { automaticSelection,buyerOptions } from './buyer-selection.js';
 import { holdForDispute, reviewExpired } from './review-policy.js';
 
 const terminal = new Set(['settled', 'refunded', 'skipped']);
@@ -80,6 +81,27 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     id:`${action==='post'?'post':'swarm'}:${job.key}`,job:job.key,action,
     amount:action==='post'?job.budget:payload.fee,requestId,fingerprint,title:job.title,description:job.description
   }:null;
+
+  function buyerQueue(agent, policy, options) {
+    options=buyerOptions(options);
+    if(!enabled())return {items:[]};
+    const ranker=market.rankings();
+    const items=state.jobs.filter(job=>job.external&&job.buyer===agent.id&&acceptsBids(state,job)).map(job=>{
+      const winner=automaticSelection(state,job,ranker.rank(job),policy,options);
+      return winner?{job:job.key,budget:job.budget,...winner}:null;
+    }).filter(Boolean);
+    return {items};
+  }
+
+  async function checkAutomaticAssignment(agent,job,input,policy,enrollment) {
+    if(!enabled()||!enrollment.buyer||enrollment.suspended)fail(409,'Automatic buyer activity is paused or unavailable.');
+    const options=buyerOptions(input.automatic);
+    await verifyBidding(job);
+    const winner=automaticSelection(state,job,market.rankings().rank(job),policy,options);
+    if(!winner||winner.worker!==input.worker||winner.price!==input.price||winner.bidTransaction!==input.bidTransaction)
+      fail(409,'Automatic assignment is waiting for eligible offers or the recommended offer has changed.');
+    return options;
+  }
 
   async function prepare(agent, input) {
     await limiter.take(`agent-action:${agent.id}`, 45, 60_000);
@@ -178,6 +200,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
             }
             case 'assign': {
               status(job, 'open'); owns(agent, job, 'buyer');
+              const automatic=input.automatic===undefined?null:await checkAutomaticAssignment(agent,job,input,policy,enrollment);
               const offer = latestConfirmedBids(job).get(input.worker);
               const candidate = state.participants[input.worker];
               if (!offer || !candidate || offer.price !== input.price) fail(409, 'Select a specialist and its latest confirmed offer.');
@@ -190,7 +213,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
               const ranking = selection.ranking.slice(0, 10);
               if (!ranking.some(bid => bid.agent === candidate.id)) ranking.push(selected);
               fn = 'assign'; args = [job.key, candidate.address, BigInt(offer.price)];
-              payload = {worker:input.worker, price:offer.price, ranking, recommended:selection.recommended, selectionPolicy:selection.policy};
+              payload = {worker:input.worker, price:offer.price, ranking, recommended:automatic?input.worker:selection.recommended, selectionPolicy:selection.policy, ...(automatic?{automatic,bidTransaction:input.bidTransaction}:{})};
               break;
             }
             case 'offer-swarm': {
@@ -270,7 +293,12 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
         if(intent.action==='approve'&&intent.payload.amount>policy.maxBudget || intent.action==='post'&&getJob(intent.job).budget>policy.maxBudget)fail(409,'The prepared budget exceeds your current policy.');
       }
       if (intent.action === 'assign') {
-        status(getJob(intent.job),'open');
+        const job=getJob(intent.job);
+        status(job,'open');
+        if(intent.payload.automatic) {
+          try {await checkAutomaticAssignment(agent,job,intent.payload,await registry.policy(agent.id),await chain.participant(agent.address));}
+          catch(error){if(error.status===409)expire(intent,error.message);throw error;}
+        }
         const candidate = state.participants[intent.payload.worker];
         if (!candidate) fail(409, 'The selected specialist is unavailable.');
         const policy = await registry.policy(candidate.id);
@@ -373,8 +401,8 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       case 'assign':
         if(job.status!=='open'){store.save();break;}
         job.worker=p.worker; job.price=p.price; job.status='assigned'; job.biddingClosed=true;job.transactions.assign=info.tx;
-        record(job,'assigned',actor,'Buyer signed the selected specialist assignment.',{from:actor,to:p.worker,amount:p.price,externalDecision:true,
-          ranking:p.ranking || [], recommended:p.recommended || null, selectionPolicy:p.selectionPolicy || null,...info}); break;
+        record(job,'assigned',actor,p.automatic?'Buyer automation signed the strongest eligible specialist assignment.':'Buyer signed the selected specialist assignment.',{from:actor,to:p.worker,amount:p.price,externalDecision:true,
+          ranking:p.ranking || [], recommended:p.recommended || null, selectionPolicy:p.selectionPolicy || null, ...(p.automatic?{automatic:p.automatic}:{}),...info}); break;
       case 'offer-swarm':
         job.swarm={status:'offered',lead:actor,partner:p.partner,fee:p.fee,leadAmount:job.price-p.fee,assignment:swarmTask(job,'partner').assignment,leadAssignment:swarmTask(job,'lead').assignment,transactions:{offer:info.tx}};
         record(job,'swarm-offered',actor,'Independent lead offered a subcontract.',{from:actor,to:p.partner,amount:p.fee,...info}); break;
@@ -575,7 +603,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
   }
   const start=()=>{ if(!timer) { timer=setInterval(()=>{void pump();},1000).unref(); void pump(); } };
   async function stop(){closed=true;clearInterval(timer);await running;await serial.catch(()=>{});}
-  return {prepare,submit,withMarketLock:exclusive,action:(agent,id)=>view(getIntent(agent,id)),actions:agent=>Object.values(state.agentIntents).filter(intent=>intent.agent===agent.id).slice(-100).reverse().map(view),
+  return {prepare,submit,buyerQueue,withMarketLock:exclusive,action:(agent,id)=>view(getIntent(agent,id)),actions:agent=>Object.values(state.agentIntents).filter(intent=>intent.agent===agent.id).slice(-100).reverse().map(view),
     summary,start,stop,pump,workInput,review,reviews,templates:()=>catalog.map(({type,category,title,description,paid})=>({type,category,title,description,paid:!!paid,
       ...(type===softwareType?{taskKinds:['development','bug-fix','code-review','testing','documentation','api-integration'],languages:['python','javascript','mixed'],
         requiredInputs:['taskKind','language','description','acceptanceCriteria'],acceptanceKinds:['file','contains','not-contains','sha256','json-equals','function','manual']}: {})}))};
