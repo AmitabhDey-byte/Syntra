@@ -482,4 +482,19 @@ impl Escrow {
         save(&e, &Key::Job(id), &j);
         payout(&e, &j.buyer, amount);
     }
+
+    /// Fallback for abandoned disputes: if panel never reaches a 2-vote verdict,
+    /// the buyer or verifier may refund after the review window plus 30 days.
+    pub fn refund_stale_dispute(e: Env, actor: Address, id: BytesN<32>) {
+        touch(&e);
+        actor.require_auth();
+        let mut j = job(&e, &id);
+        assert!(actor == j.buyer || actor == verifier(&e));
+        assert!(
+            j.status == DISPUTED && e.ledger().timestamp() >= j.review_deadline + 30 * 24 * 3600
+        );
+        j.status = REFUNDED;
+        save(&e, &Key::Job(id), &j);
+        payout(&e, &j.buyer, j.price);
+    }
 }

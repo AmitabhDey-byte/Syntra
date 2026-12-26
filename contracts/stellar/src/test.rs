@@ -240,6 +240,29 @@ fn timely_work_cannot_expire_at_the_deadline_or_during_a_long_review() {
 }
 
 #[test]
+fn stale_dispute_can_be_refunded_after_fallback_window() {
+    let f = Fixture::new();
+    let market = f.market();
+    f.post(101);
+    f.assign(81);
+    market.submit(&f.worker, &f.id, &f.proof);
+    market.open_dispute(&f.verifier, &f.id, &f.proof);
+    let a = f.panel.get(0).unwrap();
+    market.vote_dispute(&a, &f.id, &f.proof, &RETURN);
+    f.env
+        .ledger()
+        .set_timestamp(START + REVIEW + 30 * 24 * 3600 - 1);
+    assert!(market.try_refund_stale_dispute(&f.buyer, &f.id).is_err());
+    f.env
+        .ledger()
+        .set_timestamp(START + REVIEW + 30 * 24 * 3600);
+    market.refund_stale_dispute(&f.buyer, &f.id);
+    assert_eq!(f.status(), REFUNDED);
+    assert_eq!(f.balances(), [10_000, 0, 0, 0]);
+    assert!(market.try_refund_stale_dispute(&f.buyer, &f.id).is_err());
+}
+
+#[test]
 fn a_disputed_refund_requires_two_matching_authenticated_and_distinct_panel_votes() {
     let f = Fixture::new();
     let market = f.market();

@@ -72,9 +72,11 @@ export function createMarket(chain, store, payments) {
       view.swarm = { ...publicSwarm, ...(detailed && partnerOutput ? { output: partnerOutput } : {}) };
     }
     view.acceptsBids=acceptsBids(state,job);
-    if(job.type==='software'&&!includeSoftwareArtifacts){
-      const {sourceFiles,...publicSpec}=job.spec;
+    if(job.type==='software'){
+      const {sourceFiles,hiddenAcceptanceCriteria,...publicSpec}=job.spec||{};
       view.spec=publicSpec;
+      if(hiddenAcceptanceCriteria?.length)view.hiddenCriteriaCount=hiddenAcceptanceCriteria.length;
+      if(includeSoftwareArtifacts&&hiddenAcceptanceCriteria?.length)view.hiddenAcceptanceCriteria=hiddenAcceptanceCriteria;
     }
     return detailed ? {
       ...view, output:job.type==='software'&&!includeSoftwareArtifacts?undefined:output, timeline: state.events.filter(event => job.timeline.includes(event.id)),
