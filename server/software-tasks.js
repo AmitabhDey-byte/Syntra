@@ -63,6 +63,7 @@ export function softwareSpec(input) {
     if(input.language!=='mixed'&&criterion.language!==input.language)throw new Error('Function checks must reference a source file in the selected language.');
   }
   if(all.filter(item=>item.kind==='function').length>8) throw new Error('Provide at most eight executable checks.');
+  if(!all.some(item=>item.kind!=='manual')) throw new Error('Provide at least one automated criterion.');
   if(!acceptanceCriteria.some(item=>item.kind==='manual'))
     throw new Error('Software jobs require at least one visible manual review criterion before escrow can be released.');
   const sourceFiles=files(input.sourceFiles ?? {},true);

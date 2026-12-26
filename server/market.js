@@ -65,7 +65,7 @@ export function createMarket(chain, store, payments) {
   })), { dataPrice: config.dataPrice });
   const allocateNumber = () => { state.jobSequence++; store.save(); return state.jobSequence; };
 
-  function jobView(job, detailed = false, includeSoftwareArtifacts = false) {
+  function jobView(job, detailed = false, includeSoftwareArtifacts = false, includeHiddenCriteria = false) {
     const { premium, authorization, taskStep, output, plans, negotiationPlans, swarm, swarmSkipped, ...view } = job;
     if (swarm) {
       const { output: partnerOutput, ...publicSwarm } = swarm;
@@ -74,9 +74,9 @@ export function createMarket(chain, store, payments) {
     view.acceptsBids=acceptsBids(state,job);
     if(job.type==='software'){
       const {sourceFiles,hiddenAcceptanceCriteria,...publicSpec}=job.spec||{};
-      view.spec=publicSpec;
+      view.spec=includeSoftwareArtifacts?{...publicSpec,sourceFiles}:publicSpec;
       if(hiddenAcceptanceCriteria?.length)view.hiddenCriteriaCount=hiddenAcceptanceCriteria.length;
-      if(includeSoftwareArtifacts&&hiddenAcceptanceCriteria?.length)view.hiddenAcceptanceCriteria=hiddenAcceptanceCriteria;
+      if(includeHiddenCriteria&&hiddenAcceptanceCriteria?.length)view.hiddenAcceptanceCriteria=hiddenAcceptanceCriteria;
     }
     return detailed ? {
       ...view, output:job.type==='software'&&!includeSoftwareArtifacts?undefined:output, timeline: state.events.filter(event => job.timeline.includes(event.id)),
@@ -566,9 +566,9 @@ export function createMarket(chain, store, payments) {
     swarms: () => state.jobs.filter(job => job.swarm && job.swarm.status !== 'planning').slice(-90).reverse().map(job => jobView(job)),
     swarm: key => { const job = state.jobs.find(item => item.key === key && item.swarm && item.swarm.status !== 'planning'); return job ? jobView(job, true) : null; },
     economy: graph,
-    detail: (key,includeSoftwareArtifacts=false) => {
+    detail: (key,includeSoftwareArtifacts=false,includeHiddenCriteria=false) => {
       const job = state.jobs.find(item => item.key === key && item.status !== 'preparing' && item.status !== 'skipped');
-      return job ? jobView(job, true, includeSoftwareArtifacts) : null;
+      return job ? jobView(job, true, includeSoftwareArtifacts, includeHiddenCriteria) : null;
     },
     drained: () => tick?.catch(() => {}),
   };

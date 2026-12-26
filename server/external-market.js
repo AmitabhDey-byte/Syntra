@@ -224,7 +224,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
                 catch{fail(503,'The isolated software verifier is temporarily unavailable.');}
                 valid=evaluation.passed;
                 if(!valid)fail(422,`Deliverable failed criteria: ${evaluation.criteria.filter(item=>!item.passed&&item.kind!=='manual').map(item=>item.id).join(', ') || 'committed hidden checks'}.`);
-                payload.verification={...evaluation,passed:evaluation.passed,preflightPassed:true};
+                payload.verification={...evaluation,passed:evaluation.passed&&evaluation.criteria.every(item=>item.passed),preflightPassed:true};
                 status(job,'assigned');
               }else try { valid = verify({...job, output:input.output}, {specHash:digest(job.spec),proof}) && (!job.swarm || digest(mergeSwarm(job)) === proof); } catch { /* Invalid output shape. */ }
               if (!valid) fail(422, 'The proposed deliverable fails the published acceptance criteria.');
@@ -571,7 +571,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
   async function reviews(user,agentId) {
     await registry.requireOwner(user,agentId);
     return state.jobs.filter(job=>job.external&&job.buyer===agentId&&job.type===softwareType&&job.status==='submitted'&&!reviewExpired(job)&&
-      job.spec.acceptanceCriteria.some(item=>item.kind==='manual')&&!job.review).map(job=>market.detail(job.key,true));
+      job.spec.acceptanceCriteria.some(item=>item.kind==='manual')&&!job.review).map(job=>market.detail(job.key,true,true));
   }
   const start=()=>{ if(!timer) { timer=setInterval(()=>{void pump();},1000).unref(); void pump(); } };
   async function stop(){closed=true;clearInterval(timer);await running;await serial.catch(()=>{});}

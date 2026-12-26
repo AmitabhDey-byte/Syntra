@@ -170,6 +170,9 @@ test('hidden acceptance criteria stay out of worker inputs and public detail',as
   const detail = f.market.detail(key,false);
   assert.equal(detail.spec.hiddenAcceptanceCriteria,undefined);
   assert.equal(detail.hiddenCriteriaCount,1);
-  const buyerView = f.market.detail(key,true);
+  const workerView = f.market.detail(key,true);
+  assert.equal(workerView.hiddenAcceptanceCriteria,undefined);
+  assert.ok(Object.hasOwn(workerView.spec,'sourceFiles'));
+  const buyerView = f.market.detail(key,true,true);
   assert.equal(buyerView.hiddenAcceptanceCriteria.length,1);
 });

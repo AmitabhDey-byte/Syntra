@@ -65,3 +65,8 @@ test('hidden acceptance criteria are committed in the spec and enforced without 
   assert.equal(workerSpec.hiddenAcceptanceCriteria,undefined);
   assert.notEqual(JSON.stringify(spec),JSON.stringify(workerSpec));
 });
+
+test('software publication still requires an automated check alongside the visible manual criterion',()=>{
+  assert.throws(()=>softwareSpec({taskKind:'documentation',language:'javascript',description:'Document how to call the example function.',
+    acceptanceCriteria:[{kind:'manual',description:'Review the documentation.'}]}),/automated criterion/i);
+});

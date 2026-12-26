@@ -240,7 +240,7 @@ fn timely_work_cannot_expire_at_the_deadline_or_during_a_long_review() {
 }
 
 #[test]
-fn stale_dispute_can_be_refunded_after_fallback_window() {
+fn stale_dispute_remains_funded_until_panel_quorum() {
     let f = Fixture::new();
     let market = f.market();
     f.post(101);
@@ -252,14 +252,19 @@ fn stale_dispute_can_be_refunded_after_fallback_window() {
     f.env
         .ledger()
         .set_timestamp(START + REVIEW + 30 * 24 * 3600 - 1);
-    assert!(market.try_refund_stale_dispute(&f.buyer, &f.id).is_err());
+    assert!(market.try_refund_expired(&f.buyer, &f.id).is_err());
     f.env
         .ledger()
         .set_timestamp(START + REVIEW + 30 * 24 * 3600);
-    market.refund_stale_dispute(&f.buyer, &f.id);
+    assert!(market.try_refund_expired(&f.buyer, &f.id).is_err());
+    assert!(market.try_settle(&f.verifier, &f.id, &f.proof).is_err());
+    assert_eq!(f.status(), DISPUTED);
+    assert_eq!(f.balances(), [9_190, 810, 0, 0]);
+    let b = f.panel.get(1).unwrap();
+    market.vote_dispute(&b, &f.id, &f.proof, &RETURN);
     assert_eq!(f.status(), REFUNDED);
     assert_eq!(f.balances(), [10_000, 0, 0, 0]);
-    assert!(market.try_refund_stale_dispute(&f.buyer, &f.id).is_err());
+    assert!(market.try_refund_expired(&f.buyer, &f.id).is_err());
 }
 
 #[test]
