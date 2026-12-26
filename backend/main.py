@@ -113,6 +113,16 @@ def domain_response(result):
     return response
 
 
+def agent_presence_response(request: Request, result, profiles):
+    hub = request.app.state.agent_notifications
+    for profile in profiles:
+        if profile.get("registered"):
+            profile["online"] = hub.status(profile["id"])["online"]
+    response = domain_response(result)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 async def authenticated(request: Request):
     result = await invoke(request, "session")
     return result["body"]["authenticated"]
@@ -527,12 +537,16 @@ async def swarm(request: Request, key: str):
 
 @app.get("/api/agents", dependencies=[Depends(require_session)])
 async def agents(request: Request):
-    return domain_response(await invoke(request, "agents"))
+    result = await invoke(request, "agents")
+    profiles = result["body"]["registered"] if result["status"] == 200 else []
+    return agent_presence_response(request, result, profiles)
 
 
 @app.get("/api/agents/{key}", dependencies=[Depends(require_session)])
 async def agent(request: Request, key: str):
-    return domain_response(await invoke(request, "agent", key=valid_key(key, IDENTIFIER)))
+    result = await invoke(request, "agent", key=valid_key(key, IDENTIFIER))
+    profiles = [result["body"]] if result["status"] == 200 else []
+    return agent_presence_response(request, result, profiles)
 
 
 @app.get("/api/jobs", dependencies=[Depends(require_session)])
