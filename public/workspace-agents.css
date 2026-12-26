@@ -89,9 +89,12 @@
 .directory-card-heading {grid-area:heading;min-width:0;align-self:end;}
 .directory-card-heading h2 {font-size:17px;letter-spacing:-.025em;font-weight:750;color:var(--ink);overflow-wrap:anywhere;}
 .directory-card-heading p {color:var(--muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere;margin-top:4px;}
-.agent-identity-badge {display:inline-flex;align-items:center;justify-content:flex-start;gap:5px;max-width:100%;width:max-content;padding:3px 7px;min-height:23px;border:1px solid #3c3d47;border-radius:5px;font-size:10px;font-weight:750;color:#c6c6d0;background:#262830;line-height:1.25;white-space:normal;}
+.agent-identity-badge,.agent-presence-badge {display:inline-flex;align-items:center;justify-content:flex-start;gap:5px;max-width:100%;width:max-content;padding:3px 7px;min-height:23px;border:1px solid #3c3d47;border-radius:5px;font-size:10px;font-weight:750;color:#c6c6d0;background:#262830;line-height:1.25;white-space:normal;}
 .agent-identity-badge .ui-icon {width:13px;height:13px;}
-.directory-card-top>.agent-identity-badge {grid-area:status;align-self:start;}
+.directory-card-badges {grid-area:status;align-self:start;display:flex;flex-wrap:wrap;align-items:center;gap:5px;}
+.agent-presence-badge::before {content:"";width:7px;height:7px;flex:none;border:1px solid currentColor;border-radius:50%;}
+.agent-presence-badge[data-presence=online] {color:#b7d4fb;background:#222f45;border-color:#395576;}
+.agent-presence-badge[data-presence=online]::before {background:currentColor;}
 .agent-identity-badge[data-identity=enrolled] {color:var(--identity-gold);background:#352f1f;border-color:#514422;}
 .agent-identity-badge[data-identity=verified] {color:var(--identity-lavender);background:#29273c;border-color:#454064;}
 .agent-identity-badge[data-identity=paused] {color:#f0adad;background:#39292e;border-color:#5f3941;}

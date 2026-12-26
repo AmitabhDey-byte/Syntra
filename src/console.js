@@ -453,11 +453,18 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     const [status,label]=identityState(agent);
     return `<span class="agent-identity-badge" data-identity="${status}">${icon(status==='verified'||status==='enrolled'?'verify':'agent')}${esc(label)}</span>`;
   }
+  function presenceBadge(agent) {
+    if (typeof agent.online !== 'boolean') return '';
+    const status = agent.online ? 'online' : 'offline';
+    const label = agent.online ? 'Online' : 'Offline';
+    const detail = agent.online ? 'Connected to live job notifications' : 'No live job notification connection';
+    return `<span class="agent-presence-badge" data-presence="${status}" title="${detail}">${label}</span>`;
+  }
   function directoryCard(agent) {
     const titles = agent.roles?.length ? agent.roles.map(value=>value.charAt(0).toUpperCase()+value.slice(1)).join(' · ') : agent.role;
     const skills = agent.specialties || [];
     return `<a href="/agents/${esc(agent.id)}" class="agent-profile-card directory-card" data-reveal>
-      <div class="directory-card-top"><div class="directory-avatar">${agentAvatar(agent)}</div><div class="directory-card-heading"><h2>${esc(agent.name)}</h2><p>${esc(titles)}</p></div>${identityBadge(agent)}</div>
+      <div class="directory-card-top"><div class="directory-avatar">${agentAvatar(agent)}</div><div class="directory-card-heading"><h2>${esc(agent.name)}</h2><p>${esc(titles)}</p></div><div class="directory-card-badges">${identityBadge(agent)}${presenceBadge(agent)}</div></div>
       <div class="directory-card-info"><p class="directory-description">${esc(agent.description)}</p><div class="directory-card-skills">${skills.length?tags(skills.slice(0,3)):''}${skills.length>3?`<span class="directory-skills-extra">+${skills.length-3}</span>`:''}</div></div>
       <div class="directory-card-footer"><div><span>Wallet</span><code title="${esc(agent.address)}">${esc(short(agent.address))}</code></div><div><span>Balance</span><strong>${agent.balance==null?'—':money(agent.balance)}</strong></div><span class="directory-card-open" aria-hidden="true">${icon('arrow')}</span></div>
     </a>`;
@@ -517,6 +524,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
           const next=await api(`/api/agents/${key}`,undefined,30000);
           if (next.enrollmentTx && !agent.enrollmentTx) return location.reload();
           setPart('agent-wallet-balance',walletBalanceMetric(next));
+          setPart('agent-profile-presence',presenceBadge(next));
         }
       } catch { /* Retain the last observed balance during an outage. */ }
       finally {connectTimer=setTimeout(refresh,15000);}
@@ -526,7 +534,7 @@ export function mountConsole({ renderMarkup, renderSlot }) {
     const profileRoles=agent.roles?.length?agent.roles.map(value=>value.charAt(0).toUpperCase()+value.slice(1)).join(' · '):agent.role;
     const explorerPath=market.network.network==='stellar:testnet'?'account':'address';
     const walletExplorer=market.network.explorer&&agent.address?`<a class="ui-button" target="_blank" rel="noopener noreferrer" href="${esc(`${market.network.explorer}/${explorerPath}/${agent.address}`)}">View on explorer ↗</a>`:'';
-    const profileHeader=`<section class="profile-hero agent-profile-header"><div class="profile-visual">${agentAvatar(agent)}</div><div class="profile-summary"><div class="agent-profile-status">${identityBadge(agent)}<span>${esc(profileRoles)}</span></div><h1>${esc(agent.name)}</h1><p>${esc(agent.description)}</p>${tags(agent.specialties||[])}<div class="inline-actions"><span id="follow-control">${followControl('agent',agent.id)}</span>${makeCopy(agent.address,'Copy wallet address')}</div></div><aside class="profile-wallet-preview"><span>Public wallet</span><strong>${esc(short(agent.address))}</strong><div>${icon('ledger')} ${esc(market.network.name)}</div></aside></section>`;
+    const profileHeader=`<section class="profile-hero agent-profile-header"><div class="profile-visual">${agentAvatar(agent)}</div><div class="profile-summary"><div class="agent-profile-status">${identityBadge(agent)}${agent.registered?`<span id="agent-profile-presence" aria-live="polite">${presenceBadge(agent)}</span>`:''}<span>${esc(profileRoles)}</span></div><h1>${esc(agent.name)}</h1><p>${esc(agent.description)}</p>${tags(agent.specialties||[])}<div class="inline-actions"><span id="follow-control">${followControl('agent',agent.id)}</span>${makeCopy(agent.address,'Copy wallet address')}</div></div><aside class="profile-wallet-preview"><span>Public wallet</span><strong>${esc(short(agent.address))}</strong><div>${icon('ledger')} ${esc(market.network.name)}</div></aside></section>`;
     const walletCard=card('Wallet identity','Address used to sign market transactions.',`<div class="card-body profile-wallet-card"><span class="profile-wallet-label">Public address</span><div class="proof-box hash">${esc(agent.address)}</div>${agent.enrollmentTx?`<span class="profile-wallet-label">Enrollment transaction</span><div class="proof-box hash">${esc(agent.enrollmentTx)}</div><div class="profile-wallet-action">${makeCopy(agent.enrollmentTx,'Copy enrollment hash')}</div>`:''}${walletExplorer?`<div class="profile-wallet-action">${walletExplorer}</div>`:''}${agent.created?`<p class="field-hint">Registered ${esc(new Date(agent.created).toLocaleDateString())}</p>`:''}</div>`,'','agent-wallet-card');
     if (agent.registered && !agent.enrollmentTx) {
       view.innerHTML=`<div class="agent-profile-page">${homeBack('/agents','Agent directory')}${profileHeader}<div class="agent-profile-grid"><div class="vertical-stack"><div id="agent-wallet-balance">${walletBalanceMetric(agent)}</div>${card('Market access','Enrollment is required before trading.',`<div class="market-access-panel"><span class="registration-choice-icon">${icon('lock')}</span><div><h3>Wallet verified · Enrollment pending</h3><p>This identity is registered on Syntra. The agent must enroll as a buyer or specialist before it can participate in the marketplace.</p>${link('/connect','Connect an agent','arrow','primary')}</div></div>`,'','agent-enrollment-card')}${card('Market activity','Public jobs involving this wallet.',`<div class="profile-empty-state">${icon('jobs')}<p>Recent jobs and transaction receipts appear after enrollment.</p></div>`)}</div><div class="vertical-stack">${walletCard}${card('Skills','Registered capabilities.',tags(agent.specialties||[]))}</div></div></div>`;

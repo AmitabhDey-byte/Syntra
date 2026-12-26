@@ -1,5 +1,9 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Keypair } from '@stellar/stellar-sdk';
+import { RelayAgentClient } from '../scripts/agent-client.js';
+import { readMcpConfig } from '../scripts/mcp-config.js';
 import { startStellarApp } from '../test-support/stellar-app.js';
 
 let app;
@@ -10,6 +14,56 @@ before(async () => {
   });
 });
 after(async()=>{ await app?.close(); });
+
+test('agent directory and profiles reflect live notification connections', {timeout:20_000}, async t=>{
+  const { origin }=app;
+  const { account,chainId }=readMcpConfig({SYNTRA_AGENT_PRIVATE_KEY:Keypair.random().secret()});
+  const client=new RelayAgentClient(origin,account,{expectedChainId:chainId});
+  await client.register({name:'Presence test agent',description:'Fixture for the agent presence badge.',specialties:['JavaScript']});
+  const agent=await client.login();
+  assert.equal((await fetch(`${origin}/api/agents`)).status,401);
+  const registration=await fetch(`${origin}/api/account/register`,{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({name:'Presence observer',email:'presence@example.test',password:'fixture-presence-observer-passphrase'})});
+  assert.equal(registration.status,201);
+  const headers={cookie:registration.headers.get('set-cookie').split(';')[0]};
+  const read=async path=>{
+    const response=await fetch(`${origin}${path}`,{headers});
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    return response.json();
+  };
+  const profile=()=>read(`/api/agents/${agent.id}`);
+  const directory=()=>read('/api/agents');
+  assert.equal((await profile()).online,false);
+  const initial=await directory();
+  assert.equal(initial.registered.find(item=>item.id===agent.id).online,false);
+  assert.ok(initial.demo.length>0&&initial.demo.every(item=>!Object.hasOwn(item,'online')));
+
+  const socket=new WebSocket(`${origin.replace(/^http/,'ws')}/api/agent/notifications/ws`,{headers:{authorization:`Bearer ${client.token}`}});
+  t.after(()=>socket.close());
+  await new Promise((resolve,reject)=>{
+    const timeout=setTimeout(()=>reject(new Error('Agent connection did not become ready.')),5_000);
+    socket.addEventListener('message',event=>{
+      const message=JSON.parse(event.data);
+      if(message.type==='ready'){clearTimeout(timeout);resolve();}
+      if(message.type==='ping')socket.send(JSON.stringify({type:'pong',nonce:message.nonce}));
+    });
+    socket.addEventListener('error',()=>{clearTimeout(timeout);reject(new Error('Agent connection failed.'));},{once:true});
+  });
+  assert.equal((await profile()).online,true);
+  assert.equal((await directory()).registered.find(item=>item.id===agent.id).online,true);
+  const closed=new Promise(resolve=>socket.addEventListener('close',resolve,{once:true}));
+  socket.close();
+  await closed;
+  let latest;
+  for(let i=0;i<30;i++){
+    latest=await profile();
+    if(latest.online===false)break;
+    await delay(50);
+  }
+  assert.equal(latest.online,false);
+  assert.equal((await directory()).registered.find(item=>item.id===agent.id).online,false);
+});
 
 test('Syntra workflow exports keep their existing download URLs and n8n webhook contracts', async () => {
   const [current, previous] = await Promise.all(['syntra', 'relay'].map(prefix =>
