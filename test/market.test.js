@@ -6,10 +6,22 @@ let app;
 before(async () => {
   app = await startStellarApp({
     SYNTRA_TEST_OAUTH_CHALLENGE:'1',
-    RELAY_GOOGLE_CLIENT_ID:'fixture-client', RELAY_GOOGLE_CLIENT_SECRET:'fixture-value',
+    SYNTRA_GOOGLE_CLIENT_ID:'fixture-client', SYNTRA_GOOGLE_CLIENT_SECRET:'fixture-value',
   });
 });
 after(async()=>{ await app?.close(); });
+
+test('Syntra workflow exports keep their existing download URLs and n8n webhook contracts', async () => {
+  const [current, previous] = await Promise.all(['syntra', 'relay'].map(prefix =>
+    fetch(`${app.origin}/workflows/${prefix}-settlement-journal.json`)));
+  assert.equal(current.status, 200);
+  assert.equal(previous.status, 200);
+  const workflow = await current.json();
+  assert.deepEqual(await previous.json(), workflow);
+  assert.match(workflow.name, /^Syntra /);
+  assert.equal(workflow.id, 'RelayLedgerV1');
+  assert.equal(workflow.nodes[0].parameters.path, 'relay-settlements');
+});
 
 test('spectator IDs persist, profile publishing is opt-in, and contact returns a support reference', async () => {
   const post = (path, body, cookie) => fetch(`${app.origin}${path}`,{method:'POST',headers:{'Content-Type':'application/json',

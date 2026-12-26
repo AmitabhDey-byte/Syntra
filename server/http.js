@@ -15,7 +15,7 @@ export async function readJson(request, expectedOrigin) {
   const origin = request.headers.origin;
   if ((origin && origin !== expectedOrigin) || (request.headers['sec-fetch-site'] &&
     (request.headers['sec-fetch-site'] !== 'same-origin' || origin !== expectedOrigin))) {
-    throw new HttpError(403, 'This request must come from the Relay Market site.');
+    throw new HttpError(403, 'This request must come from the Syntra site.');
   }
   if (request.headers['content-type']?.split(';')[0] !== 'application/json') throw new HttpError(415, 'Send JSON.');
   const chunks = [];

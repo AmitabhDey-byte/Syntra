@@ -223,5 +223,5 @@
     window.addEventListener('pagehide', destroy, { once: true });
   }
 
-  window.RelayMarketReel = { mount };
+  window.SyntraMarketReel = { mount };
 })();

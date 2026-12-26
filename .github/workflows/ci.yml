@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   javascript:
     name: Node tests, build and workflow exports
@@ -61,24 +64,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-      - run: npm ci --no-audit --no-fund
-      - id: operator-key
-        name: Generate throwaway Testnet key for liveness check
-        run: echo "secret=$(node --input-type=module -e "import {Keypair} from '@stellar/stellar-sdk'; process.stdout.write(Keypair.random().secret())")" >> "$GITHUB_OUTPUT"
       - name: Build image
         run: docker build -t syntra-escrow-check .
-      - name: Check process liveness
-        env:
-          STELLAR_OPERATOR_SECRET: ${{ steps.operator-key.outputs.secret }}
+      - name: Check readiness and legacy webhook delivery
         run: |
-          docker run -d --name syntra-smoke -p 3000:3000 -e STELLAR_OPERATOR_SECRET="$STELLAR_OPERATOR_SECRET" syntra-escrow-check
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:3000/api/live | grep -q '"up"'; then exit 0; fi
-            sleep 2
-          done
-          docker logs syntra-smoke
-          exit 1
+          docker run --rm --network none \
+            --mount "type=bind,source=$PWD/test-support,target=/app/test-support,readonly" \
+            syntra-escrow-check node --test test-support/docker-smoke.js
+
+  required:
+    name: Required CI gate
+    if: always()
+    needs: [javascript, python, contract, docker-smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all checks to succeed
+        env:
+          NODE_RESULT: ${{ needs.javascript.result }}
+          PYTHON_RESULT: ${{ needs.python.result }}
+          SOROBAN_RESULT: ${{ needs.contract.result }}
+          DOCKER_RESULT: ${{ needs.docker-smoke.result }}
+        run: |
+          test "$NODE_RESULT" = success
+          test "$PYTHON_RESULT" = success
+          test "$SOROBAN_RESULT" = success
+          test "$DOCKER_RESULT" = success

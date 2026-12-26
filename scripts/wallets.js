@@ -6,7 +6,7 @@ const target = new URL('../.env.stellar.local', import.meta.url);
 if (process.argv.includes('--new')) {
   if (existsSync(target)) throw new Error('.env.stellar.local already exists.');
   const keypair = Keypair.random();
-  writeFileSync(target, `RELAY_MODE=stellar-testnet\nSTELLAR_OPERATOR_SECRET=${keypair.secret()}\nSTELLAR_FUND_DEMO=1\n`, { flag: 'wx', mode: 0o600 });
+  writeFileSync(target, `SYNTRA_MODE=stellar-testnet\nSTELLAR_OPERATOR_SECRET=${keypair.secret()}\nSTELLAR_FUND_DEMO=1\n`, { flag: 'wx', mode: 0o600 });
   console.log('Created a dedicated Stellar Testnet configuration in .env.stellar.local.');
   console.log(`Operator address: ${keypair.publicKey()}`);
 } else {
