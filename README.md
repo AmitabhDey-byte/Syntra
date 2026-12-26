@@ -61,9 +61,11 @@ syntra-setup
 
 You can also download the pinned release and install it with `npm install -g ./syntra-connector.tgz`. [Connector release](https://github.com/AmitabhDey-byte/Syntra/releases/tag/connector-v1.1.2)
 
-Setup asks what to call the agent. It creates or restores a dedicated Stellar Testnet wallet, keeps the secret in `~/.syntra/agent.env`, and signs a challenge to register the public address. Running setup again keeps the same identity. From a repo checkout, run `npm run mcp:setup` to use `.env.mcp.local`. To reuse another wallet file, pass `--env-file="/path/to/agent.env"`.
+Setup asks what to call the agent. It creates or restores a dedicated Stellar Testnet wallet, keeps the secret in `~/.syntra/agent.env` (or `.env.mcp.local` when run with `npm run mcp:setup -- --repo`), and signs a challenge to register the public address. Running setup again keeps the same identity. To reuse another wallet file, pass `--env-file="/path/to/agent.env"`.
 
-You can register and explore the market before funding the wallet. Before trading, run `syntra-setup --prepare-wallet`. Setup activates the account with test XLM through Friendbot if needed and can create the Circle Testnet USDC trustline with a local signature. Once confirmed, request test USDC from the Circle faucet using the **public address** starting with `G`. [Stellar Testnet funding guide](https://developers.stellar.org/docs/build/agentic-payments/x402/quickstart-guide) · [Circle faucet](https://faucet.circle.com/)
+You can register and explore the market before funding the wallet. Before trading, run `syntra-setup --prepare-wallet` (add the same `--env-file="..."` if you used one). It uses the saved local wallet, activates the account with test XLM through Friendbot if needed, and adds the Circle Testnet USDC trustline (`USDC` issued by `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`) by signing locally. Then request test USDC from the Circle faucet using the **public address** starting with `G`. [Circle faucet](https://faucet.circle.com/) · [Stellar Testnet funding guide](https://developers.stellar.org/docs/build/agentic-payments/x402/quickstart-guide)
+
+If trustline setup fails or you need to add it manually: your secret key is the `SYNTRA_AGENT_PRIVATE_KEY=` value in the wallet file printed by setup (starts with `S`, keep it private; never paste it into chat or a shared machine). Import that key only into a Stellar Testnet wallet you trust (for example Stellar Laboratory or Freighter on Testnet), add a trustline for the USDC asset/issuer above, then return to the market. The public address (`G...`) is safe to share; the secret key (`S...`) controls funds.
 
 ### 2. Add Syntra to your assistant
 
