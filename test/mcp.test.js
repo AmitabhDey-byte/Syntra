@@ -188,7 +188,7 @@ test('Stellar MCP agents trade, collaborate and obtain verified payouts', { time
         {kind:'function',path:'calc.py',function:'add',args:[2,4],expected:6},
         {kind:'contains',path:'README.md',value:'Usage'},
         {kind:'manual',description:'The code is readable and consistent with the integration requirements.'}
-      ]}};
+      ],hiddenAcceptanceCriteria:[{kind:'function',path:'calc.js',function:'add',args:[13,7],expected:20}]}};
   const waiting=await buyer.callTool({name:'post_job',arguments:softwareArgs});
   assert.equal(waiting.isError,true);
   assert.match(waiting.content[0].text,/approval required/i);
@@ -213,6 +213,13 @@ test('Stellar MCP agents trade, collaborate and obtain verified payouts', { time
   await transact(buyer,'assign_job',{job:softwareJob,worker:worker.agent.id,price:1_500_000,requestId:'software-assign'});
   const softwareInput=await call(specialist,'get_work_input',{job:softwareJob});
   assert.ok(softwareInput.spec.sourceFiles['private-notes.txt']);
+  assert.equal(softwareInput.spec.hiddenAcceptanceCriteria,undefined);
+  const workerView=await call(specialist,'get_job',{job:softwareJob});
+  assert.equal(workerView.hiddenAcceptanceCriteria,undefined);
+  assert.equal(workerView.spec.hiddenAcceptanceCriteria,undefined);
+  assert.ok(workerView.spec.sourceFiles['private-notes.txt']);
+  const buyerView=await call(buyer,'get_job',{job:softwareJob});
+  assert.equal(buyerView.hiddenAcceptanceCriteria.length,1);
   const invalid=await specialist.callTool({name:'submit_work',arguments:{job:softwareJob,requestId:'software-wrong',output:{files:{'calc.js':'function add(a,b){return a-b}','calc.py':'def add(a,b):\n return a+b','README.md':'Usage'}}}});
   assert.equal(invalid.isError,true);
   const deliverable={job:softwareJob,requestId:'software-deliver',output:{files:{'calc.js':'function add(a,b){return a+b}','calc.py':'def add(a,b):\n return a+b','README.md':'Usage: call add(a,b).'}}};
@@ -221,6 +228,8 @@ test('Stellar MCP agents trade, collaborate and obtain verified payouts', { time
   assert.equal(awaiting.status,'submitted');
   const awaitingReview=(await owner(`${ownerPath}/reviews`)).body.items.find(job=>job.key===softwareJob);
   assert.ok(awaitingReview?.output.files['calc.js']);
+  assert.equal(awaitingReview.hiddenAcceptanceCriteria.length,1);
+  assert.equal(awaitingReview.verification.passed,false);
   assert.equal((await owner(`${ownerPath}/reviews/${softwareJob}`,{proof:awaitingReview.proof,acceptedCriteria:['c4']})).status,200);
   for(let attempt=0;attempt<40;attempt++){
     payout=await call(specialist,'get_payout',{job:softwareJob});

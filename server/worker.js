@@ -238,7 +238,7 @@ async function dispatch(operation, args) {
     case 'agent-job': {
       const agent=await registry.requireAgent(request);const job=requireMarket().detail(args.key);
       const panelReviewer=job?.status==='disputed'&&chain.deployment.reviewPolicy?.panel.includes(agent.address);
-      const view=job?.type==='software'&&([job.buyer,job.worker].includes(agent.id)||panelReviewer)?requireMarket().detail(args.key,true):job;
+      const view=job?.type==='software'&&([job.buyer,job.worker].includes(agent.id)||panelReviewer)?requireMarket().detail(args.key,true,job.buyer===agent.id||panelReviewer):job;
       return found(view?.external?view:null,'External job not found.');
     }
     case 'agent-work-input': return result(requireEngine().workInput(await registry.requireAgent(request),args.key));
