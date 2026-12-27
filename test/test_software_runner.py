@@ -33,7 +33,8 @@ with patch.object(software_runner, "PRECOMPILED", Path(sys.argv[1])):
             {"code": "def spin():\n while True: pass", "function": "spin", "args": []},
         ]
         print(json.dumps([software_runner.evaluate(engine, module, case) for case in cases]))
-""", str(artifact)], capture_output=True, text=True, check=True, timeout=60)
+""", str(artifact)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue(artifact.is_file())
             self.assertEqual(json.loads(result.stdout),
                              [{"ok": True, "result": 5}, {"ok": False}, {"ok": False}])

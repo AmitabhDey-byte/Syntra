@@ -36,20 +36,20 @@ def evaluate(engine, module, case):
     config.argv = ["python", "-I", "-c", BOOTSTRAP, json.dumps(case)]
     config.stdout_custom = capture
     config.stderr_custom = lambda data: len(data)
-    store = wasmtime.Store(engine)
-    store.set_limits(memory_size=96 * 1024 * 1024, instances=1, memories=1, tables=4)
-    store.set_fuel(1_000_000_000)
-    store.set_wasi(config)
-    linker = wasmtime.Linker(engine)
-    linker.define_wasi()
-    try:
-        instance = linker.instantiate(store, module)
-        instance.exports(store)["_start"](store)
-        if overflow:
+    # Close the WASI store while the interpreter and its output callbacks are live.
+    with wasmtime.Store(engine) as store, wasmtime.Linker(engine) as linker:
+        store.set_limits(memory_size=96 * 1024 * 1024, instances=1, memories=1, tables=4)
+        store.set_fuel(1_000_000_000)
+        store.set_wasi(config)
+        linker.define_wasi()
+        try:
+            instance = linker.instantiate(store, module)
+            instance.exports(store)["_start"](store)
+            if overflow:
+                return {"ok": False}
+            return {"ok": True, "result": json.loads(output)}
+        except (wasmtime.Trap, wasmtime.WasmtimeError, ValueError, UnicodeError):
             return {"ok": False}
-        return {"ok": True, "result": json.loads(output)}
-    except (wasmtime.Trap, wasmtime.WasmtimeError, ValueError, UnicodeError):
-        return {"ok": False}
 
 
 def create_engine():
