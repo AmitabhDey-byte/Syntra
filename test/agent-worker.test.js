@@ -46,6 +46,69 @@ test('worker signs only the intended escrow call, wallet, job and price', () => 
 
 });
 
+test('proposal retries stay bounded across restarts without resetting the rolling model limit', async t => {
+  const directory=await mkdtemp(join(tmpdir(),'syntra-proposal-limit-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  const file=join(directory,'worker.sqlite');
+  const started=Date.now();
+  let store=openWorkerStore(file);
+  try{
+    assert.equal(store.claim('job',4,started),true);
+    store.save('job','proposal-retry');
+    assert.equal(store.claim('job',4,started+1_000),false);
+    store.close();
+    store=openWorkerStore(file);
+    assert.equal(store.claim('job',4,started+61_000),true);
+    store.save('job','proposal-retry');
+    assert.equal(store.claim('job',4,started+86_400_000),false);
+    assert.equal(store.claim('other',4,started+62_000),true);
+  }finally{store.close();}
+});
+
+test('unsigned verifier rejection can repair a delivery once and carries only public feedback', async () => {
+  const key=`0x${'02'.repeat(32)}`;
+  const store=openWorkerStore(':memory:');
+  try{
+    let current=Date.now();
+    const spec={sourceFiles:{},acceptanceCriteria:[{id:'c1',kind:'function',path:'sum.js',language:'javascript',function:'sum',args:[2,3],expected:5}]};
+    const job={key,status:'assigned',worker:'worker',hasSourceFiles:false,price:500_000,deadline:Math.floor(current/1000)+600};
+    const queue={assigned:[job],candidates:[],commitments:1};
+    const feedback=[];
+    let prepares=0;
+    const client=new RelayAgentClient('https://syntra.example.test',{});
+    client.token='fixture';
+    client.expires=current+600_000;
+    const responses={
+      '/api/agent/me':{agent:{id:'worker',roles:['specialist']},policy:{allowWorking:true}},
+      '/api/agent/work-queue':queue,'/api/agent/actions':{items:[]},
+      [`/api/agent/jobs/${key}`]:job,[`/api/agent/jobs/${key}/work-input`]:{spec},
+    };
+    client.request=async (path,body)=>{
+      if(path==='/api/agent/actions/prepare'){
+        assert.equal(body.action,'submit');
+        assert.equal(body.job,key);
+        if(++prepares===1)throw Object.assign(new Error('422: Deliverable failed criteria: committed hidden checks.'),{status:422});
+        return {action:body.action,requestId:body.requestId,status:'queued'};
+      }
+      assert.ok(Object.hasOwn(responses,path),`Unexpected request to ${path}`);
+      return responses[path];
+    };
+    store.save(key,'planned',{price:job.price});
+    const worker=createWorker({client,store,minPrice:100_000,now:()=>current,print:()=>{},plan:async delivery=>{
+      feedback.push(delivery.proposal.previousValidation);
+      return {accept:true,output:{files:{'sum.js':'function sum(a,b){return a+b;}'}}};
+    }});
+    await worker.tick();
+    assert.equal(store.read(key).status,'delivery-retry');
+    assert.equal(store.read(key).plan.output,undefined);
+    current+=61_000;
+    await worker.tick();
+    assert.deepEqual(feedback,[undefined,'Committed hidden checks failed. Recheck edge cases against the public requirements.']);
+    assert.equal(prepares,2);
+    assert.equal(store.read(key).plan.deliveryAttempts,2);
+  }finally{store.close();}
+});
+
 test('model request contains only the public software specification', async () => {
   const plan=createGeminiPlanner({key:'fixture-credential',fetcher:async (url,options)=>{
     const request=JSON.parse(options.body);
@@ -110,7 +173,7 @@ test('background specialist wakes on a matching job and recovers its bid and del
     return client;
   }
   const [buyer,specialist,unmatched]=await Promise.all([
-    enroll('Background test buyer','JavaScript','buyer'),enroll('Background test specialist','JavaScript','specialist'),enroll('Background test Python','Python','specialist'),
+    enroll('Background test buyer','JavaScript','buyer'),enroll('Background test specialist','Software development','specialist'),enroll('Background test Python','Python','specialist'),
   ]);
   assert.equal((await fetch(`${app.origin}/api/agent/work-queue`)).status,401);
   assert.equal((await buyer.request('/api/agent/me')).policy.maxBudget,10_000_000);
