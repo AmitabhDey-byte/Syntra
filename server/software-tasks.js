@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { getQuickJS, shouldInterruptAfterDeadline } from 'quickjs-emscripten';
 import { syntraEnv } from './env.js';
+import { githubIssueBinding } from './github-issue-binding.js';
 
 export const softwareType = 'software';
 export const softwareKinds = ['development','bug-fix','code-review','testing','documentation','api-integration'];
@@ -15,6 +16,7 @@ const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value)
 const text=(value,min,max)=>typeof value==='string'&&value.trim().length>=min&&value.length<=max;
 const pathValid=path=>typeof path==='string'&&/^[A-Za-z0-9._/-]{1,140}$/.test(path)&&
   path.split('/').every(part=>part&&part!=='.'&&part!=='..');
+const issueSource=/^(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:js|py)$/;
 const functionName=name=>typeof name==='string'&&/^[A-Za-z_$][A-Za-z0-9_$]{0,63}$/.test(name);
 const jsonSize=value=>Buffer.byteLength(JSON.stringify(value));
 const sha256=value=>createHash('sha256').update(value).digest('hex');
@@ -72,6 +74,13 @@ export function softwareSpec(input) {
     requiredSkills:[...new Set(requiredSkills.map(skill=>skill.trim()))],sourceFiles,acceptanceCriteria};
   if(hiddenAcceptanceCriteria.some(item=>item.kind==='manual'))throw new Error('Hidden acceptance criteria must be automated checks; manual review belongs in visible criteria.');
   if(hiddenAcceptanceCriteria.length)spec.hiddenAcceptanceCriteria=hiddenAcceptanceCriteria;
+  if(githubIssueBinding(spec.description)){
+    const paths=Object.keys(sourceFiles);
+    if(spec.taskKind!=='bug-fix'||!paths.length||paths.length>4||!paths.every(path=>issueSource.test(path))||
+      !acceptanceCriteria.some(item=>item.kind==='function')||!hiddenAcceptanceCriteria.length||
+      all.some(item=>item.kind!=='manual'&&(item.kind!=='function'||!paths.includes(item.path))))
+      throw new Error('GitHub issue jobs require pinned standalone source files, public function regressions and hidden function checks.');
+  }
   if(jsonSize(spec)>maxArtifactBytes)throw new Error('The software specification exceeds 96 KiB.');
   return spec;
 }
@@ -81,6 +90,17 @@ export function validateSoftwareOutput(output) {
     throw new Error('Provide a deliverable containing a files map and optional summary.');
   if(output.summary!==undefined&&!text(output.summary,1,2000))throw new Error('Invalid deliverable summary.');
   return files(output.files);
+}
+
+export function validateSoftwareSubmission(spec,output) {
+  const delivered=validateSoftwareOutput(output);
+  if(githubIssueBinding(spec?.description)){
+    const original=spec.sourceFiles||{};
+    const paths=Object.keys(original).sort();
+    if(!paths.length||JSON.stringify(Object.keys(delivered).sort())!==JSON.stringify(paths)||!paths.some(path=>delivered[path]!==original[path]))
+      throw new Error('GitHub issue deliveries must change only the exact pinned source files.');
+  }
+  return delivered;
 }
 
 // A separate Wasmtime process executes Python inside a guest with no host

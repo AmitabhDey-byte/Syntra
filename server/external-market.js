@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { HttpError } from './http.js';
 import { catalog, customTaskSpec, digest, makeTask, mergeSwarm, swarmInputs, swarmTask, verify } from './work.js';
-import { evaluateSoftware, softwareType, validateSoftwareOutput } from './software-tasks.js';
+import { evaluateSoftware, softwareType, validateSoftwareSubmission } from './software-tasks.js';
 import { skillMatches } from './matching.js';
 import { acceptsBids,latestConfirmedBids } from './job-lifecycle.js';
 import { automaticSelection,buyerOptions } from './buyer-selection.js';
@@ -241,7 +241,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
               const proof = digest(input.output);
               let valid = false;
               if(job.type===softwareType){
-                try{validateSoftwareOutput(input.output);}catch(error){fail(422,error.message);}
+                try{validateSoftwareSubmission(job.spec,input.output);}catch(error){fail(422,error.message);}
                 let evaluation;
                 try{evaluation=await evaluateSoftware({...job,output:input.output,proof},{requireReview:false});}
                 catch{fail(503,'The isolated software verifier is temporarily unavailable.');}
@@ -516,6 +516,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     if(job.type===softwareType){
       if(job.spec.acceptanceCriteria.some(criterion=>criterion.kind==='manual')&&job.review?.proof!==job.proof)return;
       if(onchain.status!==3||onchain.specHash!==digest(job.spec)||onchain.proof!==digest(job.output)||onchain.proof!==job.proof)throw new Error('Software proof does not match its on-chain commitment.');
+      validateSoftwareSubmission(job.spec,job.output);
       const verification=await evaluateSoftware(job);
       job.verification=verification;
       store.save();
