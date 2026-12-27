@@ -39,19 +39,29 @@ class AppErrorBoundary extends Component {
 }
 
 function WorkspaceMarkup({ pageDocument, slots }) {
-  return useMemo(() => htmlToReact(pageDocument.markup, slots, `page-${pageDocument.revision}`), [pageDocument, slots]);
+  return useMemo(() => pageDocument.element ?? htmlToReact(pageDocument.markup, slots, `page-${pageDocument.revision}`), [pageDocument, slots]);
+}
+
+function WorkspaceLoading() {
+  return <div className="page-loader"><div className="page-wait" role="status"><span className="wait-indicator" aria-hidden="true" />Opening Syntra…</div>
+    <div className="skeleton-layout" aria-hidden="true"><div className="skeleton skeleton-heading" /><div className="skeleton skeleton-copy" /><div className="skeleton-panel"><div className="skeleton skeleton-row" /><div className="skeleton skeleton-row" /><div className="skeleton skeleton-row" /></div></div>
+  </div>;
 }
 
 function ConsoleApp() {
-  const [pageDocument, setPageDocument] = useState({ markup: '<div class="page-wait" role="status">Opening Syntra…</div>', revision: 0 });
+  const [pageDocument, setPageDocument] = useState({ element: <WorkspaceLoading />, revision: 0 });
   const [slots, setSlots] = useState({});
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     queueMicrotask(async () => {
-      if (cancelled) return;
+      if (controller.signal.aborted) return;
       const effects = Promise.allSettled([loadClientScript('/route-loader.js')]);
       const mountPromise = mountConsole({
+        signal: controller.signal,
+        renderPage(element) {
+          flushSync(() => setPageDocument(current => ({ element, revision: current.revision })));
+        },
         renderMarkup(nextMarkup) {
           flushSync(() => {
             setSlots({});
@@ -63,13 +73,14 @@ function ConsoleApp() {
         },
       });
       Promise.resolve(mountPromise).then(() => {
-        if (!cancelled) return effects.then(() => {
+        if (!controller.signal.aborted) return effects.then(() => {
+          if (controller.signal.aborted) return;
           void window.relayLoader?.complete();
           return loadClientScript('/scroll.js');
         });
       }).catch(error => console.error('[Syntra] Workspace effects failed to initialize.', error));
     });
-    return () => { cancelled = true; };
+    return () => controller.abort();
   }, []);
 
   return <AppErrorBoundary><WorkspaceMarkup pageDocument={pageDocument} slots={slots} /></AppErrorBoundary>;

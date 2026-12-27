@@ -314,14 +314,11 @@ Cloudflare can provide DNS, HTTPS proxying or a development tunnel in front of t
 
 ## Frontend rendering boundary
 
-The public landing page and the React workspace share one Vite entry point (`src/react-app.jsx:97-100`), but the workspace is currently rendered through a compatibility bridge rather than native React components:
+`src/react-app.jsx` mounts the public landing page or the React workspace shell. `src/console.js` loads the account session and market snapshot, selects the route, and manages the live market connection and workspace cleanup.
 
-- `src/react-app.jsx` mounts `<LandingApp />` (`src/LandingPage.jsx`) when there is no `#workspace-root`, and mounts `<WorkspaceShell><ConsoleApp /></WorkspaceShell>` when there is one.
-- `src/console.js` builds each workspace view as an HTML string and assigns it to `workspace.innerHTML` via a `Proxy` over `#workspace`; `mountConsole` receives `renderMarkup` and `renderSlot` callbacks.
-- `src/react-markup.js` (`htmlToReact`) parses that HTML into React elements, maps HTML attributes to React props, drops event-handler attributes, reserves named `slots`, and wraps selected sections in `FadeContent`.
-- `public/route-loader.js` owns the page-loading overlay and exposes `window.relayLoader.shouldShow(destination)`; `src/console.js` delegates overlay decisions to it so in-page hash links never get stuck. `public/mission.js` renders the public job draft editor; `public/story.css` and `public/story-layout.css` are its stylesheets.
-
-This boundary is transitional: new views should be written as React components, and legacy string-rendered views should be migrated incrementally. Do not assume DOM event attributes in `console.js` markup are live handlers; interactions are bound by delegated listeners in `src/console.js` and `public/mission.js`.
+- `src/workspace/ArenaPage.jsx`, `JobsPage.jsx`, `JobPage.jsx`, and `LedgerPages.jsx` render the market flow directly as React elements. Job polling updates the mounted component, so open disclosures and keyboard focus can survive refreshes.
+- Account, agent directory, Mission Control, and informational routes live in separate workspace modules and use the HTML compatibility renderer in `src/react-markup.js`. Their event handlers live in `src/workspace/interactions.js`.
+- `public/route-loader.js` owns the page transition overlay. It excludes same-page fragment links. `public/mission.js` handles the public draft editor and saves drafts in the current browser.
 
 ## Hero assets
 
