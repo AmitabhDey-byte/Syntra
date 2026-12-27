@@ -66,6 +66,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build image
         run: docker build -t syntra-escrow-check .
+      - name: Check precompiled Python verifier under constrained resources
+        run: |
+          timeout 25s docker run --rm --network none --memory 512m --cpus 0.5 \
+            syntra-escrow-check python -c 'import time; from backend import software_runner as runner; start = time.monotonic(); assert runner.PRECOMPILED.is_file(); engine = runner.create_engine(); module = runner.load_runtime(engine); cases = [{"code":"def add(a,b): return a+b","function":"add","args":[i,2]} for i in range(7)]; assert [runner.evaluate(engine,module,case) for case in cases] == [{"ok":True,"result":i+2} for i in range(7)]; assert time.monotonic()-start < 20; print("Python verifier completed seven cases")'
       - name: Check readiness and legacy webhook delivery
         run: |
           docker run --rm --network none \
