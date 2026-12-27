@@ -30,10 +30,13 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && mkdir -p /app/data && chown syntra:syntra /app/data
 COPY --from=worker-deps /usr/local/bin/node /usr/local/bin/node
 COPY --from=worker-deps /app/node_modules ./node_modules
+COPY --chown=syntra:syntra backend ./backend
+# Build trusted CPython machine code once; the runtime user cannot modify it.
+RUN python -m backend.software_runner --precompile \
+    && chmod 0444 /app/node_modules/@antonz/python-wasi/dist/python.cwasm
 COPY package.json ./
 COPY --from=stellar-contract --chown=syntra:syntra /build/target/wasm32v1-none/release/syntra_escrow.wasm ./artifacts/syntra_escrow.wasm
 COPY --from=build --chown=syntra:syntra /app/dist ./dist
-COPY --chown=syntra:syntra backend ./backend
 COPY --chown=syntra:syntra server ./server
 COPY --chown=syntra:syntra workflows ./workflows
 COPY --chown=syntra:syntra scripts/contacts.js ./scripts/contacts.js
