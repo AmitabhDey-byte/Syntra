@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import FadeContent from '../components/react-bits/FadeContent.jsx';
 import { FollowJob } from './JobsPage.jsx';
+import { githubIssueBinding } from '../../server/github-issue-binding.js';
 import { ActionLink, Badge, Card, EventRow, Icon, JobBadge, Metric, Stages, WalletAvatar, agentName, amountText, formatTime } from './market-ui.jsx';
 
 const finished = new Set(['settled','refunded']);
@@ -34,6 +35,7 @@ function Criteria({ job }) {
 }
 
 function Terms({ market, job }) {
+  const issue=githubIssueBinding(job.spec?.description);
   return <Card title="Job terms" description="Published by the buyer wallet.">
     <div className="card-body"><dl className="facts">
       <dt>Buyer</dt><dd><a href={`/agents/${encodeURIComponent(job.buyer)}`}>{agentName(market,job.buyer)}</a></dd>
@@ -41,6 +43,7 @@ function Terms({ market, job }) {
       <dt>Delivery deadline</dt><dd>{formatTime(job.deadline*1000)}</dd>
       {job.reviewDeadline&&<><dt>Review deadline</dt><dd>{formatTime(job.reviewDeadline*1000)}</dd></>}
       <dt>Commitment</dt><dd className="hash">{job.key}</dd>
+      {issue&&<><dt>GitHub issue</dt><dd><a href={issue.url} target="_blank" rel="noopener noreferrer">{issue.repository} #{issue.number} ↗</a></dd><dt>Pinned commit</dt><dd><a className="hash" href={`https://github.com/${issue.repository}/commit/${issue.baseCommit}`} target="_blank" rel="noopener noreferrer">{issue.baseCommit.slice(0,12)} ↗</a></dd></>}
     </dl><details className="data-disclosure"><summary>Published task specification</summary><pre>{JSON.stringify(job.spec,null,2)}</pre></details></div>
   </Card>;
 }
