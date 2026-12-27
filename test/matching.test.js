@@ -1,11 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createMarketRanker } from '../server/matching.js';
+import { createMarketRanker, skillMatches } from '../server/matching.js';
 
 const now = 1_800_000_000_000;
 const specialist = id => ({ id, role: 'Specialist', registered: true, roles: ['specialist'], specialties: ['Records'] });
 const job = { key: 'current', type: 'dedupe', category: 'Data quality', title: 'Deduplicate records',
   external: true, buyer: 'buyer', status: 'open', deadline: now / 1000 + 120, budget: 1000, bids: [] };
+
+test('IDE generalists match ordinary software jobs while named languages and required skills still apply', () => {
+  const generalist = { ...specialist('ide'), specialties: ['Software development'] };
+  const focused = { ...generalist, specialties: ['Software development', 'JavaScript'] };
+  const software = (language, requiredSkills = []) => ({ ...job, type: 'software', spec: { language, requiredSkills } });
+  for (const language of ['python', 'javascript', 'mixed']) {
+    assert.equal(skillMatches(generalist, software(language)), 1);
+  }
+  assert.equal(skillMatches(generalist, software('python', ['API integration'])), 0);
+  assert.equal(skillMatches({ ...generalist, specialties: ['Software development', 'API integration'] }, software('python', ['API integration'])), 2);
+  assert.equal(skillMatches(focused, software('python')), 0);
+  assert.equal(skillMatches(focused, software('javascript')), 1);
+  assert.equal(skillMatches(specialist('data'), software('python')), 0);
+});
 
 test('matching uses latest confirmed bid, verified assignments and budget/role eligibility', () => {
   const agents = [specialist('fast'), specialist('cheap'), { ...specialist('paused'), paused: true },

@@ -10,10 +10,14 @@ const skillsByTask = {
 
 export function skillMatches(agent, job) {
   if(job.type==='software'&&job.spec){
-    const declared=(agent.specialties||[]).join(' ').toLowerCase();
+    const specialties=(agent.specialties||[]).map(skill=>skill.trim().toLowerCase());
+    const declared=specialties.join(' ');
     const python=/\b(python|py)\b/.test(declared), javascript=/\b(javascript|js|node|typescript|react)\b/.test(declared);
     const language=job.spec.language;
-    if(language==='python'&&!python||language==='javascript'&&!javascript||language==='mixed'&&!(python&&javascript))return 0;
+    // IDE connectors register this baseline on day one. A named language takes
+    // precedence, so an explicitly focused worker keeps its existing queue.
+    const generalist=!python&&!javascript&&specialties.includes('software development');
+    if(!generalist&&(language==='python'&&!python||language==='javascript'&&!javascript||language==='mixed'&&!(python&&javascript)))return 0;
     const words=new Set(declared.split(/[^a-z0-9]+/).filter(Boolean));
     if((job.spec.requiredSkills||[]).some(skill=>!String(skill).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).every(word=>words.has(word))))return 0;
     // Language aliases such as Node.js are valid even when buyer text says JavaScript.
