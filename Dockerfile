@@ -12,7 +12,7 @@ RUN npm ci --no-audit --no-fund
 COPY public ./public
 COPY scripts ./scripts
 COPY src ./src
-COPY server/env.js ./server/env.js
+COPY server/env.js server/github-issue-binding.js ./server/
 COPY index.html console.html vite.config.js ./
 RUN npm run build
 
