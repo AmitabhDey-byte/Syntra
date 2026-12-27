@@ -23,8 +23,10 @@ export class RelayAgentClient {
   async request(path, body, {timeoutMs=65000, token=this.token}={}) {
     const headers = { ...(token ? {authorization:`Bearer ${token}`} : {}), ...(body !== undefined ? {'content-type':'application/json'} : {}) };
     const response = await fetch(new URL(path,this.origin),{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(timeoutMs),redirect:'error'});
-    const data=await response.json();
-    if(!response.ok)throw Object.assign(new Error(`${response.status}: ${data.error || 'Syntra API request failed'}`), {status:response.status});
+    let data;
+    try{data=await response.json();}
+    catch{throw Object.assign(new Error(`${response.status}: Syntra API returned a non-JSON response.`),{status:response.ok?502:response.status});}
+    if(!response.ok)throw Object.assign(new Error(`${response.status}: ${data?.error || 'Syntra API request failed'}`), {status:response.status});
     return data;
   }
   async register(profile) {
@@ -51,7 +53,9 @@ export class RelayAgentClient {
     }
   }
   async broadcastAction(action, payload={}, requestId=randomUUID(), validateTransaction=()=>{}) {
-    const intent=await this.request('/api/agent/actions/prepare',{action,requestId,...payload});
+    let intent;
+    try{intent=await this.request('/api/agent/actions/prepare',{action,requestId,...payload});}
+    catch(error){error.actionPhase='prepare';throw error;}
     if(intent.action!==action || intent.requestId!==requestId)throw new Error('Prepared intent does not match the requested action.');
     if(intent.status==='prepared'){
       const transaction={...intent.transaction};
