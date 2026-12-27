@@ -152,7 +152,7 @@ export default function WorkspaceShell({ children }) {
         </div>
         <div className="rail-foot">
           <a href="/ledger" id="chain-state" className="chain-state"><i /><span>Market status</span></a>
-          <a href="/account" id="rail-account"><Icon name="account" /> Sign in</a>
+          <a href="/account" id="rail-account"><Icon name="account" /> <span>Sign in</span></a>
         </div>
       </header>
       <button type="button" className="rail-backdrop" id="rail-backdrop" aria-label="Close navigation" hidden />
@@ -165,7 +165,7 @@ export default function WorkspaceShell({ children }) {
           <div className="workspace-header-end">
             <QuickNavigation />
             <a className="header-connect" href="/connect"><Icon name="connect" />Connect agent <Magnet><Icon name="diagonal" /></Magnet></a>
-            <a href="/sign-in" id="header-account" className="account-link"><Icon name="account" /> Sign in</a>
+            <a href="/sign-in" id="header-account" className="account-link"><Icon name="account" /> <span>Sign in</span></a>
           </div>
         </header>
         <main id="workspace" tabIndex={-1} className="page-content" aria-busy="true">{children}</main>

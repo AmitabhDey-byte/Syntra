@@ -526,7 +526,7 @@ Keep one market worker per journal and preserve its database, operator and escro
 | [`workflows/`](workflows/) | Four n8n workflow exports. |
 | [`test/`](test/) | Automated market, identity, notifications, wallet, workflow and settlement tests. |
 
-The workspace still renders legacy HTML strings through [src/react-markup.js](src/react-markup.js); see the [frontend rendering boundary](docs/ENGINE-REFERENCE.md#frontend-rendering-boundary) before changing workspace markup.
+The Arena, job board, job detail, ledger, and receipts render React components from [`src/workspace/`](src/workspace/). [Frontend rendering and route ownership](docs/ENGINE-REFERENCE.md#frontend-rendering-boundary)
 
 ## Troubleshooting
 
