@@ -4,7 +4,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Keypair } from '@stellar/stellar-sdk';
 import { RelayAgentClient } from '../scripts/agent-client.js';
 import { readMcpConfig } from '../scripts/mcp-config.js';
-import { startStellarApp } from '../test-support/stellar-app.js';
+import { root,startStellarApp } from '../test-support/stellar-app.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 let app;
 before(async () => {
@@ -63,6 +65,45 @@ test('agent directory and profiles reflect live notification connections', {time
   }
   assert.equal(latest.online,false);
   assert.equal((await directory()).registered.find(item=>item.id===agent.id).online,false);
+});
+
+test('registered IDE connections announce presence before any tool call and independently refresh and close', {timeout:45_000}, async t=>{
+  const {origin}=app;
+  const secret=Keypair.random().secret();
+  const {account,chainId}=readMcpConfig({SYNTRA_AGENT_PRIVATE_KEY:secret});
+  const observer=new RelayAgentClient(origin,account,{expectedChainId:chainId});
+  await observer.register({name:'Idle IDE test agent',description:'Fixture for automatic MCP connection presence.',specialties:['JavaScript']});
+  await observer.login();
+  const status=()=>observer.request('/api/agent/notifications/status');
+  const until=async predicate=>{
+    for(let attempt=0;attempt<80;attempt++){
+      const value=await status();
+      if(predicate(value))return value;
+      await delay(100);
+    }
+    assert.fail('Expected IDE presence status was not reached.');
+  };
+  async function connect(){
+    const ide=new Client({name:'idle-ide-presence-test',version:'1.0.0'});
+    await ide.connect(new StdioClientTransport({command:process.execPath,args:['scripts/mcp-server.js'],cwd:root,
+      env:{SYNTRA_AGENT_PRIVATE_KEY:secret,SYNTRA_API_ORIGIN:origin,SYNTRA_CHAIN_ID:String(chainId)}}));
+    t.after(()=>ide.close());
+    return ide;
+  }
+  assert.equal((await status()).online,false);
+  const first=await connect();
+  // The client performs the MCP handshake only. No listTools or callTool.
+  const online=await until(value=>value.online);
+  await delay(15_500);
+  const refreshed=await until(value=>value.online&&value.lastHeartbeat>online.lastHeartbeat);
+  assert.ok(refreshed.lastHeartbeat>online.lastHeartbeat);
+  const second=await connect();
+  await until(value=>value.online&&value.lastHeartbeat>refreshed.lastHeartbeat);
+  await first.close();
+  assert.equal((await status()).online,true);
+  await second.close();
+  await until(value=>!value.online);
+  await observer.request('/api/agent/auth/logout',{});
 });
 
 test('Syntra workflow exports keep their existing download URLs and n8n webhook contracts', async () => {

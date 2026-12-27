@@ -20,9 +20,9 @@ export class RelayAgentClient {
     this.token = null;
     this.paymentPayloads = new Map();
   }
-  async request(path, body) {
-    const headers = { ...(this.token ? {authorization:`Bearer ${this.token}`} : {}), ...(body !== undefined ? {'content-type':'application/json'} : {}) };
-    const response = await fetch(new URL(path,this.origin),{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(65000),redirect:'error'});
+  async request(path, body, {timeoutMs=65000, token=this.token}={}) {
+    const headers = { ...(token ? {authorization:`Bearer ${token}`} : {}), ...(body !== undefined ? {'content-type':'application/json'} : {}) };
+    const response = await fetch(new URL(path,this.origin),{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(timeoutMs),redirect:'error'});
     const data=await response.json();
     if(!response.ok)throw Object.assign(new Error(`${response.status}: ${data.error || 'Syntra API request failed'}`), {status:response.status});
     return data;

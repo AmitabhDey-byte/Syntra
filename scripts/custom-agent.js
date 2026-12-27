@@ -6,9 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { openSetupWallet } from './mcp-setup.js';
-import { createSyntraMcp } from './mcp-server.js';
+import { createSyntraMcp, connectSyntraStdio } from './mcp-server.js';
 import { RelayAgentClient } from './agent-client.js';
 
 const secretPattern = /\b(?:S[A-Z2-7]{55}|relay_[a-zA-Z0-9_-]{43})\b/g;
@@ -159,10 +158,8 @@ async function main(argv) {
     return;
   }
   if(command==='mcp'){
-    const {client,server}=localMarket(config);
-    const onclose=server.server.onclose;
-    server.server.onclose=()=>{onclose?.();void logout(client);};
-    await server.connect(new StdioServerTransport());
+    const {server}=localMarket(config);
+    await connectSyntraStdio(server);
     return;
   }
   const args=fromStdin?await readArguments():{};

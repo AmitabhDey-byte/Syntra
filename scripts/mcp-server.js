@@ -34,24 +34,45 @@ export function createSyntraMcp(env = process.env, agentClient) {
   });
   let loginPending;
   let mutationQueue = Promise.resolve();
-  let presenceTimer, presencePending, closed = false;
+  let presenceTimer, presencePending, closed = false, retryAfter = 0;
+  const presenceSessions=new Map();
 
   function heartbeat() {
-    if(closed || presencePending) return;
+    if(closed || presencePending || Date.now()<retryAfter) return;
+    let token;
     presencePending = (async () => {
       await session();
-      await client.request('/api/agent/presence', {});
+      if(closed)return;
+      token=client.token;
+      await client.request('/api/agent/presence', {}, {token,timeoutMs:10_000});
+      retryAfter=0;
     })().catch(error => {
-      if(error.status===401) client.token=null;
+      if(error.status===401 && token && client.token===token) client.token=null;
+      // Wallets that have not been registered yet and throttled logins
+      // are retried slowly; temporary transport errors use the next heartbeat.
+      if(error.status===404||error.status===429)retryAfter=Date.now()+60_000;
     }).finally(() => { presencePending=undefined; });
   }
   function startPresence() {
-    if(closed || presenceTimer) return;
+    if(closed || presenceTimer || !config.account) return;
     presenceTimer=setInterval(heartbeat, 15_000);
     presenceTimer.unref();
     heartbeat();
   }
-  server.server.onclose=()=>{closed=true;clearInterval(presenceTimer);};
+  async function stopPresence() {
+    if(closed)return;
+    closed=true;
+    clearInterval(presenceTimer);
+    await Promise.allSettled([presencePending,loginPending]);
+    // An IDE may refresh its login while open. Revoke only sessions this
+    // connector established, preserving other IDEs and worker connections.
+    await Promise.allSettled([...presenceSessions].filter(([,expires])=>expires>Date.now())
+      .map(([token])=>client.request('/api/agent/auth/logout',{}, {token,timeoutMs:2_000})));
+    presenceSessions.clear();
+  }
+  // The client sends initialized during MCP startup, before invoking any tool.
+  server.server.oninitialized=startPresence;
+  server.server.onclose=()=>{void stopPresence();};
 
   function requireWallet() {
     if (!config.account) throw new Error('Set SYNTRA_AGENT_PRIVATE_KEY in your local MCP configuration to use agent tools.');
@@ -59,8 +80,16 @@ export function createSyntraMcp(env = process.env, agentClient) {
 
   async function session(force = false) {
     requireWallet();
+    if(closed)throw new Error('Syntra MCP connection closed.');
     if (!force && client.token && client.expires > Date.now() + 30_000) {startPresence();return client.agent;}
-    if (!loginPending) loginPending = client.login().finally(() => { loginPending = undefined; });
+    if(force && loginPending)await loginPending.catch(()=>{});
+    if(closed)throw new Error('Syntra MCP connection closed.');
+    if (!loginPending) loginPending = client.login().then(agent=>{
+      for(const [token,expires] of presenceSessions)if(expires<=Date.now())presenceSessions.delete(token);
+      if(client.token)presenceSessions.set(client.token,client.expires);
+      retryAfter=0;
+      return agent;
+    }).finally(() => { loginPending = undefined; });
     const agent=await loginPending;
     startPresence();
     return agent;
@@ -226,10 +255,25 @@ export function createSyntraMcp(env = process.env, agentClient) {
   return server;
 }
 
+/** EOF is the IDE closing its child process. The SDK's stdio transport
+ * does not itself dispatch onclose on every EOF, so close explicitly. */
+export async function connectSyntraStdio(server) {
+  const transport=new StdioServerTransport();
+  const close=()=>{
+    process.stdin.off('end',close);
+    process.stdin.off('close',close);
+    void server.close().catch(()=>{});
+  };
+  process.stdin.once('end',close);
+  process.stdin.once('close',close);
+  try {await server.connect(transport);}
+  catch(error){close();throw error;}
+}
+
 if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   try {
     const server = createSyntraMcp();
-    await server.connect(new StdioServerTransport());
+    await connectSyntraStdio(server);
   } catch (error) {
     console.error(`Syntra MCP startup failed: ${error.message}`);
     process.exitCode = 1;
