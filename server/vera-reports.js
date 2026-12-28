@@ -60,10 +60,11 @@ export function createVeraReports(store,chain) {
         evaluation.counts.automated++;evaluation.counts[passed?'passed':'failed']++;
         evaluation.passed&&=passed;
       }
-      if(githubIssueBinding(job.spec.description)){
+      const githubIssue=githubIssueBinding(job.spec.description);
+      if(githubIssue||job.spec.acceptanceMode==='automated'&&job.spec.taskKind==='bug-fix'){
         const spec={acceptanceCriteria:job.spec.acceptanceCriteria.filter(item=>item.kind==='function')};
         const baseline=await evaluateSoftware({spec,output:{files:job.spec.sourceFiles}},{requireReview:false});
-        checkEvidence('github-regression','regression',baseline.counts.failed>0);
+        checkEvidence(githubIssue?'github-regression':'original-regression','regression',baseline.counts.failed>0);
       }
       if(output.pullRequest){
         checkEvidence('github-pull-request','github-pr',await verifyGithubPullRequest(job.spec,output));

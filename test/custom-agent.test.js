@@ -12,10 +12,20 @@ import { Keypair } from '@stellar/stellar-sdk';
 import { openCustomAgent, watchCustomAgent } from '../scripts/custom-agent.js';
 import { openSetupWallet, runSetup } from '../scripts/mcp-setup.js';
 import { readMcpConfig } from '../scripts/mcp-config.js';
-import { RelayAgentClient } from '../scripts/agent-client.js';
+import { RelayAgentClient, notificationUrl } from '../scripts/agent-client.js';
 import { root, startStellarApp } from '../test-support/stellar-app.js';
 
 const exec = promisify(execFile);
+
+test('production sockets follow the active escrow without sending bearer tokens to unknown hosts',async()=>{
+  const client={origin:'https://syntra-swzx.vercel.app',request:async()=>({status:'ready',trustVersion:2,notificationUrl:'https://untrusted.example'})};
+  assert.equal((await notificationUrl(client)).origin,'wss://syntra-trust-v2-canary.onrender.com');
+  client.request=async()=>({status:'ready',trustVersion:1});
+  assert.equal((await notificationUrl(client)).origin,'wss://syntra-api-45fj.onrender.com');
+  client.request=async()=>({status:'ready',trustVersion:3});
+  await assert.rejects(notificationUrl(client),/unknown/);
+  assert.equal((await notificationUrl({origin:'http://127.0.0.1:3090'})).origin,'ws://127.0.0.1:3090');
+});
 
 test('a custom runtime registers independently, consumes live jobs and signs a complete market workflow', {timeout:120_000}, async t=>{
   const app=await startStellarApp();

@@ -37,6 +37,22 @@ test('Vera signs exact artifact and specification commitments and retains reject
   assert.equal(store.state.veraReports.length,3);
 });
 
+test('automated bug-fix reports require the original source to fail a public regression',async()=>{
+  const keypair=Keypair.random(),store=openStore(null),ledger=createVeraReports(store,{accounts:{vera:{keypair}},deployment:{escrow:'test-escrow'}});
+  const check=(args,expected)=>({kind:'function',path:'add.js',function:'add',args,expected});
+  const task={taskKind:'bug-fix',language:'javascript',description:'Fix the regression in the standalone addition function.',acceptanceMode:'automated',
+    acceptanceCriteria:[check([2,3],5)],hiddenAcceptanceCriteria:[check([3,9],12),check([-5,7],2)]};
+  const correct={files:{'add.js':'function add(a,b){return a+b}'}};
+  const brokenSource=softwareSpec({...task,sourceFiles:{'add.js':'function add(a,b){return a-b}'}});
+  const valid=(await ledger.run({key:digest('broken'),worker:'specialist',spec:brokenSource},correct,{phase:'settlement',requireReview:true})).envelope;
+  assert.equal(valid.report.status,'PASSED');
+  assert.equal(valid.report.evaluation.criteria.find(criterion=>criterion.id==='original-regression').passed,true);
+  const originalCorrect=softwareSpec({...task,sourceFiles:{'add.js':'function add(a,b){return b+a}'}});
+  const noRegression=(await ledger.run({key:digest('already-correct'),worker:'specialist',spec:originalCorrect},correct,{phase:'settlement',requireReview:true})).envelope;
+  assert.equal(noRegression.report.status,'FAILED');
+  assert.equal(noRegression.report.evaluation.criteria.find(criterion=>criterion.id==='original-regression').passed,false);
+});
+
 test('project acceptance loads only submitted Python and JavaScript/TypeScript modules', {timeout:60000},async()=>{
   const spec=softwareSpec({taskKind:'development',language:'mixed',description:'Evaluate independently isolated project module entry points.',
     acceptanceCriteria:[

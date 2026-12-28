@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { softwareSpec, evaluateSoftware } from '../server/software-tasks.js';
+import { softwareSpec, evaluateSoftware, validateSoftwareSubmission } from '../server/software-tasks.js';
 import { makeTask } from '../server/work.js';
 import { skillMatches } from '../server/matching.js';
 
@@ -69,4 +69,32 @@ test('hidden acceptance criteria are committed in the spec and enforced without 
 test('software publication still requires an automated check alongside the visible manual criterion',()=>{
   assert.throws(()=>softwareSpec({taskKind:'documentation',language:'javascript',description:'Document how to call the example function.',
     acceptanceCriteria:[{kind:'manual',description:'Review the documentation.'}]}),/automated criterion/i);
+});
+
+const automaticInput={taskKind:'development',language:'javascript',description:'Implement a deterministic addition function.',acceptanceMode:'automated',
+  acceptanceCriteria:[{kind:'function',path:'calc.js',function:'add',args:[2,3],expected:5}],
+  hiddenAcceptanceCriteria:[{kind:'function',path:'calc.js',function:'add',args:[-3,4],expected:1},
+    {kind:'function',path:'calc.js',function:'add',args:[13,2],expected:15}]};
+
+test('buyers can explicitly commit automated-only acceptance for executable, diverse hidden checks',async()=>{
+  const committed=softwareSpec(automaticInput);
+  assert.equal(committed.acceptanceMode,'automated');
+  const {acceptanceMode,...legacy}=automaticInput;
+  assert.throws(()=>softwareSpec(legacy),/manual review/i);
+  for(const modified of [
+    {...automaticInput,hiddenAcceptanceCriteria:undefined},
+    {...automaticInput,hiddenAcceptanceCriteria:[automaticInput.hiddenAcceptanceCriteria[0]]},
+    {...automaticInput,hiddenAcceptanceCriteria:[automaticInput.acceptanceCriteria[0],automaticInput.hiddenAcceptanceCriteria[0]]},
+    {...automaticInput,hiddenAcceptanceCriteria:automaticInput.hiddenAcceptanceCriteria.map(criterion=>({...criterion,expected:5}))},
+    {...automaticInput,acceptanceCriteria:[{kind:'contains',path:'calc.js',value:'add'}]},
+    {...automaticInput,hiddenAcceptanceCriteria:automaticInput.hiddenAcceptanceCriteria.map(criterion=>({...criterion,path:'other.js'}))},
+    {...automaticInput,acceptanceCriteria:[...automaticInput.acceptanceCriteria,{kind:'manual',description:'A person must review the work.'}]},
+    {...automaticInput,taskKind:'documentation'},
+    {...automaticInput,acceptanceCriteria:automaticInput.acceptanceCriteria.map(criterion=>({...criterion,project:true}))},
+  ])assert.throws(()=>softwareSpec(modified),/automated/i);
+  assert.equal((await evaluateSoftware({spec:committed,output:{files:{'calc.js':'function add(){return 5}'}}})).passed,false);
+  const output={files:{'calc.js':'function add(a,b){return a+b}'}};
+  assert.equal((await evaluateSoftware({spec:committed,output})).passed,true);
+  assert.throws(()=>validateSoftwareSubmission(committed,{files:{...output.files,'unused.js':'function other(){}'}}),/tested files/i);
+  assert.deepEqual(validateSoftwareSubmission(committed,output),output.files);
 });

@@ -8,7 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { openSetupWallet } from './mcp-setup.js';
 import { createSyntraMcp, connectSyntraStdio } from './mcp-server.js';
-import { RelayAgentClient } from './agent-client.js';
+import { RelayAgentClient, notificationUrl } from './agent-client.js';
 
 const secretPattern = /\b(?:S[A-Z2-7]{55}|relay_[a-zA-Z0-9_-]{43})\b/g;
 const json = value => process.stdout.write(JSON.stringify(value)+'\n');
@@ -60,13 +60,6 @@ export function openCustomAgent({walletFile=join(homedir(),'.syntra','agent.env'
   return connectCustomAgent(openSetupWallet(resolve(walletFile),env,{existingOnly:true}).config);
 }
 
-function notificationUrl(origin) {
-  const backend=origin==='https://syntra-swzx.vercel.app'?'https://syntra-api-45fj.onrender.com':origin;
-  const url=new URL('/api/agent/notifications/ws',backend);
-  url.protocol=url.protocol==='https:'?'wss:':'ws:';
-  return url;
-}
-
 /** Read-only event stream. The consumer acknowledges a notification only after
  * it has safely stored or processed it, using the separate MCP or CLI tool. */
 export async function watchCustomAgent(config,{signal,emit=json,report=console.error,connect=(url,options)=>new WebSocket(url,options)}={}) {
@@ -77,8 +70,10 @@ export async function watchCustomAgent(config,{signal,emit=json,report=console.e
       try {
         await client.login();
         if(signal?.aborted) break;
+        const endpoint=await notificationUrl(client);
+        if(signal?.aborted) break;
         await new Promise((resolve,reject)=>{
-          const ws=connect(notificationUrl(config.origin),{headers:{authorization:`Bearer ${client.token}`}});
+          const ws=connect(endpoint,{headers:{authorization:`Bearer ${client.token}`}});
           let timer,done=false;
           function finish(error) {
             if(done)return;

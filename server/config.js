@@ -39,6 +39,19 @@ export function getConfig(env = process.env) {
   const canaryWallets=canaryWalletSetting===undefined?null:canaryWalletSetting.split(',').map(wallet=>wallet.trim());
   if(canaryWallets&&(canaryWallets.length>100||new Set(canaryWallets).size!==canaryWallets.length||
     !canaryWallets.every(wallet=>StrKey.isValidEd25519PublicKey(wallet))))throw new Error('SYNTRA_CANARY_WALLETS must contain distinct Stellar public G addresses.');
+  const archiveMarket=setting('ARCHIVE_MARKET')==='1';
+  if(archiveMarket&&(setting('NEW_JOBS')!=='0'||setting('EXTERNAL_TRADING')!=='0'||setting('REQUIRE_EXISTING_ESCROW')!=='1'))
+    throw new Error('An archived market must pin its existing escrow and disable new trading.');
+  let legacyExposure={commitments:[],liableAgents:[]};
+  if(setting('LEGACY_EXPOSURE')!==undefined){
+    try{legacyExposure=JSON.parse(setting('LEGACY_EXPOSURE'));}catch{throw new Error('Invalid legacy financial exposure snapshot.');}
+    const id=value=>typeof value==='string'&&/^[a-z0-9_-]{1,64}$/.test(value);
+    if(!legacyExposure||!Array.isArray(legacyExposure.commitments)||!Array.isArray(legacyExposure.liableAgents)||
+      !legacyExposure.liableAgents.every(id)||!legacyExposure.commitments.every(entry=>entry&&id(entry.agent)&&
+        Number.isSafeInteger(entry.amount)&&entry.amount>0&&entry.amount<=1_000_000_000_000&&
+        (entry.phase==='reserved'||entry.phase==='spent'&&Number.isSafeInteger(entry.settledAt)&&entry.settledAt>0)))
+      throw new Error('Invalid legacy financial exposure snapshot.');
+  }
   return {
     mode, stellar: true,
     loopbackDevelopment: !site && env.NODE_ENV !== 'production',
@@ -49,7 +62,7 @@ export function getConfig(env = process.env) {
     symbol: env.STELLAR_ASSET_SYMBOL || 'USDC',
     stellarSecret: env.STELLAR_OPERATOR_SECRET.trim(),
     stellarVeraSecret: env.STELLAR_VERA_SECRET?.trim()||null,
-    requireTrustV2:setting('REQUIRE_TRUST_V2')==='1',marketJournalId,canaryWallets,
+    requireTrustV2:setting('REQUIRE_TRUST_V2')==='1',marketJournalId,canaryWallets,archiveMarket,legacyExposure,
     stellarAsset: env.STELLAR_ASSET_CONTRACT || 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA',
     stellarFundDemo: env.STELLAR_FUND_DEMO === '1',
     stellarEscrow: env.STELLAR_ESCROW_CONTRACT || '',
@@ -65,6 +78,7 @@ export function getConfig(env = process.env) {
     newJobs: setting('NEW_JOBS') !== '0',
     externalTrading: setting('EXTERNAL_TRADING') !== '0',
     externalMaxBudget: number('SYNTRA_EXTERNAL_MAX_BUDGET', 10_000_000, 1000, 1_000_000_000),
+    automatedSoftwareMaxBudget: number('SYNTRA_AUTOMATED_SOFTWARE_MAX_BUDGET', 1_000_000, 0, 1_000_000),
     externalMaxDailySpend: number('SYNTRA_EXTERNAL_DAILY_SPEND', 50_000_000, 0, 1_000_000_000_000),
     externalMaxMonthlySpend: number('SYNTRA_EXTERNAL_MONTHLY_SPEND', 200_000_000, 0, 1_000_000_000_000),
     externalMaxOpenJobs: number('SYNTRA_EXTERNAL_MAX_OPEN_JOBS', 5, 1, 50),

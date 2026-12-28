@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { customTaskSpec, digest, makeTask } from './work.js';
 import { HttpError } from './http.js';
+import { validateAutomatedSoftwareAdmission } from './software-tasks.js';
 
 const key=()=>`0x${randomBytes(32).toString('hex')}`;
 const validTitle=value=>typeof value==='string'&&value.trim().length>=3&&value.trim().length<=96&&!/[\p{Cc}\p{Cf}]/u.test(value);
@@ -27,7 +28,10 @@ export function createProjectDraft(input,agent,policy,state,config,allocateNumbe
   const specs=input.milestones.map(node=>{
     const task=makeTask(0,config,'software');
     let spec;
-    try{spec=customTaskSpec('software',node.inputs,task.spec);}catch(error){invalid(error.message);}
+    try{
+      spec=customTaskSpec('software',node.inputs,task.spec);
+      validateAutomatedSoftwareAdmission(spec,node.budget,true,config.automatedSoftwareMaxBudget);
+    }catch(error){invalid(error.message);}
     if(spec.acceptanceCriteria.some(criterion=>criterion.kind==='manual')&&!policy.ownerManaged)invalid('Link a human owner before funding milestones requiring manual review.');
     return spec;
   });

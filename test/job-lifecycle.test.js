@@ -21,7 +21,7 @@ function fixture(){
     inspectEnvelope:async hash=>{const record=await chain.receiptFor(hash);return {receipt:record,status:record?'confirmed':'pending'};},
     sendExternal:async()=>{broadcasts++;},publicClient:{getTransactionCount:async()=>0n}};
   const registry={policy:async()=>({allowBuying:true,allowWorking:true,paused:false,maxBudget:100000,dailyLimit:100000,monthlyLimit:100000,approvalThreshold:null})};
-  const market={recordExternal:(job,type,actor,message,details)=>store.state.events.push({job:job.key,type,actor,message,...details}),notify(){},updateBalances:async()=>{}};
+  const market={recordExternal:(job,type,actor,message,details)=>store.state.events.push({job:job.key,type,actor,message,...details}),notify(){},updateBalances:async()=>{},allocateNumber:()=>store.state.jobs.length+1};
   const finance=createFinancialGuard(store,registry);
   const engine=createExternalMarket(chain,store,market,registry,{take:async()=>{}},finance);
   const input={action:'bid',job:job.key,price:5000,requestId:'bid-request'};
@@ -59,6 +59,33 @@ test('draining escrow blocks new funding and unsigned funding replay while an ex
   assert.equal((await f.engine.prepare(f.worker,f.input)).status,'prepared');
   assert.equal(f.engine.summary().newJobs,false);
   assert.equal(f.engine.summary().enabled,true);
+});
+
+test('automated acceptance cannot fund a legacy escrow or bypass the capped Trust V2 budget',async t=>{
+  const f=fixture();t.after(()=>f.engine.stop());
+  const buyer=f.store.state.participants.buyer;
+  const checks=(args,expected)=>({kind:'function',path:'sum.js',function:'add',args,expected});
+  const input={action:'post',type:'software',title:'Test standalone addition',budget:10_000,deadlineSeconds:600,requestId:'automated-software',
+    inputs:{taskKind:'development',language:'javascript',description:'Implement deterministic standalone addition.',acceptanceMode:'automated',
+      acceptanceCriteria:[checks([2,3],5)],hiddenAcceptanceCriteria:[checks([1,2],3),checks([6,9],15)]}};
+  f.chain.participant=async()=>({external:true,buyer:true,specialist:true,suspended:false});
+  let contractFunction;
+  f.chain.prepareExternal=async(_address,_contract,fn)=>{contractFunction=fn;return {nonce:0,expiresAt:Date.now()+120000};};
+  await assert.rejects(f.engine.prepare(buyer,input),/requires Trust V2/i);
+  assert.equal(contractFunction,undefined);
+  f.chain.supportsTrustV2=true;f.chain.config.automatedSoftwareMaxBudget=5_000;
+  await assert.rejects(f.engine.prepare(buyer,input),/maximum budget/i);
+  assert.equal(contractFunction,undefined);
+  f.chain.config.automatedSoftwareMaxBudget=10_000;
+  const prepared=await f.engine.prepare(buyer,input);
+  assert.equal(prepared.status,'prepared');
+  assert.equal(contractFunction,'postVerified');
+  const job=f.store.state.jobs.find(job=>job.key===prepared.job);
+  assert.equal(job.reportRequired,true);
+  assert.equal(job.spec.acceptanceMode,'automated');
+  f.chain.config.automatedSoftwareMaxBudget=0;
+  await assert.rejects(f.engine.submit(buyer,prepared.id,{rawTransaction:'YWJj'}),/maximum budget/i);
+  assert.equal(f.broadcasts(),0);
 });
 
 test('queued stale bids never broadcast and earlier receipts are recorded once as historical',async()=>{

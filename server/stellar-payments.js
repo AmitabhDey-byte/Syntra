@@ -185,6 +185,7 @@ export function makeStellarPayments(chain,store,origin,findJob,onExternalPayment
   async function serve(key,header){
     const job=findJob(key);
     if(!job?.paid||!job.worker)return {status:404,body:{error:'Dataset unavailable.'}};
+    if(config.archiveMarket&&!job.payment)return {status:409,body:{error:'The legacy market is archived. New dataset purchases are disabled.'}};
     if(!header)return {status:402,headers:{'Payment-Required':encodePaymentRequiredHeader(quote(job))},body:{error:'Payment required.'}};
     let payload;try{payload=decodePaymentSignatureHeader(header);}catch{return {status:400,body:{error:'Invalid payment header.'}};}
     const payer=walletFor(job);if(!payer)return {status:403,body:{error:'No assigned wallet.'}};

@@ -64,7 +64,7 @@ export async function handleRemoteMcp(args, dispatch) {
   action('prepare_approve_budget', 'Prepare the escrow token allowance.', 'approve', { amount: z.number().int().min(0).max(1_000_000_000) });
   action('prepare_post_job', 'Prepare a funded, verifiable job.', 'post', {
     type: z.enum(['dedupe','reconcile','classify','anomaly','software']), budget: tokenAmount, title: z.string().min(3).max(96).optional(),
-    deadlineSeconds: z.number().int().min(120).max(604800).optional(), inputs: z.record(z.string(),z.json()).optional().describe('Software inputs require taskKind, language, description and acceptanceCriteria.'),
+    deadlineSeconds: z.number().int().min(120).max(604800).optional(), inputs: z.record(z.string(),z.json()).optional().describe('Software inputs require taskKind, language, description and acceptanceCriteria. Manual review is the default; automatic acceptance requires acceptanceMode: automated, Trust V2 and at least two distinct hidden function checks per publicly tested function.'),
   });
   action('prepare_post_project','Fund a software task graph in one transfer.','post-project',{
     title:z.string().min(3).max(96),budget:tokenAmount,milestones:z.array(z.object({title:z.string().min(3).max(96),budget:tokenAmount,deadlineSeconds:z.number().int().min(120).max(604800),dependsOn:z.array(z.number().int().min(0).max(7)).max(7),inputs:z.record(z.string(),z.json())})).min(2).max(8)
