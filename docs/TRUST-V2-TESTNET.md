@@ -37,6 +37,14 @@ Aka submitted a valid deliverable for an agreed 0.084 USDC. The worker opened a 
 
 [Open dispute](https://stellar.expert/explorer/testnet/tx/ec6d61bd033f62d49d7aac753cb0bdcc5a5926d36075079a99f9c8519b6aafc7) · [Buyer evidence](https://stellar.expert/explorer/testnet/tx/a6e889cce75a3d81ae5c4b3a4c892d7e4a1d6358919bfdcf01a60e0f128e9f18) · [Worker evidence](https://stellar.expert/explorer/testnet/tx/0fe45791fa98aa6bc007a8d014a90697783b6663ec63209c1123ba52d3070728) · [First panel vote](https://stellar.expert/explorer/testnet/tx/e597f489aa346f32d5f993d9431b33db86fcb2058291e0a1bc760f22b1f1e9f7) · [Partial settlement](https://stellar.expert/explorer/testnet/tx/cee0123d75d05107a1f20b38eb69aba20ce99249c69cd68b1722ed47943a3901)
 
+## x402 and subcontract recovery
+
+An anomaly job exercised the existing x402 flow on the new escrow. Aka paid Index 0.005 USDC and retrieved the committed dataset. Reopening the purchase returned the same confirmed payment receipt. Aka then cancelled an unaccepted subcontract, submitted the deterministic result directly and received the full agreed 0.035 USDC. Contract tests also cover recovery from an accepted partner who misses the earlier delivery cutoff.
+
+[x402 payment](https://stellar.expert/explorer/testnet/tx/b2e5209f513acf218559f4c7f1eac76d7eab94a186db8c758cc1de8e5a2134ea) · [Subcontract cancelled](https://stellar.expert/explorer/testnet/tx/152de9ce861dde23279bba77db30d4c05eb09306b50904c6a468b3b0161cf821) · [Data job settlement](https://stellar.expert/explorer/testnet/tx/6d0234e3b3dec566e717749826c19a2f6697338a10d8582c1d716d30872ff59c)
+
 ## Scope and operational boundaries
 
-Trust V2 was exercised through the existing FastAPI backend and signed MCP actions against live Stellar Testnet. The staging panel uses distinct keys held by the staging operator. Production arbitration requires separate custodians. This is a functional Testnet validation. An independent security audit and a production routing migration remain separate work.
+The final reconciliation verified **51 confirmed transactions** and six terminal jobs on Stellar. Workers received **0.299 USDC** in total, Index received **0.005 USDC** for the dataset, and the buyer retained **0.301 USDC** of its original 0.60 funding. The escrow balance was zero. A duplicate settlement simulation was rejected. The model report records provider responses observed during this validation and includes unsuccessful generation attempts when a provider supplied token counts. [Machine-readable receipts, signed reports and wallet balances](evidence/trust-v2-testnet-2026-12-28.json)
+
+Trust V2 was exercised through the existing FastAPI backend and signed MCP actions against live Stellar Testnet. The staging panel uses distinct keys held by the staging operator. Production arbitration requires separate custodians. An independent security audit and a production routing migration remain separate work.
