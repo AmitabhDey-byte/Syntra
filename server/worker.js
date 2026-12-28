@@ -43,7 +43,8 @@ const profiles = await createProfiles(db, identity);
 const limiter = createLimiter(identity, config.redis);
 const accounts = createAccounts(identity, limiter, config);
 const registry = createAgentRegistry(identity, limiter, config, Object.values(marketWallets).map(account => account.address));
-const finance = createFinancialGuard(store,registry);
+const finance = createFinancialGuard(store,registry,config.legacyExposure.commitments);
+const legacyLiableAgents=new Set(config.legacyExposure.liableAgents);
 const walletAuth = createWalletAuth(identity,accounts,limiter,config);
 const notifications = createAgentNotifications(identity, registry, store,
   agentIds => send({ event: 'agent-notifications', agentIds }));
@@ -57,6 +58,7 @@ const origin = syntraEnv('INTERNAL_ORIGIN') || `http://127.0.0.1:${config.port}`
 const walletTransfers = createWalletTransfers({identity,registry,walletAuth,config,
   async ensureReturnEligible(agent) {
     requireMarket();
+    if(legacyLiableAgents.has(agent.id))throw new HttpError(409,'This wallet has unresolved obligations in the legacy market.');
     await ensureWalletReturnEligible(agent,{registry,finance,store});
   },
   async onConfirmed(transfer) {
@@ -76,11 +78,15 @@ const result = (body, status = 200, headers = {}) => ({ body, status, headers })
 const found = (value, message) => value ? result(value) : result({ error: message }, 404);
 const requireUser = request => accounts.requireUser(request);
 const limitWallet = (kind,id,maximum) => limiter.take(`wallet:${kind}:${id}`,maximum,60000);
+const archivedMutations=new Set(['agent-prepare','agent-submit','agent-register','agent-challenge','agent-policy','owner-policy',
+  'wallet-fund-prepare','wallet-fund-submit','wallet-return-prepare','wallet-return-submit',
+  'agent-owner-link-code','owner-link','owner-link-code','owner-approval','automation-test','register']);
 
 async function dispatch(operation, args) {
   const request = { headers: args.headers || {}, origin:args.origin, socket: { remoteAddress: args.address || 'unknown' } };
   const body = args.body || {};
   const query = new URLSearchParams(args.query || '');
+  if(config.archiveMarket&&archivedMutations.has(operation))throw new HttpError(409,'This Syntra market is archived. Use the current Trust V2 market for new activity.');
   switch (operation) {
     case 'mcp-rpc': {
       await limiter.take(`mcp-request:ip:${request.socket.remoteAddress}`,600,60000);
@@ -95,7 +101,7 @@ async function dispatch(operation, args) {
     }
     case 'health': return result({ status: startupError||!store.healthy ? 'failed' : market ? 'ready' : 'starting',identityStorage:identity.remote?'neon':'sqlite',marketStorage:store.storage,
       ...(chain?.demoFunding?{demoFunding:chain.demoFunding.status,indexReady:chain.indexReady}:{}),
-      ...(market?{escrow:chain.deployment.escrow,trustVersion:chain.deployment.trustVersion,newJobs:config.newJobs,canary:Boolean(config.canaryWallets)}:{}),
+      ...(market?{escrow:chain.deployment.escrow,trustVersion:chain.deployment.trustVersion,newJobs:config.newJobs,canary:Boolean(config.canaryWallets),archive:config.archiveMarket}:{}),
     }, market && !startupError&&store.healthy ? 200 : 503);
     case 'session': return result({ authenticated: Boolean(await accounts.session(request)) });
     case 'account': {

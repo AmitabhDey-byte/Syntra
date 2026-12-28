@@ -107,6 +107,33 @@ test('missing manual review leaves escrow held, then exact late approval permits
   assert.equal(f.job.status,'settled');
 });
 
+test('automated Trust V2 software settles with a signed final report and no human review when hidden checks pass',async t=>{
+  const functionCheck=(args,expected)=>({kind:'function',path:'add.js',function:'add',args,expected});
+  const spec=softwareSpec({taskKind:'development',language:'javascript',description:'Implement a deterministic standalone addition function.',acceptanceMode:'automated',
+    acceptanceCriteria:[functionCheck([1,1],2)],hiddenAcceptanceCriteria:[functionCheck([9,11],20),functionCheck([-4,8],4)]});
+  for(const [source,passes] of [['function add(){return 2}',false],['function add(a,b){return a+b}',true]]){
+    const f=fixture(true);t.after(()=>f.engine.stop());
+    Object.assign(f.job,{spec,reportRequired:true,output:{files:{'add.js':source}}});
+    f.job.proof=f.onchain.proof=digest(f.job.output);
+    Object.assign(f.onchain,{specHash:digest(spec),reportRequired:true,reviewDeadline:Math.floor(Date.now()/1000)+120,refundVotes:0,payVotes:0});
+    f.chain.supportsTrustV2=true;
+    f.chain.deployment={trustVersion:2,escrow:'test-escrow'};
+    f.chain.escrow=async(_key,_actor,action,args)=>{
+      f.calls.push(action);
+      assert.equal(action,'settleWithReport');
+      assert.deepEqual(args,[key,f.job.proof,f.job.verificationReport.reportHash]);
+      f.onchain.status=4;f.onchain.reportHash=args[2];
+      return {tx:transaction,block:15};
+    };
+    await f.engine.pump();
+    assert.equal(f.job.status,passes?'settled':'submitted');
+    assert.equal(f.job.verificationReport.report.status,passes?'PASSED':'FAILED');
+    assert.deepEqual(f.calls,passes?['settleWithReport']:[]);
+    assert.equal(f.job.verificationReport.report.reviewHash,null);
+    if(passes)assert.equal(f.job.anchoredReportHash,f.job.verificationReport.reportHash);
+  }
+});
+
 test('both Vera flows project a journaled rejection once, including before the delivery cutoff',async t=>{
   for (const external of [true,false]) {
     const f = fixture(external);

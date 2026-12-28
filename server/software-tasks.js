@@ -9,6 +9,7 @@ export const softwareType = 'software';
 export const softwareKinds = ['development','bug-fix','code-review','testing','documentation','api-integration'];
 export const softwareLanguages = ['python','javascript','typescript','mixed'];
 export const softwareCategory = 'Software development';
+export const automatedSoftwareDefaultMaxBudget = 1_000_000;
 const maxArtifactBytes=96*1024;
 const root=fileURLToPath(new URL('../',import.meta.url));
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
@@ -52,6 +53,35 @@ function normalizeCriteria(items,kindLabel,startAt=1){
   });
 }
 
+function validateAutomatedCriteria(input,visible,hidden,sourceFiles) {
+  if(!['development','bug-fix','testing'].includes(input.taskKind)||githubIssueBinding(input.description)||
+    [...visible,...hidden].some(criterion=>criterion.kind!=='function'||criterion.project))
+    throw new Error('Automated acceptance is limited to standalone development, bug-fix or testing tasks with executable function checks.');
+  const groups=new Map();
+  for(const criterion of [...visible,...hidden]){
+    const key=`${criterion.path}:${criterion.function}`;
+    if(!groups.has(key))groups.set(key,{visible:[],hidden:[]});
+    groups.get(key)[visible.includes(criterion)?'visible':'hidden'].push(criterion);
+  }
+  for(const group of groups.values()){
+    const cases=[...group.visible,...group.hidden];
+    if(!group.visible.length||group.hidden.length<2||cases.some((criterion,index)=>cases.slice(0,index).some(previous=>isDeepStrictEqual(previous.args,criterion.args)))||
+      cases.every(criterion=>isDeepStrictEqual(criterion.expected,cases[0].expected)))
+      throw new Error('Automated acceptance requires a public check, two distinct hidden inputs for every tested function, and varied expected results.');
+  }
+  const testedPaths=new Set(visible.map(criterion=>criterion.path));
+  if(Object.keys(sourceFiles).some(path=>!testedPaths.has(path)))
+    throw new Error('Automated acceptance permits source files only at publicly tested paths.');
+  if(input.taskKind==='bug-fix'&&Object.keys(sourceFiles).length!==testedPaths.size)
+    throw new Error('Automated acceptance of a bug fix requires all original source files at the tested paths.');
+}
+
+export function validateAutomatedSoftwareAdmission(spec,budget,supportsTrustV2,maxBudget=automatedSoftwareDefaultMaxBudget) {
+  if(spec.acceptanceMode!=='automated')return;
+  if(!supportsTrustV2)throw new Error('Automated software acceptance requires Trust V2 escrow.');
+  if(budget>maxBudget)throw new Error(`Automated software acceptance has a maximum budget of ${maxBudget} atomic units.`);
+}
+
 export function softwareSpec(input) {
   if(!object(input)||!softwareKinds.includes(input.taskKind)||!softwareLanguages.includes(input.language)||!text(input.description,20,2000))
     throw new Error('Provide a software task kind, language and a clear description of 20-2000 characters.');
@@ -67,11 +97,15 @@ export function softwareSpec(input) {
   }
   if(all.filter(item=>item.kind==='function').length>8) throw new Error('Provide at most eight executable checks.');
   if(!all.some(item=>item.kind!=='manual')) throw new Error('Provide at least one automated criterion.');
-  if(!acceptanceCriteria.some(item=>item.kind==='manual'))
+  const acceptanceMode=input.acceptanceMode??'manual';
+  if(!['manual','automated'].includes(acceptanceMode))throw new Error('Choose manual or automated acceptance.');
+  if(acceptanceMode==='manual'&&!acceptanceCriteria.some(item=>item.kind==='manual'))
     throw new Error('Software jobs require at least one visible manual review criterion before escrow can be released.');
   const sourceFiles=files(input.sourceFiles ?? {},true);
+  if(acceptanceMode==='automated')validateAutomatedCriteria(input,acceptanceCriteria,hiddenAcceptanceCriteria,sourceFiles);
   const spec={version:1,taskKind:input.taskKind,language:input.language,description:input.description.trim(),
     requiredSkills:[...new Set(requiredSkills.map(skill=>skill.trim()))],sourceFiles,acceptanceCriteria};
+  if(acceptanceMode==='automated')spec.acceptanceMode=acceptanceMode;
   if(hiddenAcceptanceCriteria.some(item=>item.kind==='manual'))throw new Error('Hidden acceptance criteria must be automated checks; manual review belongs in visible criteria.');
   if(hiddenAcceptanceCriteria.length)spec.hiddenAcceptanceCriteria=hiddenAcceptanceCriteria;
   if(githubIssueBinding(spec.description)){
@@ -95,6 +129,12 @@ export function validateSoftwareOutput(output) {
 
 export function validateSoftwareSubmission(spec,output) {
   const delivered=validateSoftwareOutput(output);
+  if(spec?.acceptanceMode==='automated'){
+    const testedPaths=[...new Set(spec.acceptanceCriteria.map(criterion=>criterion.path))].sort();
+    if(output.pullRequest||!isDeepStrictEqual(Object.keys(delivered).sort(),testedPaths))throw new Error('Automated acceptance requires delivery of exactly the publicly tested files.');
+    if(spec.taskKind==='bug-fix'&&!Object.entries(spec.sourceFiles).some(([path,source])=>delivered[path]!==source))
+      throw new Error('Automated bug-fix acceptance requires a change to the original tested source.');
+  }
   const issue=githubIssueBinding(spec?.description);
   if(output.pullRequest&&(!issue||githubPullRequestBinding(output.pullRequest).repository.toLowerCase()!==issue.repository.toLowerCase()))throw new Error('The pull request needs to belong to the committed GitHub issue repository.');
   if(issue){

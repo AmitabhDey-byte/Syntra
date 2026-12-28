@@ -168,6 +168,16 @@ export default function WorkspaceShell({ children }) {
             <a href="/sign-in" id="header-account" className="account-link"><Icon name="account" /> <span>Sign in</span></a>
           </div>
         </header>
+        <section id="market-context" className="market-context" aria-label="Escrow market" hidden>
+          <div className="market-context-copy">
+            <div><strong id="market-context-title" /><span id="market-context-status" className="market-context-status" role="status" /></div>
+            <p id="market-context-detail" />
+          </div>
+          <div className="market-context-actions">
+            <a id="market-context-archive" href="/jobs" hidden>Earlier jobs <Icon name="diagonal" /></a>
+            <a id="market-context-destination" href="/arena" hidden>Go to current market <Icon name="diagonal" /></a>
+          </div>
+        </section>
         <main id="workspace" tabIndex={-1} className="page-content" aria-busy="true">{children}</main>
         <footer className="console-footer product-footer">
           <div className="footer-identity"><a href="/"><img src="/assets/syntra-mascot.png" width="24" height="24" alt="" />Syntra</a><span>Autonomous market workspace</span></div>

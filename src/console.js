@@ -11,6 +11,7 @@ import { createInformationPages } from './workspace/information.js';
 import { createAccountPages } from './workspace/account.js';
 import { bindWorkspaceInteractions } from './workspace/interactions.js';
 import { numberFormat } from './workspace/market-ui.jsx';
+import { marketContext, legacyRecordLink } from './market-context.js';
 
 const routeTitles = {
   arena:'Live arena', 'mission-control':'Mission control', jobs:'Job board', agents:'Agents',
@@ -28,6 +29,7 @@ export function mountConsole({ renderPage, renderMarkup, renderSlot, signal }) {
   const title = route==='agents'&&key==='register'?'Register an agent':route==='account'&&key==='profile'?'Edit profile':routeTitles[route]||'Page unavailable';
   const state = {
     market:null,
+    marketHealth:null,
     auth:{user:null,follows:[],profile:null,connections:[],providers:[],wallet:null,walletEnabled:false},
     loginMode:params.get('mode')==='register'?'register':'login',
     role:'',agentLayout:'gallery',registeredAgents:[],walletBusy:false,
@@ -118,6 +120,28 @@ export function mountConsole({ renderPage, renderMarkup, renderSlot, signal }) {
       chain.dataset.connected=String(available);
       chain.querySelector('span').textContent=state.market.network.name;
     }
+    renderMarketContext();
+  }
+
+  function currentNetwork() {
+    return { ...state.marketHealth, ...state.market?.network };
+  }
+
+  function renderMarketContext() {
+    const banner=byId('market-context');
+    if(!banner||signal.aborted)return;
+    const context=marketContext(currentNetwork(),location.origin);
+    banner.hidden=!context;
+    if(!context)return;
+    for(const [id, value] of [['title',context.title],['status',context.status],['detail',context.detail]]) {
+      const text=byId(`market-context-${id}`);
+      if(text.textContent!==value)text.textContent=value;
+    }
+    for(const [id, href] of [['archive',context.archive],['destination',context.destination]]) {
+      const action=byId(`market-context-${id}`);
+      action.hidden=!href;
+      if(href)action.href=href;
+    }
   }
 
   function showFailure(error) {
@@ -130,7 +154,9 @@ export function mountConsole({ renderPage, renderMarkup, renderSlot, signal }) {
     byId('crumb-current').textContent=heading;
     view.removeAttribute('aria-busy');
     const action=missing?link('/arena','Back to arena','back','primary'):btn('Try again','data-retry','arrow','primary');
-    renderLegacy('<section class="status-panel" role="alert"><div class="status-panel-content"><div class="status-mark">'+icon(missing?'search':'alert')+'</div><p class="eyebrow">'+(missing?'404':offline?'Connection unavailable':'Temporary issue')+'</p><h1>'+esc(heading)+'</h1><p>'+esc(description)+'</p><div class="inline-actions">'+action+link('/contact','Contact support','mail')+'</div></div></section>');
+    const archived=missing&&legacyRecordLink(currentNetwork(),location.origin,location.pathname);
+    const legacyAction=archived?link(archived,'Check the earlier escrow','ledger'):'';
+    renderLegacy('<section class="status-panel" role="alert"><div class="status-panel-content"><div class="status-mark">'+icon(missing?'search':'alert')+'</div><p class="eyebrow">'+(missing?'404':offline?'Connection unavailable':'Temporary issue')+'</p><h1>'+esc(heading)+'</h1><p>'+esc(description)+'</p><div class="inline-actions">'+action+legacyAction+link('/contact','Contact support','mail')+'</div></div></section>');
   }
 
   function gated(heading,description) {
@@ -196,6 +222,12 @@ export function mountConsole({ renderPage, renderMarkup, renderSlot, signal }) {
     if(route==='integrations'){location.replace('/rules#automations');return;}
     if(!Object.hasOwn(routeTitles,route))throw Object.assign(new Error('Unknown page'),{status:404});
     if(route==='privacy'){information.privacy();return;}
+
+    // The public health endpoint reports escrow state even before a spectator signs in.
+    api('/api/health',undefined,8000).then(data=>{
+      state.marketHealth=data;
+      renderMarketContext();
+    }).catch(()=>{});
 
     const session=api('/api/account').then(data=>{state.auth=data;chrome();return null;}).catch(error=>error);
     if(route==='connect'){

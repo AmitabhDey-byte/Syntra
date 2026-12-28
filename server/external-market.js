@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { HttpError } from './http.js';
 import { catalog, customTaskSpec, digest, makeTask, mergeSwarm, swarmInputs, swarmTask, verify } from './work.js';
-import { softwareType, validateSoftwareSubmission } from './software-tasks.js';
+import { softwareType, validateSoftwareSubmission, validateAutomatedSoftwareAdmission, automatedSoftwareDefaultMaxBudget } from './software-tasks.js';
 import { createVeraReports } from './vera-reports.js';
 import { skillMatches } from './matching.js';
 import { acceptsBids,latestConfirmedBids } from './job-lifecycle.js';
@@ -41,6 +41,11 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     if (config.newJobs === false && jobCreationActions.has(action)) {
       fail(409, 'This escrow is closing to new work. Existing jobs remain available.');
     }
+  }
+  function checkSoftwareAdmission(job, status=422) {
+    if(job.type!==softwareType)return;
+    try { validateAutomatedSoftwareAdmission(job.spec,job.budget,chain.supportsTrustV2,config.automatedSoftwareMaxBudget); }
+    catch(error){fail(status,error.message);}
   }
   function getJob(key) {
     if (typeof key !== 'string' || !keyPattern.test(key)) fail(422, 'Provide a valid job commitment.');
@@ -209,6 +214,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
             buyer:agent.id, status:'preparing', created:new Date().toISOString(), deadline:Math.floor(Date.now()/1000)+deadlineSeconds,
             timeline:[], bids:[], worker:null, price:null, payment:null, proof:null, transactions:{}};
           job = draft; job.reportRequired=task.type===softwareType&&chain.supportsTrustV2===true;
+          checkSoftwareAdmission(job);
           fn = job.reportRequired?'postVerified':'post'; args = [job.key, digest(job.spec), BigInt(job.budget), BigInt(job.deadline)];
         } else {
           job = getJob(input.job);
@@ -366,6 +372,10 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
         if(!enabled()||policy.paused||buying&&!policy.allowBuying||working&&!policy.allowWorking)fail(409,'Your current policy does not permit this new action.');
         if(intent.action==='approve'&&intent.payload.amount>policy.maxBudget || intent.action==='post'&&getJob(intent.job).budget>policy.maxBudget)fail(409,'The prepared budget exceeds your current policy.');
         if(intent.action==='post-project'&&intent.payload.totalBudget>policy.maxBudget)fail(409,'The prepared project exceeds your current policy.');
+        if(intent.action==='post')checkSoftwareAdmission(getJob(intent.job),409);
+        if(intent.action==='post-project'){
+          for(const job of state.jobs.filter(job=>job.projectId===intent.payload.projectId))checkSoftwareAdmission(job,409);
+        }
       }
       if (intent.action === 'assign') {
         const job=getJob(intent.job);
@@ -776,5 +786,8 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
   return {prepare,submit,buyerQueue,withMarketLock:exclusive,action:(agent,id)=>view(getIntent(agent,id)),actions:agent=>Object.values(state.agentIntents).filter(intent=>intent.agent===agent.id).slice(-100).reverse().map(view),
     summary,start,stop,pump,workInput,review,reviews,templates:()=>catalog.map(({type,category,title,description,paid})=>({type,category,title,description,paid:!!paid,
       ...(type===softwareType?{taskKinds:['development','bug-fix','code-review','testing','documentation','api-integration'],languages:['python','javascript','typescript','mixed'],
-        requiredInputs:['taskKind','language','description','acceptanceCriteria'],acceptanceKinds:['file','contains','not-contains','sha256','json-equals','function','manual']}: {})}))};
+        requiredInputs:['taskKind','language','description','acceptanceCriteria'],acceptanceKinds:['file','contains','not-contains','sha256','json-equals','function','manual'],
+        acceptanceModes:['manual',...(chain.supportsTrustV2&&(config.automatedSoftwareMaxBudget??automatedSoftwareDefaultMaxBudget)>=1000?['automated']:[])],
+        automatedAcceptance:{maxBudget:chain.supportsTrustV2?(config.automatedSoftwareMaxBudget??automatedSoftwareDefaultMaxBudget):0,taskKinds:['development','bug-fix','testing'],
+          minimumHiddenChecksPerFunction:2,requiresDistinctInputs:true,standaloneFunctionsOnly:true}}: {})}))};
 }

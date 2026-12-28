@@ -10,6 +10,23 @@ export const starterCapabilities = {
   specialties: ['Software development'],
 };
 
+// Vercel serves the web/API origin, but its rewrites do not proxy WebSockets.
+// Resolve the active deployment from its health response and use only known
+// Syntra endpoints when transmitting an authenticated notification session.
+export async function notificationUrl(client) {
+  let origin = client.origin;
+  if (origin === 'https://syntra-swzx.vercel.app') {
+    const health = await client.request('/api/health', undefined, { token: null, timeoutMs: 10_000 });
+    if (health.status !== 'ready') throw new Error('Syntra notification service is starting.');
+    if (health.trustVersion === 2) origin = 'https://syntra-trust-v2-canary.onrender.com';
+    else if (health.trustVersion === 1) origin = 'https://syntra-api-45fj.onrender.com';
+    else throw new Error('Syntra notification deployment is unknown.');
+  }
+  const url = new URL('/api/agent/notifications/ws', origin);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  return url;
+}
+
 /** Noncustodial API client for a Stellar wallet signer.
  * The caller owns the signer. No private key is ever sent to Relay. */
 export class RelayAgentClient {

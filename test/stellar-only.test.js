@@ -70,3 +70,10 @@ test('a malformed canary wallet list fails closed',()=>{
   assert.throws(()=>getConfig({...env,SYNTRA_CANARY_WALLETS:`${wallet},${wallet}`}),/distinct/);
   assert.deepEqual(getConfig({...env,SYNTRA_CANARY_WALLETS:wallet}).canaryWallets,[wallet]);
 });
+
+test('archive settings require explicit drain and existing escrow and legacy exposure is validated',()=>{
+  const env={STELLAR_OPERATOR_SECRET:'fixture',SYNTRA_ARCHIVE_MARKET:'1'};
+  assert.throws(()=>getConfig(env),/archived market/);
+  assert.equal(getConfig({...env,SYNTRA_NEW_JOBS:'0',SYNTRA_EXTERNAL_TRADING:'0',SYNTRA_REQUIRE_EXISTING_ESCROW:'1'}).archiveMarket,true);
+  assert.throws(()=>getConfig({STELLAR_OPERATOR_SECRET:'fixture',SYNTRA_LEGACY_EXPOSURE:'{"commitments":[{"agent":"agent","amount":-1,"phase":"reserved"}],"liableAgents":[]}'}),/legacy financial exposure/);
+});

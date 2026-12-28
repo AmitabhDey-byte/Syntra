@@ -9,7 +9,7 @@ const validMoney = amount => Number.isSafeInteger(amount) && amount > 0;
 /** All marketplace spending uses the existing single-writer journal. A
  * reservation is saved before a signable transaction or payment is issued.
  * Unknown transactions remain reserved until their outcome is reconciled. */
-export function createFinancialGuard(store, registry) {
+export function createFinancialGuard(store, registry, legacyCommitments = []) {
   const { state } = store;
   const entries = state.financialCommitments ||= {};
   const approvals = state.financialApprovals ||= {};
@@ -82,6 +82,14 @@ export function createFinancialGuard(store, registry) {
     for (const entry of Object.values(entries)) {
       if (entry.agent !== agent || entry.id === exceptId || entry.phase === 'released') continue;
       if (entry.job === job) totals.perTask += entry.amount;
+      if (entry.phase === 'reserved') totals.reserved += entry.amount;
+      if (entry.phase === 'reserved' || entry.settledAt > now-DAY) totals.daily += entry.amount;
+      if (entry.phase === 'reserved' || entry.settledAt > now-MONTH) totals.monthly += entry.amount;
+    }
+    // Imported legacy holds stay conservative until independently reconciled.
+    // Historical spend retains its original rolling-window timestamp.
+    for (const entry of legacyCommitments) {
+      if (entry.agent !== agent) continue;
       if (entry.phase === 'reserved') totals.reserved += entry.amount;
       if (entry.phase === 'reserved' || entry.settledAt > now-DAY) totals.daily += entry.amount;
       if (entry.phase === 'reserved' || entry.settledAt > now-MONTH) totals.monthly += entry.amount;

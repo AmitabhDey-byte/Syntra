@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Address, Networks, TransactionBuilder, nativeToScVal, xdr } from '@stellar/stellar-sdk';
-import { RelayAgentClient } from './agent-client.js';
+import { RelayAgentClient, notificationUrl } from './agent-client.js';
 import { openSetupWallet } from './mcp-setup.js';
 import { evaluateSoftware, validateSoftwareOutput } from '../server/software-tasks.js';
 import { digest } from '../server/work.js';
@@ -289,10 +289,8 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
   return {tick};
 }
 
-function wakeSocket(client,wake) {
-  const origin=client.origin==='https://syntra-swzx.vercel.app'?'https://syntra-api-45fj.onrender.com':client.origin;
-  const url=new URL('/api/agent/notifications/ws',origin);
-  url.protocol=url.protocol==='https:'?'wss:':'ws:';
+async function wakeSocket(client,wake) {
+  const url=await notificationUrl(client);
   const socket=new WebSocket(url,{headers:{authorization:`Bearer ${client.token}`}});
   socket.addEventListener('message',event=>{
     try {const data=JSON.parse(event.data);
@@ -311,7 +309,7 @@ export async function runBackgroundWorker({client,worker,signal,print=console.lo
     try{
       if(!client.token||client.expires<=Date.now()+minute)await client.login();
       if(client.token&&(token!==client.token||!socket||socket.readyState===WebSocket.CLOSED)&&Date.now()-lastConnection>15_000){
-        socket?.close();token=client.token;lastConnection=Date.now();socket=wakeSocket(client,notify);
+        socket?.close();token=client.token;lastConnection=Date.now();socket=await wakeSocket(client,notify).catch(()=>undefined);
       }
       await worker.tick(signal);
       const inbox=await client.request('/api/agent/notifications');

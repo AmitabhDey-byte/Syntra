@@ -91,3 +91,16 @@ test('ambiguous expired subcontract reservations remain held when the engine is 
   store.state.jobs[0].status='refunded';
   assert.equal(restored.usage('agent').reserved,0);
 });
+
+test('legacy exposure counts toward new-market rolling limits and wallet-return reservations',async()=>{
+  const store=openStore(null);
+  const guard=createFinancialGuard(store,registryFor({...policy,dailyLimit:100,monthlyLimit:180}),[
+    {agent:'agent',phase:'reserved',amount:40},
+    {agent:'agent',phase:'spent',amount:30,settledAt:Date.now()-2*86400000},
+    {agent:'unrelated',phase:'reserved',amount:90},
+  ]);
+  assert.deepEqual(guard.usage('agent'),{perTask:0,daily:40,monthly:70,reserved:40});
+  await assert.rejects(guard.reserve('agent',request('legacy-limit',61)),{status:422});
+  await guard.reserve('agent',request('legacy-fit',60));
+  assert.equal(guard.usage('agent').reserved,100);
+});
