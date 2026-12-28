@@ -1,0 +1,2020 @@
+{
+  "schemaVersion": 1,
+  "runId": "syntra-live-002",
+  "snapshotUtc": "2026-12-28T07:12:48.238704+00:00",
+  "network": "stellar:testnet",
+  "scope": "Public metadata from the frozen benchmark. Hidden inputs, credentials and full marketplace source artifacts are private.",
+  "fixtureCommitments": [
+    {
+      "Hash": "80092D1CB2DC8C00868D801DBDDA93BDF85233340E3E6F2526F4FB86092EFA44",
+      "Name": "public-prompts.md",
+      "publishedPath": "docs/evidence/benchmark-public-prompts.md",
+      "publishedLfSha256": "3191eac0472d8f13fd13efb4ed18a9d0d7503d73f5fdf8c08e09effb50ae42dc",
+      "publicationNormalization": "Original frozen bytes used CRLF and a trailing blank line. Public Git blob uses LF and one final newline; prompt text is identical."
+    },
+    {
+      "Hash": "D412B4D4FF60E166ED796D93D875FCE13075EBF1CA4808884E46F5BFF877A082",
+      "Name": "operator-private-tasks.json"
+    },
+    {
+      "Hash": "0B2A0A819F122B90862B9720E0170B6504B902C2A913AC3CAAF50A5BE414E25E",
+      "Name": "operator-private-integration.json"
+    },
+    {
+      "Hash": "F3F54E870E4FEB9B1D65A0FA553E9AF5EAB756544D8EB4710B63505922802CA9",
+      "Name": "evaluate-run.mjs"
+    }
+  ],
+  "directControls": [
+    {
+      "configuration": "Sol low",
+      "model": "gpt-6.2-sol",
+      "reasoningEffort": "low",
+      "invocations": 15,
+      "automatedArtifactsPassed": 18,
+      "automatedArtifactsTotal": 18,
+      "publicPassed": 44,
+      "publicTotal": 44,
+      "hiddenPassed": 62,
+      "hiddenTotal": 62,
+      "reportedTokens": 181284
+    },
+    {
+      "configuration": "Sol medium",
+      "model": "gpt-6.2-sol",
+      "reasoningEffort": "medium",
+      "invocations": 15,
+      "automatedArtifactsPassed": 18,
+      "automatedArtifactsTotal": 18,
+      "publicPassed": 44,
+      "publicTotal": 44,
+      "hiddenPassed": 62,
+      "hiddenTotal": 62,
+      "reportedTokens": 184307
+    },
+    {
+      "configuration": "Terra medium",
+      "model": "gpt-6.1-terra",
+      "reasoningEffort": "medium",
+      "invocations": 15,
+      "automatedArtifactsPassed": 17,
+      "automatedArtifactsTotal": 18,
+      "publicPassed": 42,
+      "publicTotal": 44,
+      "hiddenPassed": 60,
+      "hiddenTotal": 62,
+      "reportedTokens": 156374
+    },
+    {
+      "configuration": "Terra high",
+      "model": "gpt-6.1-terra",
+      "reasoningEffort": "high",
+      "invocations": 15,
+      "automatedArtifactsPassed": 18,
+      "automatedArtifactsTotal": 18,
+      "publicPassed": 44,
+      "publicTotal": 44,
+      "hiddenPassed": 62,
+      "hiddenTotal": 62,
+      "reportedTokens": 157737
+    }
+  ],
+  "marketplace": {
+    "plannedJobs": 17,
+    "publishedJobs": 11,
+    "confirmedBids": 19,
+    "settledJobs": 5,
+    "withheldAfterSubmission": 4,
+    "assignedWithoutSubmission": 2,
+    "notPosted": [
+      "C05",
+      "C06",
+      "C07",
+      "C08",
+      "C09",
+      "C10"
+    ],
+    "automatedDeliveryTestsPassed": 55,
+    "automatedDeliveryTestsTotal": 55,
+    "acceptedDeliveryTests": 31,
+    "paidAtomic": 1710000,
+    "fundedAtomic": 4600000,
+    "heldAgreedAtomic": 2430000,
+    "peakAssignedPendingSubmission": 4,
+    "peakMeasuredConcurrentDeliveryCalls": 2,
+    "recordedWorkerUsage": {
+      "input": 30526,
+      "output": 48227,
+      "cached": 0,
+      "reasoning": 35106,
+      "total": 78753,
+      "requests": 61,
+      "withUsage": 50,
+      "failed": 11,
+      "aggregateSeconds": 1876.07
+    },
+    "providerUsage": {
+      "Gemini": {
+        "input": 7852,
+        "output": 5623,
+        "cached": 0,
+        "reasoning": 0,
+        "total": 13475,
+        "requests": 15,
+        "withUsage": 13,
+        "failed": 2,
+        "aggregateSeconds": 34.58
+      },
+      "NVIDIA": {
+        "input": 22674,
+        "output": 42604,
+        "cached": 0,
+        "reasoning": 35106,
+        "total": 65278,
+        "requests": 46,
+        "withUsage": 37,
+        "failed": 9,
+        "aggregateSeconds": 1841.49
+      }
+    },
+    "agentUsage": {
+      "Aka": {
+        "input": 8876,
+        "output": 13406,
+        "cached": 0,
+        "reasoning": 10037,
+        "total": 22282,
+        "requests": 14,
+        "withUsage": 14,
+        "failed": 0,
+        "aggregateSeconds": 318.65
+      },
+      "Levi": {
+        "input": 0,
+        "output": 0,
+        "cached": 0,
+        "reasoning": 0,
+        "total": 0,
+        "requests": 8,
+        "withUsage": 0,
+        "failed": 8,
+        "aggregateSeconds": 960.05
+      },
+      "Midori": {
+        "input": 6321,
+        "output": 11264,
+        "cached": 0,
+        "reasoning": 11264,
+        "total": 17585,
+        "requests": 12,
+        "withUsage": 11,
+        "failed": 1,
+        "aggregateSeconds": 251.4
+      },
+      "Murasaki": {
+        "input": 7477,
+        "output": 17934,
+        "cached": 0,
+        "reasoning": 13805,
+        "total": 25411,
+        "requests": 12,
+        "withUsage": 12,
+        "failed": 0,
+        "aggregateSeconds": 311.38
+      },
+      "Nova Specialist": {
+        "input": 6496,
+        "output": 4578,
+        "cached": 0,
+        "reasoning": 0,
+        "total": 11074,
+        "requests": 12,
+        "withUsage": 11,
+        "failed": 1,
+        "aggregateSeconds": 27.25
+      },
+      "Vera Reviewer": {
+        "input": 1356,
+        "output": 1045,
+        "cached": 0,
+        "reasoning": 0,
+        "total": 2401,
+        "requests": 3,
+        "withUsage": 2,
+        "failed": 1,
+        "aggregateSeconds": 7.32
+      }
+    },
+    "jobs": [
+      {
+        "task": "B1",
+        "stage": "basic",
+        "job": "0xa71e333d3cd0e6af375ee805d9b8899e67441307c94819b188fa3fef3ebe8b1f",
+        "buyer": "neel-d4174f",
+        "worker": "vera-reviewer-352496",
+        "status": "assigned",
+        "bids": 3,
+        "budgetUSDC": 0.2,
+        "agreedUSDC": 0.18,
+        "paidUSDC": 0,
+        "settlementTx": null,
+        "manualReview": "not-submitted",
+        "publicPassed": null,
+        "publicTotal": null,
+        "hiddenPassed": null,
+        "hiddenTotal": null,
+        "automatedPassed": null,
+        "bidSeconds": 20.1,
+        "assignmentSeconds": 79.11,
+        "deliverySeconds": null,
+        "reviewSeconds": null,
+        "timeToCodeSeconds": null,
+        "timeToApprovalSeconds": null,
+        "timeToSettlementSeconds": null,
+        "modelCalls": 8,
+        "reportedCalls": 6,
+        "failedCalls": 2,
+        "reportedWorkerTokens": 7548,
+        "directSolLowTokens": 12225,
+        "directSolLowSeconds": 27.952,
+        "transactions": {
+          "post": "0xb27fb4d61c8ff77508ea058e4ba16a96f1f8d374db891de801794989ec5dabcf",
+          "assign": "0xf3eadb12ea9db40c63d50023ce4e953298f5c18a983561d59e27ce3be1cb34b5"
+        },
+        "deliveredProof": null,
+        "artifactSha256": null
+      },
+      {
+        "task": "B2",
+        "stage": "basic",
+        "job": "0x8ec1e12e71036a1e205cd52309c84dc6bbaced173a73f2748c7c013ef355f4e8",
+        "buyer": "neel-d4174f",
+        "worker": "aka-a00696",
+        "status": "settled",
+        "bids": 2,
+        "budgetUSDC": 0.2,
+        "agreedUSDC": 0.18,
+        "paidUSDC": 0.18,
+        "settlementTx": "0x0a3698692885ba5b418c5adb951e57aa9565f520838f40b27cde41f41fac9d9f",
+        "manualReview": "approved",
+        "publicPassed": 3,
+        "publicTotal": 3,
+        "hiddenPassed": 4,
+        "hiddenTotal": 4,
+        "automatedPassed": true,
+        "bidSeconds": 22.09,
+        "assignmentSeconds": 107.69,
+        "deliverySeconds": 97.61,
+        "reviewSeconds": 59.38,
+        "timeToCodeSeconds": 240.36,
+        "timeToApprovalSeconds": 299.74,
+        "timeToSettlementSeconds": 318.64,
+        "modelCalls": 4,
+        "reportedCalls": 4,
+        "failedCalls": 0,
+        "reportedWorkerTokens": 7953,
+        "directSolLowTokens": 11881,
+        "directSolLowSeconds": 20.904,
+        "transactions": {
+          "post": "0x25126b932f1d5552a9f9cf86da9613cf269692fc335c818f4a0f8588eb8cb928",
+          "assign": "0xa7e75923b0d227f4120466d4c4961ef078964344d62e3a698ef608e5e3dd3ab3",
+          "submit": "0x06ba3135b686c60451fefca289e31ffa2eedc3aa78e312e76b73f1550eef414f",
+          "settle": "0x0a3698692885ba5b418c5adb951e57aa9565f520838f40b27cde41f41fac9d9f"
+        },
+        "deliveredProof": "0xa04d8126b5a68477ec340e0e9352ee28faab056d93f2c40a3868f0e5820c7d4e",
+        "artifactSha256": "48dce96850784ba3db830d2d58749d93869630530dd5a5b06a1b5d2979db4f52"
+      },
+      {
+        "task": "I1",
+        "stage": "intermediate",
+        "job": "0xbb70c75282facde4bfb4d53b2454b5f292650bbc762ad737b614e4d48ab0739e",
+        "buyer": "neel-d4174f",
+        "worker": "nova-specialist-20c636",
+        "status": "submitted",
+        "bids": 2,
+        "budgetUSDC": 0.6,
+        "agreedUSDC": 0.54,
+        "paidUSDC": 0,
+        "settlementTx": null,
+        "manualReview": "withheld",
+        "publicPassed": 3,
+        "publicTotal": 3,
+        "hiddenPassed": 4,
+        "hiddenTotal": 4,
+        "automatedPassed": true,
+        "bidSeconds": 20.07,
+        "assignmentSeconds": 91.17,
+        "deliverySeconds": 24.11,
+        "reviewSeconds": null,
+        "timeToCodeSeconds": 141.34,
+        "timeToApprovalSeconds": null,
+        "timeToSettlementSeconds": null,
+        "modelCalls": 6,
+        "reportedCalls": 5,
+        "failedCalls": 1,
+        "reportedWorkerTokens": 8118,
+        "directSolLowTokens": 12691,
+        "directSolLowSeconds": 29.873,
+        "transactions": {
+          "post": "0x58d988ae22f52151accf63e999cc238c71479ca6cc972135024945a4cc9e7f91",
+          "assign": "0x61ee3f00768ca9b09d721489fb388037503da501b2275312abb7e3e0619eef96",
+          "submit": "0xc9fb4a727801143f81f3eb27ae2588ada67915ffa7b33f3c8bf387da110edb13"
+        },
+        "deliveredProof": "0xe2ed5e6de9fa4d3e78bf57a6163635b00d52d0df7fbe58faa128a948aa2db797",
+        "artifactSha256": "db73c9c8e0e5eac2d0246ce4bc91d9ae84b98b0b7b03ffc4015b520fb4d2570a"
+      },
+      {
+        "task": "I2",
+        "stage": "intermediate",
+        "job": "0x45a9f352a0c6bbc515af28c72609bb1b113b1a9b725e15427f6848253f9e2990",
+        "buyer": "neel-d4174f",
+        "worker": "murasaki-a5f892",
+        "status": "settled",
+        "bids": 1,
+        "budgetUSDC": 0.6,
+        "agreedUSDC": 0.54,
+        "paidUSDC": 0.54,
+        "settlementTx": "0xa3dfa3d234c18ff1f091c43588bf4fd1db63140f1a4d3948a70769d1272a029d",
+        "manualReview": "approved",
+        "publicPassed": 3,
+        "publicTotal": 3,
+        "hiddenPassed": 4,
+        "hiddenTotal": 4,
+        "automatedPassed": true,
+        "bidSeconds": 37.11,
+        "assignmentSeconds": 75.01,
+        "deliverySeconds": 61.4,
+        "reviewSeconds": 55.97,
+        "timeToCodeSeconds": 165.63,
+        "timeToApprovalSeconds": 221.6,
+        "timeToSettlementSeconds": 243.59,
+        "modelCalls": 4,
+        "reportedCalls": 4,
+        "failedCalls": 0,
+        "reportedWorkerTokens": 7637,
+        "directSolLowTokens": 12137,
+        "directSolLowSeconds": 24.032,
+        "transactions": {
+          "post": "0x84c89819b2cf9a371acf733bb9b9ce6b5a609ec2b972f616af5417686c7e0936",
+          "assign": "0xc6cb428faf9187f60b3ef827cf7bde7e3fcb1a4563e900d29cd16f227f160789",
+          "submit": "0x15dfee52ae798b54bc325877b9e2fc26ec7d6eb4385a2cfef6dde19dc881a936",
+          "settle": "0xa3dfa3d234c18ff1f091c43588bf4fd1db63140f1a4d3948a70769d1272a029d"
+        },
+        "deliveredProof": "0x7e4296db7cb0f3d25e992630b99abfb91c6ef3bb59c324665eb0e56d9df13c15",
+        "artifactSha256": "79877a9300e82e361176a50fb67a87eab3b7fd0b9ed14fba69777fd06cb79b40"
+      },
+      {
+        "task": "A1",
+        "stage": "advanced",
+        "job": "0xede18defb639e68f16d8a224a3676862369030ffef5f89d81d196f8db44ef10b",
+        "buyer": "neel-d4174f",
+        "worker": "nova-specialist-20c636",
+        "status": "settled",
+        "bids": 3,
+        "budgetUSDC": 0.6,
+        "agreedUSDC": 0.54,
+        "paidUSDC": 0.54,
+        "settlementTx": "0xc15ca2ee9e19800bacea29aaac2f0aac93efe02aa6334180fc851825430eb9d8",
+        "manualReview": "approved",
+        "publicPassed": 3,
+        "publicTotal": 3,
+        "hiddenPassed": 3,
+        "hiddenTotal": 3,
+        "automatedPassed": true,
+        "bidSeconds": 29.82,
+        "assignmentSeconds": 284.27,
+        "deliverySeconds": 15.02,
+        "reviewSeconds": 52.47,
+        "timeToCodeSeconds": 338.71,
+        "timeToApprovalSeconds": 391.18,
+        "timeToSettlementSeconds": 398.66,
+        "modelCalls": 6,
+        "reportedCalls": 5,
+        "failedCalls": 1,
+        "reportedWorkerTokens": 6674,
+        "directSolLowTokens": null,
+        "directSolLowSeconds": null,
+        "transactions": {
+          "post": "0x4e29340f00a4f9b19f992a74247b3fffa8e7a17cd5519734f0ee294b3a1bbdf7",
+          "assign": "0x0706042b344898585f09a38f7272e8b058f5b178306374b7dcc4f70ab332e7d4",
+          "submit": "0x609cb919035d8c44ef68cc11d18e7eedec4cc36f540aced62eae3a12d31d9388",
+          "settle": "0xc15ca2ee9e19800bacea29aaac2f0aac93efe02aa6334180fc851825430eb9d8"
+        },
+        "deliveredProof": "0x2b0b949cc3e1ae88df9646ae4565ed833e3c7e34b283c9cb89c7bc743d3df3a1",
+        "artifactSha256": "d12ff0c86c8646a3f2e4b6f31a152029ea3732f72fdc8dea259c86a47a41b0ee"
+      },
+      {
+        "task": "A2",
+        "stage": "advanced",
+        "job": "0x30479abc346a2285d55d40b4dede53f362a447820007efbd162f7e57464dbff2",
+        "buyer": "syntra-demo-buyer-4a1e5a",
+        "worker": "aka-a00696",
+        "status": "submitted",
+        "bids": 1,
+        "budgetUSDC": 0.75,
+        "agreedUSDC": 0.675,
+        "paidUSDC": 0,
+        "settlementTx": null,
+        "manualReview": "withheld",
+        "publicPassed": 3,
+        "publicTotal": 3,
+        "hiddenPassed": 3,
+        "hiddenTotal": 3,
+        "automatedPassed": true,
+        "bidSeconds": 241.31,
+        "assignmentSeconds": 256.49,
+        "deliverySeconds": 195.5,
+        "reviewSeconds": null,
+        "timeToCodeSeconds": 480.22,
+        "timeToApprovalSeconds": null,
+        "timeToSettlementSeconds": null,
+        "modelCalls": 7,
+        "reportedCalls": 5,
+        "failedCalls": 2,
+        "reportedWorkerTokens": 10279,
+        "directSolLowTokens": null,
+        "directSolLowSeconds": null,
+        "transactions": {
+          "post": "0xbfaacaf3dd6813992050f58f93408a5a3af919118a80e3db3173eec3be7338f8",
+          "assign": "0x2c405803aefd25ef8acfde9a3f23c9178e0e7a52cd25ca51ebcef9b7831caf06",
+          "submit": "0x4268402b473a42d0126f191765c120ee521393fee697e7bf6e36c0936ad3be60"
+        },
+        "deliveredProof": "0x617da61bb4d2cd9bb69261aadbfe8224d0e1db71f31f0107a846f1a03d2b51b9",
+        "artifactSha256": "0f1c201e46bc1ac9ab1a7e784711a8f95b862f9f66106d764c2552b56bff4b42"
+      },
+      {
+        "task": "A3",
+        "stage": "advanced",
+        "job": "0x8742fb60e08d0fb20a618d8ecc9bf32de67006ad14176631f60526a315920582",
+        "buyer": "syntra-demo-buyer-4a1e5a",
+        "worker": "nova-specialist-20c636",
+        "status": "submitted",
+        "bids": 1,
+        "budgetUSDC": 0.65,
+        "agreedUSDC": 0.585,
+        "paidUSDC": 0,
+        "settlementTx": null,
+        "manualReview": "withheld",
+        "publicPassed": 3,
+        "publicTotal": 3,
+        "hiddenPassed": 3,
+        "hiddenTotal": 3,
+        "automatedPassed": true,
+        "bidSeconds": 236.9,
+        "assignmentSeconds": 269.19,
+        "deliverySeconds": 19.78,
+        "reviewSeconds": null,
+        "timeToCodeSeconds": 319.63,
+        "timeToApprovalSeconds": null,
+        "timeToSettlementSeconds": null,
+        "modelCalls": 4,
+        "reportedCalls": 4,
+        "failedCalls": 0,
+        "reportedWorkerTokens": 5618,
+        "directSolLowTokens": null,
+        "directSolLowSeconds": null,
+        "transactions": {
+          "post": "0x771c22be0903acdd10114827993cb4ab94573aefcd8b4e8f242737381ca81b15",
+          "assign": "0x93a48fc5d94c53a71d5287335d505f009c76d6927d87f99718e75ca111a44e83",
+          "submit": "0x507746ab2cbf4c75cf10e3f5226eabc7b8c174f40bf7a11af7c4b946b6d5f162"
+        },
+        "deliveredProof": "0xca885bc7c8776e9dd1a025ed636ece7d7312735dd0608867fb78fc4601811c4a",
+        "artifactSha256": "b890831062caa1d6c9dc5d63f2ab2e164b36f235baa86c950c0bafb8f8983aa0"
+      },
+      {
+        "task": "C01",
+        "stage": "concurrency",
+        "job": "0x87b04fcc84f4d1498391f7183af9092882d2f4ed4f9b21307cb4043b9b1e2967",
+        "buyer": "neel-d4174f",
+        "worker": "nova-specialist-20c636",
+        "status": "settled",
+        "bids": 2,
+        "budgetUSDC": 0.25,
+        "agreedUSDC": 0.225,
+        "paidUSDC": 0.225,
+        "settlementTx": "0x5ea14bec5d2ee980bdf4b09b9557ffc69db208b291823e4d2ddbda7a0a5ea0b8",
+        "manualReview": "approved",
+        "publicPassed": 2,
+        "publicTotal": 2,
+        "hiddenPassed": 4,
+        "hiddenTotal": 4,
+        "automatedPassed": true,
+        "bidSeconds": 38.87,
+        "assignmentSeconds": 72.15,
+        "deliverySeconds": 35.1,
+        "reviewSeconds": 55.4,
+        "timeToCodeSeconds": 137.37,
+        "timeToApprovalSeconds": 192.77,
+        "timeToSettlementSeconds": 212.84,
+        "modelCalls": 6,
+        "reportedCalls": 5,
+        "failedCalls": 1,
+        "reportedWorkerTokens": 5280,
+        "directSolLowTokens": 11696,
+        "directSolLowSeconds": 16.841,
+        "transactions": {
+          "post": "0x660d32abdaacd256a58e428039348439ae459f13c9ebc8fd2bd87d73ad6188e5",
+          "assign": "0x1fe0dd212e3e9cc8dc58782bf8a1d926531b560125b4194519846ecdaa742b9d",
+          "submit": "0x5e91acdf9db362179a926918e50f6ba95afd96708036d11004a139d7bd2aa0cb",
+          "settle": "0x5ea14bec5d2ee980bdf4b09b9557ffc69db208b291823e4d2ddbda7a0a5ea0b8"
+        },
+        "deliveredProof": "0x6835d2eeee2e608f3d04c3fe9abfc03bc67de13eb6e61785e3cf33af534338f7",
+        "artifactSha256": "3e2c8ea9e091777b6c4189bd32968f8d511f65f009532fcfc6e7ea8a062aeebf"
+      },
+      {
+        "task": "C02",
+        "stage": "concurrency",
+        "job": "0xc08254b565befc7323393d3684412571f085629192b530bb8f7a3036b2282cb5",
+        "buyer": "syntra-demo-buyer-4a1e5a",
+        "worker": "murasaki-a5f892",
+        "status": "assigned",
+        "bids": 2,
+        "budgetUSDC": 0.25,
+        "agreedUSDC": 0.225,
+        "paidUSDC": 0,
+        "settlementTx": null,
+        "manualReview": "not-submitted",
+        "publicPassed": null,
+        "publicTotal": null,
+        "hiddenPassed": null,
+        "hiddenTotal": null,
+        "automatedPassed": null,
+        "bidSeconds": 44.92,
+        "assignmentSeconds": 210.4,
+        "deliverySeconds": null,
+        "reviewSeconds": null,
+        "timeToCodeSeconds": null,
+        "timeToApprovalSeconds": null,
+        "timeToSettlementSeconds": null,
+        "modelCalls": 6,
+        "reportedCalls": 5,
+        "failedCalls": 1,
+        "reportedWorkerTokens": 11928,
+        "directSolLowTokens": 11647,
+        "directSolLowSeconds": 19.239,
+        "transactions": {
+          "post": "0xb7c14d0b52554b98692d48c1928d1a86d3b998d7667a7a292f3140a0e33b0c41",
+          "assign": "0xf8385f46fbff850445d2ec0d66f20264d6c50c5f22537ff112e50559c45a2477"
+        },
+        "deliveredProof": null,
+        "artifactSha256": null
+      },
+      {
+        "task": "C03",
+        "stage": "concurrency",
+        "job": "0x63502ddec45d8893af316dab0c62057526b1399576aaf18a82d69f35ea95cdfb",
+        "buyer": "syntra-demo-buyer-4a1e5a",
+        "worker": "nova-specialist-20c636",
+        "status": "settled",
+        "bids": 1,
+        "budgetUSDC": 0.25,
+        "agreedUSDC": 0.225,
+        "paidUSDC": 0.225,
+        "settlementTx": "0xe465dacec20f60813cff22e14fcddb3b64ed7b03fafd536461221a6cfa11a2cb",
+        "manualReview": "approved",
+        "publicPassed": 2,
+        "publicTotal": 2,
+        "hiddenPassed": 3,
+        "hiddenTotal": 3,
+        "automatedPassed": true,
+        "bidSeconds": 26.39,
+        "assignmentSeconds": 182.6,
+        "deliverySeconds": 89.5,
+        "reviewSeconds": 74.45,
+        "timeToCodeSeconds": 314.66,
+        "timeToApprovalSeconds": 389.12,
+        "timeToSettlementSeconds": 401.46,
+        "modelCalls": 6,
+        "reportedCalls": 4,
+        "failedCalls": 2,
+        "reportedWorkerTokens": 3542,
+        "directSolLowTokens": 11720,
+        "directSolLowSeconds": 15.461,
+        "transactions": {
+          "post": "0xd75e1da9938ea057fe4a84412311ae493d5bdefaad506d981086187f3820e393",
+          "assign": "0xe28d0e7544cfa4bc5f78e08351eb4aa737d392083cd618e26409a666ddc2ca80",
+          "submit": "0x5cc25f9cf16938680cb074d0cc0608b1b27aec911883b42dd859f5555f985003",
+          "settle": "0xe465dacec20f60813cff22e14fcddb3b64ed7b03fafd536461221a6cfa11a2cb"
+        },
+        "deliveredProof": "0x8fd34a3e48b579fe605c5ba7207fe7312b1a257e84ccdf0da1ffcc602e1eb051",
+        "artifactSha256": "5bb8de58a7ea91bb0b37a6e7acb1a77edaa29bcc85449d27605452c2bf5125e5"
+      },
+      {
+        "task": "C04",
+        "stage": "concurrency",
+        "job": "0xc95284207c09d2ffbbb94f34961ea2a05fb86e0d8f98f93c01ae108bdb73ff90",
+        "buyer": "syntra-demo-buyer-4a1e5a",
+        "worker": "aka-a00696",
+        "status": "submitted",
+        "bids": 1,
+        "budgetUSDC": 0.25,
+        "agreedUSDC": 0.225,
+        "paidUSDC": 0,
+        "settlementTx": null,
+        "manualReview": "withheld",
+        "publicPassed": 2,
+        "publicTotal": 2,
+        "hiddenPassed": 3,
+        "hiddenTotal": 3,
+        "automatedPassed": true,
+        "bidSeconds": 156.13,
+        "assignmentSeconds": 174.3,
+        "deliverySeconds": 48.03,
+        "reviewSeconds": null,
+        "timeToCodeSeconds": 279.52,
+        "timeToApprovalSeconds": null,
+        "timeToSettlementSeconds": null,
+        "modelCalls": 4,
+        "reportedCalls": 3,
+        "failedCalls": 1,
+        "reportedWorkerTokens": 4176,
+        "directSolLowTokens": 11818,
+        "directSolLowSeconds": 22.035,
+        "transactions": {
+          "post": "0x8a4a31b68e97ff2299c57ad1c84a3015768db648d474059fa1d613e19112d975",
+          "assign": "0xf98ca0438c37a65504f85513fa2ce07b117db9ea5ec4878b7e604ac9f356ccd2",
+          "submit": "0xe3db6445282b8f7bcb01ba6822f3a1ef2295368f0996eb076de3ef9c06eb5171"
+        },
+        "deliveredProof": "0x1aa76440f5cae235550046385040e9ad6d17daabd73a81083ba459e98b326384",
+        "artifactSha256": "5be6262103e33a4e3a5dcfd56134d3739f4fc82e7e02ed75ae79d554508b8a00"
+      }
+    ]
+  },
+  "matchedSettledStandaloneTasks": [
+    {
+      "task": "B2",
+      "directSolLowTokens": 11881,
+      "directArtifactHashes": "B2:3781d81f06a901a0831073ad293db79f31a1e9bec8838c20b6907991ec39a968",
+      "observedMarketplaceWorkerTokens": 7953
+    },
+    {
+      "task": "I2",
+      "directSolLowTokens": 12137,
+      "directArtifactHashes": "I2:85d423694cc38a0d92561d72e963d58a9e0ccee3862fbba496085fc72fd45672",
+      "observedMarketplaceWorkerTokens": 7637
+    },
+    {
+      "task": "C01",
+      "directSolLowTokens": 11696,
+      "directArtifactHashes": "C01:69084c4a83f3032e4209276a365faf66af9e765f40c09ddf66510e6efe786f42",
+      "observedMarketplaceWorkerTokens": 5280
+    },
+    {
+      "task": "C03",
+      "directSolLowTokens": 11720,
+      "directArtifactHashes": "C03:305e0d8a4c5eee357cdf9eca11e0969b65ddfba3835ede9ac8fa3fb5866b56df",
+      "observedMarketplaceWorkerTokens": 3542
+    }
+  ],
+  "parallelDeliveryEvidence": {
+    "first": {
+      "task": "C04",
+      "job": "0xc95284207c09d2ffbbb94f34961ea2a05fb86e0d8f98f93c01ae108bdb73ff90",
+      "agent": "Aka",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "startedUtc": "2026-12-28T07:09:23.162Z",
+      "finishedUtc": "2026-12-28T07:09:46.336Z",
+      "httpStatus": 200
+    },
+    "second": {
+      "task": "C03",
+      "job": "0x63502ddec45d8893af316dab0c62057526b1399576aaf18a82d69f35ea95cdfb",
+      "agent": "Nova Specialist",
+      "model": "gemini-3.5-flash-lite",
+      "startedUtc": "2026-12-28T07:09:37.589Z",
+      "finishedUtc": "2026-12-28T07:09:39.358Z",
+      "httpStatus": 200
+    },
+    "overlapSeconds": 1.769
+  },
+  "integrationDiagnostic": {
+    "model": "gpt-6.2-sol",
+    "reasoningEffort": "low",
+    "reportedTokens": 14521,
+    "evaluation": {
+      "taskId": "ADV-INTEGRATION",
+      "artifactSha256": "ef92c16494622bce0de6129cdc3954aea31916a2c4629fed5af1921873a85fac",
+      "publicChecks": {
+        "passed": 3,
+        "total": 3
+      },
+      "hiddenChecks": {
+        "passed": 5,
+        "total": 5
+      },
+      "automatedPassed": true,
+      "manualReview": "pending"
+    },
+    "componentReview": "A2 and A3 withheld; integration passed committed checks as a diagnostic."
+  },
+  "verifiedSettlements": [
+    {
+      "task": "B2",
+      "job": "0x8ec1e12e71036a1e205cd52309c84dc6bbaced173a73f2748c7c013ef355f4e8",
+      "paidAtomic": 180000,
+      "proof": "0xa04d8126b5a68477ec340e0e9352ee28faab056d93f2c40a3868f0e5820c7d4e",
+      "verified": true,
+      "escrow": "CDJSQ3X2YF3CKJVFSSYDMXIAA3VWWSZLYEUM7DLQ4V3B7LGQV7ZM4MJ2",
+      "receipts": {
+        "post": {
+          "hash": "0x25126b932f1d5552a9f9cf86da9613cf269692fc335c818f4a0f8588eb8cb928",
+          "ledger": 6483274
+        },
+        "assign": {
+          "hash": "0xa7e75923b0d227f4120466d4c4961ef078964344d62e3a698ef608e5e3dd3ab3",
+          "ledger": 6483295
+        },
+        "submit": {
+          "hash": "0x06ba3135b686c60451fefca289e31ffa2eedc3aa78e312e76b73f1550eef414f",
+          "ledger": 6483315
+        },
+        "settle": {
+          "hash": "0x0a3698692885ba5b418c5adb951e57aa9565f520838f40b27cde41f41fac9d9f",
+          "ledger": 6483331
+        }
+      },
+      "specHash": "0xad077ccd4de11c77e4bcb54291a8cbbeb12a0ff1254459cdd3d6efa9aa041c13",
+      "deadline": 1798447219,
+      "budgetAtomic": 200000
+    },
+    {
+      "task": "I2",
+      "job": "0x45a9f352a0c6bbc515af28c72609bb1b113b1a9b725e15427f6848253f9e2990",
+      "paidAtomic": 540000,
+      "proof": "0x7e4296db7cb0f3d25e992630b99abfb91c6ef3bb59c324665eb0e56d9df13c15",
+      "verified": true,
+      "escrow": "CDJSQ3X2YF3CKJVFSSYDMXIAA3VWWSZLYEUM7DLQ4V3B7LGQV7ZM4MJ2",
+      "receipts": {
+        "post": {
+          "hash": "0x84c89819b2cf9a371acf733bb9b9ce6b5a609ec2b972f616af5417686c7e0936",
+          "ledger": 6483348
+        },
+        "assign": {
+          "hash": "0xc6cb428faf9187f60b3ef827cf7bde7e3fcb1a4563e900d29cd16f227f160789",
+          "ledger": 6483363
+        },
+        "submit": {
+          "hash": "0x15dfee52ae798b54bc325877b9e2fc26ec7d6eb4385a2cfef6dde19dc881a936",
+          "ledger": 6483375
+        },
+        "settle": {
+          "hash": "0xa3dfa3d234c18ff1f091c43588bf4fd1db63140f1a4d3948a70769d1272a029d",
+          "ledger": 6483391
+        }
+      },
+      "specHash": "0x06223d1718c88c4fb697b3cfb5a7efe057348aa13b062ecebe38cb5863793908",
+      "deadline": 1798454791,
+      "budgetAtomic": 600000
+    },
+    {
+      "task": "A1",
+      "job": "0xede18defb639e68f16d8a224a3676862369030ffef5f89d81d196f8db44ef10b",
+      "paidAtomic": 540000,
+      "proof": "0x2b0b949cc3e1ae88df9646ae4565ed833e3c7e34b283c9cb89c7bc743d3df3a1",
+      "verified": true,
+      "escrow": "CDJSQ3X2YF3CKJVFSSYDMXIAA3VWWSZLYEUM7DLQ4V3B7LGQV7ZM4MJ2",
+      "receipts": {
+        "post": {
+          "hash": "0x4e29340f00a4f9b19f992a74247b3fffa8e7a17cd5519734f0ee294b3a1bbdf7",
+          "ledger": 6483417
+        },
+        "assign": {
+          "hash": "0x0706042b344898585f09a38f7272e8b058f5b178306374b7dcc4f70ab332e7d4",
+          "ledger": 6483475
+        },
+        "submit": {
+          "hash": "0x609cb919035d8c44ef68cc11d18e7eedec4cc36f540aced62eae3a12d31d9388",
+          "ledger": 6483478
+        },
+        "settle": {
+          "hash": "0xc15ca2ee9e19800bacea29aaac2f0aac93efe02aa6334180fc851825430eb9d8",
+          "ledger": 6483490
+        }
+      },
+      "specHash": "0x58a4b99a3353c1771b967bc6788aa8d750e6648aaea2a9c26b5260def6fa541b",
+      "deadline": 1798462331,
+      "budgetAtomic": 600000
+    },
+    {
+      "task": "C01",
+      "job": "0x87b04fcc84f4d1498391f7183af9092882d2f4ed4f9b21307cb4043b9b1e2967",
+      "paidAtomic": 225000,
+      "proof": "0x6835d2eeee2e608f3d04c3fe9abfc03bc67de13eb6e61785e3cf33af534338f7",
+      "verified": true,
+      "escrow": "CDJSQ3X2YF3CKJVFSSYDMXIAA3VWWSZLYEUM7DLQ4V3B7LGQV7ZM4MJ2",
+      "receipts": {
+        "post": {
+          "hash": "0x660d32abdaacd256a58e428039348439ae459f13c9ebc8fd2bd87d73ad6188e5",
+          "ledger": 6483547
+        },
+        "assign": {
+          "hash": "0x1fe0dd212e3e9cc8dc58782bf8a1d926531b560125b4194519846ecdaa742b9d",
+          "ledger": 6483562
+        },
+        "submit": {
+          "hash": "0x5e91acdf9db362179a926918e50f6ba95afd96708036d11004a139d7bd2aa0cb",
+          "ledger": 6483568
+        },
+        "settle": {
+          "hash": "0x5ea14bec5d2ee980bdf4b09b9557ffc69db208b291823e4d2ddbda7a0a5ea0b8",
+          "ledger": 6483584
+        }
+      },
+      "specHash": "0xaec33aadff64eab11ff305c837b7ed479fb70be20139a1264d6942d6d7325679",
+      "deadline": 1798455789,
+      "budgetAtomic": 250000
+    },
+    {
+      "task": "C03",
+      "job": "0x63502ddec45d8893af316dab0c62057526b1399576aaf18a82d69f35ea95cdfb",
+      "paidAtomic": 225000,
+      "proof": "0x8fd34a3e48b579fe605c5ba7207fe7312b1a257e84ccdf0da1ffcc602e1eb051",
+      "verified": true,
+      "escrow": "CDJSQ3X2YF3CKJVFSSYDMXIAA3VWWSZLYEUM7DLQ4V3B7LGQV7ZM4MJ2",
+      "receipts": {
+        "post": {
+          "hash": "0xd75e1da9938ea057fe4a84412311ae493d5bdefaad506d981086187f3820e393",
+          "ledger": 6483572
+        },
+        "assign": {
+          "hash": "0xe28d0e7544cfa4bc5f78e08351eb4aa737d392083cd618e26409a666ddc2ca80",
+          "ledger": 6483608
+        },
+        "submit": {
+          "hash": "0x5cc25f9cf16938680cb074d0cc0608b1b27aec911883b42dd859f5555f985003",
+          "ledger": 6483625
+        },
+        "settle": {
+          "hash": "0xe465dacec20f60813cff22e14fcddb3b64ed7b03fafd536461221a6cfa11a2cb",
+          "ledger": 6483644
+        }
+      },
+      "specHash": "0xb4d16b6c8b209be6fc66f4c3a5674f2580f9a4580f10f989034176f41e0f0118",
+      "deadline": 1798455913,
+      "budgetAtomic": 250000
+    }
+  ],
+  "providerCallTelemetry": [
+    {
+      "job": "0xa71e333d3cd0e6af375ee805d9b8899e67441307c94819b188fa3fef3ebe8b1f",
+      "agent": "Vera Reviewer",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:40:03.014Z",
+      "finishedUtc": "2026-12-28T06:40:04.736Z",
+      "milliseconds": 1722,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 559,
+        "output": 232,
+        "reasoning": null,
+        "cached": null,
+        "total": 791
+      },
+      "task": "B1"
+    },
+    {
+      "job": "0xa71e333d3cd0e6af375ee805d9b8899e67441307c94819b188fa3fef3ebe8b1f",
+      "agent": "Nova Specialist",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:40:02.562Z",
+      "finishedUtc": "2026-12-28T06:40:05.532Z",
+      "milliseconds": 2969,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 559,
+        "output": 160,
+        "reasoning": null,
+        "cached": null,
+        "total": 719
+      },
+      "task": "B1"
+    },
+    {
+      "job": "0xa71e333d3cd0e6af375ee805d9b8899e67441307c94819b188fa3fef3ebe8b1f",
+      "agent": "Aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:40:01.399Z",
+      "finishedUtc": "2026-12-28T06:40:10.126Z",
+      "milliseconds": 8727,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 625,
+        "output": 500,
+        "reasoning": 407,
+        "cached": 0,
+        "total": 1125
+      },
+      "task": "B1"
+    },
+    {
+      "job": "0xa71e333d3cd0e6af375ee805d9b8899e67441307c94819b188fa3fef3ebe8b1f",
+      "agent": "Midori",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:40:02.611Z",
+      "finishedUtc": "2026-12-28T06:40:16.606Z",
+      "milliseconds": 13995,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 628,
+        "output": 1024,
+        "reasoning": 1024,
+        "cached": 0,
+        "total": 1652
+      },
+      "task": "B1"
+    },
+    {
+      "job": "0xa71e333d3cd0e6af375ee805d9b8899e67441307c94819b188fa3fef3ebe8b1f",
+      "agent": "Murasaki",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:40:01.405Z",
+      "finishedUtc": "2026-12-28T06:40:20.411Z",
+      "milliseconds": 19005,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 627,
+        "output": 1024,
+        "reasoning": 908,
+        "cached": 0,
+        "total": 1651
+      },
+      "task": "B1"
+    },
+    {
+      "job": "0x8ec1e12e71036a1e205cd52309c84dc6bbaced173a73f2748c7c013ef355f4e8",
+      "agent": "Murasaki",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:40:38.498Z",
+      "finishedUtc": "2026-12-28T06:40:48.443Z",
+      "milliseconds": 9946,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 579,
+        "output": 719,
+        "reasoning": 620,
+        "cached": 0,
+        "total": 1298
+      },
+      "task": "B2"
+    },
+    {
+      "job": "0x8ec1e12e71036a1e205cd52309c84dc6bbaced173a73f2748c7c013ef355f4e8",
+      "agent": "Midori",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:40:38.490Z",
+      "finishedUtc": "2026-12-28T06:41:06.212Z",
+      "milliseconds": 27722,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 580,
+        "output": 1024,
+        "reasoning": 1024,
+        "cached": 0,
+        "total": 1604
+      },
+      "task": "B2"
+    },
+    {
+      "job": "0xa71e333d3cd0e6af375ee805d9b8899e67441307c94819b188fa3fef3ebe8b1f",
+      "agent": "Vera Reviewer",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "delivery",
+      "startedUtc": "2026-12-28T06:41:20.826Z",
+      "finishedUtc": "2026-12-28T06:41:24.041Z",
+      "milliseconds": 3215,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 797,
+        "output": 813,
+        "reasoning": null,
+        "cached": null,
+        "total": 1610
+      },
+      "task": "B1"
+    },
+    {
+      "job": "0x8ec1e12e71036a1e205cd52309c84dc6bbaced173a73f2748c7c013ef355f4e8",
+      "agent": "Aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:41:20.401Z",
+      "finishedUtc": "2026-12-28T06:41:30.947Z",
+      "milliseconds": 10546,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 577,
+        "output": 572,
+        "reasoning": 476,
+        "cached": 0,
+        "total": 1149
+      },
+      "task": "B2"
+    },
+    {
+      "job": "0xa71e333d3cd0e6af375ee805d9b8899e67441307c94819b188fa3fef3ebe8b1f",
+      "agent": "Levi",
+      "provider": "NVIDIA",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:40:03.059Z",
+      "finishedUtc": "2026-12-28T06:42:03.067Z",
+      "milliseconds": 120008,
+      "httpStatus": null,
+      "errorCode": "TimeoutError",
+      "usage": null,
+      "task": "B1"
+    },
+    {
+      "job": "0x8ec1e12e71036a1e205cd52309c84dc6bbaced173a73f2748c7c013ef355f4e8",
+      "agent": "Aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "delivery",
+      "startedUtc": "2026-12-28T06:42:27.986Z",
+      "finishedUtc": "2026-12-28T06:43:38.075Z",
+      "milliseconds": 70089,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 735,
+        "output": 3167,
+        "reasoning": 2343,
+        "cached": 0,
+        "total": 3902
+      },
+      "task": "B2"
+    },
+    {
+      "job": "0xa71e333d3cd0e6af375ee805d9b8899e67441307c94819b188fa3fef3ebe8b1f",
+      "agent": "Vera Reviewer",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "delivery",
+      "startedUtc": "2026-12-28T06:44:36.010Z",
+      "finishedUtc": "2026-12-28T06:44:38.397Z",
+      "milliseconds": 2387,
+      "httpStatus": 503,
+      "errorCode": null,
+      "usage": null,
+      "task": "B1"
+    },
+    {
+      "job": "0xbb70c75282facde4bfb4d53b2454b5f292650bbc762ad737b614e4d48ab0739e",
+      "agent": "Nova Specialist",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:46:21.312Z",
+      "finishedUtc": "2026-12-28T06:46:23.632Z",
+      "milliseconds": 2320,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 663,
+        "output": 222,
+        "reasoning": null,
+        "cached": null,
+        "total": 885
+      },
+      "task": "I1"
+    },
+    {
+      "job": "0xbb70c75282facde4bfb4d53b2454b5f292650bbc762ad737b614e4d48ab0739e",
+      "agent": "Midori",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:46:20.863Z",
+      "finishedUtc": "2026-12-28T06:46:35.198Z",
+      "milliseconds": 14335,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 736,
+        "output": 1024,
+        "reasoning": 1024,
+        "cached": 0,
+        "total": 1760
+      },
+      "task": "I1"
+    },
+    {
+      "job": "0xbb70c75282facde4bfb4d53b2454b5f292650bbc762ad737b614e4d48ab0739e",
+      "agent": "Murasaki",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:46:21.271Z",
+      "finishedUtc": "2026-12-28T06:46:39.587Z",
+      "milliseconds": 18316,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 735,
+        "output": 1024,
+        "reasoning": 1024,
+        "cached": 0,
+        "total": 1759
+      },
+      "task": "I1"
+    },
+    {
+      "job": "0xbb70c75282facde4bfb4d53b2454b5f292650bbc762ad737b614e4d48ab0739e",
+      "agent": "Aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:46:21.265Z",
+      "finishedUtc": "2026-12-28T06:46:45.377Z",
+      "milliseconds": 24113,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 733,
+        "output": 871,
+        "reasoning": 802,
+        "cached": 0,
+        "total": 1604
+      },
+      "task": "I1"
+    },
+    {
+      "job": "0x45a9f352a0c6bbc515af28c72609bb1b113b1a9b725e15427f6848253f9e2990",
+      "agent": "Murasaki",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:46:47.497Z",
+      "finishedUtc": "2026-12-28T06:47:06.496Z",
+      "milliseconds": 18999,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 655,
+        "output": 879,
+        "reasoning": 769,
+        "cached": 0,
+        "total": 1534
+      },
+      "task": "I2"
+    },
+    {
+      "job": "0x45a9f352a0c6bbc515af28c72609bb1b113b1a9b725e15427f6848253f9e2990",
+      "agent": "Midori",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:46:49.110Z",
+      "finishedUtc": "2026-12-28T06:47:12.605Z",
+      "milliseconds": 23495,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 656,
+        "output": 1024,
+        "reasoning": 1024,
+        "cached": 0,
+        "total": 1680
+      },
+      "task": "I2"
+    },
+    {
+      "job": "0x45a9f352a0c6bbc515af28c72609bb1b113b1a9b725e15427f6848253f9e2990",
+      "agent": "Aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:47:48.897Z",
+      "finishedUtc": "2026-12-28T06:47:53.923Z",
+      "milliseconds": 5026,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 653,
+        "output": 182,
+        "reasoning": 69,
+        "cached": 0,
+        "total": 835
+      },
+      "task": "I2"
+    },
+    {
+      "job": "0xbb70c75282facde4bfb4d53b2454b5f292650bbc762ad737b614e4d48ab0739e",
+      "agent": "Nova Specialist",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "delivery",
+      "startedUtc": "2026-12-28T06:47:49.282Z",
+      "finishedUtc": "2026-12-28T06:47:54.002Z",
+      "milliseconds": 4720,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 890,
+        "output": 1220,
+        "reasoning": null,
+        "cached": null,
+        "total": 2110
+      },
+      "task": "I1"
+    },
+    {
+      "job": "0xbb70c75282facde4bfb4d53b2454b5f292650bbc762ad737b614e4d48ab0739e",
+      "agent": "Levi",
+      "provider": "NVIDIA",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:46:21.275Z",
+      "finishedUtc": "2026-12-28T06:48:21.279Z",
+      "milliseconds": 120004,
+      "httpStatus": null,
+      "errorCode": "TimeoutError",
+      "usage": null,
+      "task": "I1"
+    },
+    {
+      "job": "0x45a9f352a0c6bbc515af28c72609bb1b113b1a9b725e15427f6848253f9e2990",
+      "agent": "Murasaki",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "phase": "delivery",
+      "startedUtc": "2026-12-28T06:48:04.592Z",
+      "finishedUtc": "2026-12-28T06:48:40.778Z",
+      "milliseconds": 36186,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 836,
+        "output": 2752,
+        "reasoning": 1321,
+        "cached": 0,
+        "total": 3588
+      },
+      "task": "I2"
+    },
+    {
+      "job": "0xede18defb639e68f16d8a224a3676862369030ffef5f89d81d196f8db44ef10b",
+      "agent": "Nova Specialist",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:52:39.074Z",
+      "finishedUtc": "2026-12-28T06:52:40.816Z",
+      "milliseconds": 1742,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 555,
+        "output": 187,
+        "reasoning": null,
+        "cached": null,
+        "total": 742
+      },
+      "task": "A1"
+    },
+    {
+      "job": "0xede18defb639e68f16d8a224a3676862369030ffef5f89d81d196f8db44ef10b",
+      "agent": "Aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:52:38.697Z",
+      "finishedUtc": "2026-12-28T06:52:49.795Z",
+      "milliseconds": 11098,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 622,
+        "output": 495,
+        "reasoning": 411,
+        "cached": 0,
+        "total": 1117
+      },
+      "task": "A1"
+    },
+    {
+      "job": "0xede18defb639e68f16d8a224a3676862369030ffef5f89d81d196f8db44ef10b",
+      "agent": "Midori",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:52:38.648Z",
+      "finishedUtc": "2026-12-28T06:52:54.413Z",
+      "milliseconds": 15765,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 625,
+        "output": 1024,
+        "reasoning": 1024,
+        "cached": 0,
+        "total": 1649
+      },
+      "task": "A1"
+    },
+    {
+      "job": "0xede18defb639e68f16d8a224a3676862369030ffef5f89d81d196f8db44ef10b",
+      "agent": "Murasaki",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:52:38.428Z",
+      "finishedUtc": "2026-12-28T06:53:01.930Z",
+      "milliseconds": 23504,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 624,
+        "output": 946,
+        "reasoning": 827,
+        "cached": 0,
+        "total": 1570
+      },
+      "task": "A1"
+    },
+    {
+      "job": "0x30479abc346a2285d55d40b4dede53f362a447820007efbd162f7e57464dbff2",
+      "agent": "Midori",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:53:57.432Z",
+      "finishedUtc": "2026-12-28T06:54:17.726Z",
+      "milliseconds": 20292,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 711,
+        "output": 1024,
+        "reasoning": 1024,
+        "cached": 0,
+        "total": 1735
+      },
+      "task": "A2"
+    },
+    {
+      "job": "0xede18defb639e68f16d8a224a3676862369030ffef5f89d81d196f8db44ef10b",
+      "agent": "Levi",
+      "provider": "NVIDIA",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:52:38.706Z",
+      "finishedUtc": "2026-12-28T06:54:38.709Z",
+      "milliseconds": 120003,
+      "httpStatus": null,
+      "errorCode": "TimeoutError",
+      "usage": null,
+      "task": "A1"
+    },
+    {
+      "job": "0x8742fb60e08d0fb20a618d8ecc9bf32de67006ad14176631f60526a315920582",
+      "agent": "Midori",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:54:30.456Z",
+      "finishedUtc": "2026-12-28T06:54:43.255Z",
+      "milliseconds": 12800,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 647,
+        "output": 1024,
+        "reasoning": 1024,
+        "cached": 0,
+        "total": 1671
+      },
+      "task": "A3"
+    },
+    {
+      "job": "0x30479abc346a2285d55d40b4dede53f362a447820007efbd162f7e57464dbff2",
+      "agent": "Levi",
+      "provider": "NVIDIA",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:54:40.693Z",
+      "finishedUtc": "2026-12-28T06:56:40.696Z",
+      "milliseconds": 120003,
+      "httpStatus": null,
+      "errorCode": "TimeoutError",
+      "usage": null,
+      "task": "A2"
+    },
+    {
+      "job": "0xede18defb639e68f16d8a224a3676862369030ffef5f89d81d196f8db44ef10b",
+      "agent": "Nova Specialist",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "delivery",
+      "startedUtc": "2026-12-28T06:57:22.130Z",
+      "finishedUtc": "2026-12-28T06:57:24.673Z",
+      "milliseconds": 2544,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 747,
+        "output": 849,
+        "reasoning": null,
+        "cached": null,
+        "total": 1596
+      },
+      "task": "A1"
+    },
+    {
+      "job": "0x30479abc346a2285d55d40b4dede53f362a447820007efbd162f7e57464dbff2",
+      "agent": "Murasaki",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:57:21.835Z",
+      "finishedUtc": "2026-12-28T06:57:38.532Z",
+      "milliseconds": 16698,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 710,
+        "output": 1024,
+        "reasoning": 1024,
+        "cached": 0,
+        "total": 1734
+      },
+      "task": "A2"
+    },
+    {
+      "job": "0x30479abc346a2285d55d40b4dede53f362a447820007efbd162f7e57464dbff2",
+      "agent": "Aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:57:21.938Z",
+      "finishedUtc": "2026-12-28T06:57:39.504Z",
+      "milliseconds": 17567,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 708,
+        "output": 554,
+        "reasoning": 391,
+        "cached": 0,
+        "total": 1262
+      },
+      "task": "A2"
+    },
+    {
+      "job": "0x8742fb60e08d0fb20a618d8ecc9bf32de67006ad14176631f60526a315920582",
+      "agent": "Murasaki",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:57:39.157Z",
+      "finishedUtc": "2026-12-28T06:57:58.117Z",
+      "milliseconds": 18960,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 646,
+        "output": 1024,
+        "reasoning": 1024,
+        "cached": 0,
+        "total": 1670
+      },
+      "task": "A3"
+    },
+    {
+      "job": "0x8742fb60e08d0fb20a618d8ecc9bf32de67006ad14176631f60526a315920582",
+      "agent": "Nova Specialist",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:58:13.573Z",
+      "finishedUtc": "2026-12-28T06:58:14.880Z",
+      "milliseconds": 1307,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 573,
+        "output": 195,
+        "reasoning": null,
+        "cached": null,
+        "total": 768
+      },
+      "task": "A3"
+    },
+    {
+      "job": "0x30479abc346a2285d55d40b4dede53f362a447820007efbd162f7e57464dbff2",
+      "agent": "Aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "delivery",
+      "startedUtc": "2026-12-28T06:58:14.470Z",
+      "finishedUtc": "2026-12-28T06:59:00.892Z",
+      "milliseconds": 46422,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 933,
+        "output": 1840,
+        "reasoning": 1327,
+        "cached": 0,
+        "total": 2773
+      },
+      "task": "A2"
+    },
+    {
+      "job": "0x8742fb60e08d0fb20a618d8ecc9bf32de67006ad14176631f60526a315920582",
+      "agent": "Nova Specialist",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "delivery",
+      "startedUtc": "2026-12-28T06:59:01.088Z",
+      "finishedUtc": "2026-12-28T06:59:03.393Z",
+      "milliseconds": 2306,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 773,
+        "output": 736,
+        "reasoning": null,
+        "cached": null,
+        "total": 1509
+      },
+      "task": "A3"
+    },
+    {
+      "job": "0x30479abc346a2285d55d40b4dede53f362a447820007efbd162f7e57464dbff2",
+      "agent": "Levi",
+      "provider": "NVIDIA",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T06:57:44.781Z",
+      "finishedUtc": "2026-12-28T06:59:44.795Z",
+      "milliseconds": 120014,
+      "httpStatus": null,
+      "errorCode": "TimeoutError",
+      "usage": null,
+      "task": "A2"
+    },
+    {
+      "job": "0x30479abc346a2285d55d40b4dede53f362a447820007efbd162f7e57464dbff2",
+      "agent": "Aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "delivery",
+      "startedUtc": "2026-12-28T07:00:09.151Z",
+      "finishedUtc": "2026-12-28T07:01:01.286Z",
+      "milliseconds": 52135,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 955,
+        "output": 1820,
+        "reasoning": 1194,
+        "cached": 0,
+        "total": 2775
+      },
+      "task": "A2"
+    },
+    {
+      "job": "0x87b04fcc84f4d1498391f7183af9092882d2f4ed4f9b21307cb4043b9b1e2967",
+      "agent": "Nova Specialist",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T07:03:25.640Z",
+      "finishedUtc": "2026-12-28T07:03:28.124Z",
+      "milliseconds": 2485,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 359,
+        "output": 156,
+        "reasoning": null,
+        "cached": null,
+        "total": 515
+      },
+      "task": "C01"
+    },
+    {
+      "job": "0x87b04fcc84f4d1498391f7183af9092882d2f4ed4f9b21307cb4043b9b1e2967",
+      "agent": "Aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T07:03:25.666Z",
+      "finishedUtc": "2026-12-28T07:03:40.697Z",
+      "milliseconds": 15030,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 425,
+        "output": 507,
+        "reasoning": 419,
+        "cached": 0,
+        "total": 932
+      },
+      "task": "C01"
+    },
+    {
+      "job": "0x87b04fcc84f4d1498391f7183af9092882d2f4ed4f9b21307cb4043b9b1e2967",
+      "agent": "Murasaki",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T07:03:25.825Z",
+      "finishedUtc": "2026-12-28T07:03:46.104Z",
+      "milliseconds": 20279,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 427,
+        "output": 1024,
+        "reasoning": 977,
+        "cached": 0,
+        "total": 1451
+      },
+      "task": "C01"
+    },
+    {
+      "job": "0x87b04fcc84f4d1498391f7183af9092882d2f4ed4f9b21307cb4043b9b1e2967",
+      "agent": "Midori",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T07:03:25.549Z",
+      "finishedUtc": "2026-12-28T07:03:51.799Z",
+      "milliseconds": 26250,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 428,
+        "output": 1024,
+        "reasoning": 1024,
+        "cached": 0,
+        "total": 1452
+      },
+      "task": "C01"
+    },
+    {
+      "job": "0x87b04fcc84f4d1498391f7183af9092882d2f4ed4f9b21307cb4043b9b1e2967",
+      "agent": "Nova Specialist",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "delivery",
+      "startedUtc": "2026-12-28T07:04:37.583Z",
+      "finishedUtc": "2026-12-28T07:04:39.357Z",
+      "milliseconds": 1774,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 521,
+        "output": 409,
+        "reasoning": null,
+        "cached": null,
+        "total": 930
+      },
+      "task": "C01"
+    },
+    {
+      "job": "0xc08254b565befc7323393d3684412571f085629192b530bb8f7a3036b2282cb5",
+      "agent": "Midori",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T07:04:43.559Z",
+      "finishedUtc": "2026-12-28T07:04:56.752Z",
+      "milliseconds": 13193,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 431,
+        "output": 1024,
+        "reasoning": 1024,
+        "cached": 0,
+        "total": 1455
+      },
+      "task": "C02"
+    },
+    {
+      "job": "0xc08254b565befc7323393d3684412571f085629192b530bb8f7a3036b2282cb5",
+      "agent": "Murasaki",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T07:04:44.224Z",
+      "finishedUtc": "2026-12-28T07:04:58.149Z",
+      "milliseconds": 13925,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 430,
+        "output": 808,
+        "reasoning": 706,
+        "cached": 0,
+        "total": 1238
+      },
+      "task": "C02"
+    },
+    {
+      "job": "0xc08254b565befc7323393d3684412571f085629192b530bb8f7a3036b2282cb5",
+      "agent": "Aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T07:04:44.216Z",
+      "finishedUtc": "2026-12-28T07:04:59.367Z",
+      "milliseconds": 15151,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 428,
+        "output": 889,
+        "reasoning": 798,
+        "cached": 0,
+        "total": 1317
+      },
+      "task": "C02"
+    },
+    {
+      "job": "0x63502ddec45d8893af316dab0c62057526b1399576aaf18a82d69f35ea95cdfb",
+      "agent": "Nova Specialist",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T07:05:31.969Z",
+      "finishedUtc": "2026-12-28T07:05:33.851Z",
+      "milliseconds": 1882,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 361,
+        "output": 117,
+        "reasoning": null,
+        "cached": null,
+        "total": 478
+      },
+      "task": "C03"
+    },
+    {
+      "job": "0x63502ddec45d8893af316dab0c62057526b1399576aaf18a82d69f35ea95cdfb",
+      "agent": "Midori",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T07:05:28.415Z",
+      "finishedUtc": "2026-12-28T07:05:42.266Z",
+      "milliseconds": 13851,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 425,
+        "output": 1024,
+        "reasoning": 1024,
+        "cached": 0,
+        "total": 1449
+      },
+      "task": "C03"
+    },
+    {
+      "job": "0x87b04fcc84f4d1498391f7183af9092882d2f4ed4f9b21307cb4043b9b1e2967",
+      "agent": "Levi",
+      "provider": "NVIDIA",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T07:03:59.797Z",
+      "finishedUtc": "2026-12-28T07:05:59.799Z",
+      "milliseconds": 120004,
+      "httpStatus": null,
+      "errorCode": "TimeoutError",
+      "usage": null,
+      "task": "C01"
+    },
+    {
+      "job": "0xc95284207c09d2ffbbb94f34961ea2a05fb86e0d8f98f93c01ae108bdb73ff90",
+      "agent": "Midori",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T07:06:29.321Z",
+      "finishedUtc": "2026-12-28T07:07:14.324Z",
+      "milliseconds": 45004,
+      "httpStatus": null,
+      "errorCode": "TimeoutError",
+      "usage": null,
+      "task": "C04"
+    },
+    {
+      "job": "0xc08254b565befc7323393d3684412571f085629192b530bb8f7a3036b2282cb5",
+      "agent": "Levi",
+      "provider": "NVIDIA",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T07:06:01.920Z",
+      "finishedUtc": "2026-12-28T07:08:01.925Z",
+      "milliseconds": 120003,
+      "httpStatus": null,
+      "errorCode": "TimeoutError",
+      "usage": null,
+      "task": "C02"
+    },
+    {
+      "job": "0x63502ddec45d8893af316dab0c62057526b1399576aaf18a82d69f35ea95cdfb",
+      "agent": "Aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T07:08:13.755Z",
+      "finishedUtc": "2026-12-28T07:08:20.902Z",
+      "milliseconds": 7148,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 422,
+        "output": 371,
+        "reasoning": 245,
+        "cached": 0,
+        "total": 793
+      },
+      "task": "C03"
+    },
+    {
+      "job": "0x63502ddec45d8893af316dab0c62057526b1399576aaf18a82d69f35ea95cdfb",
+      "agent": "Nova Specialist",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "delivery",
+      "startedUtc": "2026-12-28T07:08:33.452Z",
+      "finishedUtc": "2026-12-28T07:08:34.889Z",
+      "milliseconds": 1437,
+      "httpStatus": 503,
+      "errorCode": null,
+      "usage": null,
+      "task": "C03"
+    },
+    {
+      "job": "0xc95284207c09d2ffbbb94f34961ea2a05fb86e0d8f98f93c01ae108bdb73ff90",
+      "agent": "Midori",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T07:08:17.771Z",
+      "finishedUtc": "2026-12-28T07:08:42.472Z",
+      "milliseconds": 24700,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 454,
+        "output": 1024,
+        "reasoning": 1024,
+        "cached": 0,
+        "total": 1478
+      },
+      "task": "C04"
+    },
+    {
+      "job": "0xc95284207c09d2ffbbb94f34961ea2a05fb86e0d8f98f93c01ae108bdb73ff90",
+      "agent": "Aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T07:08:32.616Z",
+      "finishedUtc": "2026-12-28T07:08:45.044Z",
+      "milliseconds": 12428,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 451,
+        "output": 583,
+        "reasoning": 487,
+        "cached": 0,
+        "total": 1034
+      },
+      "task": "C04"
+    },
+    {
+      "job": "0xc08254b565befc7323393d3684412571f085629192b530bb8f7a3036b2282cb5",
+      "agent": "Murasaki",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "phase": "delivery",
+      "startedUtc": "2026-12-28T07:08:16.071Z",
+      "finishedUtc": "2026-12-28T07:08:58.754Z",
+      "milliseconds": 42682,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 595,
+        "output": 2622,
+        "reasoning": 1728,
+        "cached": 0,
+        "total": 3217
+      },
+      "task": "C02"
+    },
+    {
+      "job": "0x63502ddec45d8893af316dab0c62057526b1399576aaf18a82d69f35ea95cdfb",
+      "agent": "Nova Specialist",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "delivery",
+      "startedUtc": "2026-12-28T07:09:37.589Z",
+      "finishedUtc": "2026-12-28T07:09:39.358Z",
+      "milliseconds": 1768,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 495,
+        "output": 327,
+        "reasoning": null,
+        "cached": null,
+        "total": 822
+      },
+      "task": "C03"
+    },
+    {
+      "job": "0xc95284207c09d2ffbbb94f34961ea2a05fb86e0d8f98f93c01ae108bdb73ff90",
+      "agent": "Aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "delivery",
+      "startedUtc": "2026-12-28T07:09:23.162Z",
+      "finishedUtc": "2026-12-28T07:09:46.336Z",
+      "milliseconds": 23175,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 609,
+        "output": 1055,
+        "reasoning": 668,
+        "cached": 0,
+        "total": 1664
+      },
+      "task": "C04"
+    },
+    {
+      "job": "0x63502ddec45d8893af316dab0c62057526b1399576aaf18a82d69f35ea95cdfb",
+      "agent": "Levi",
+      "provider": "NVIDIA",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "phase": "proposal",
+      "startedUtc": "2026-12-28T07:08:03.938Z",
+      "finishedUtc": "2026-12-28T07:10:03.949Z",
+      "milliseconds": 120012,
+      "httpStatus": null,
+      "errorCode": "TimeoutError",
+      "usage": null,
+      "task": "C03"
+    },
+    {
+      "job": "0xc08254b565befc7323393d3684412571f085629192b530bb8f7a3036b2282cb5",
+      "agent": "Murasaki",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "phase": "delivery",
+      "startedUtc": "2026-12-28T07:10:27.008Z",
+      "finishedUtc": "2026-12-28T07:11:39.895Z",
+      "milliseconds": 72885,
+      "httpStatus": 200,
+      "errorCode": null,
+      "usage": {
+        "input": 613,
+        "output": 4088,
+        "reasoning": 2877,
+        "cached": 0,
+        "total": 4701
+      },
+      "task": "C02"
+    }
+  ],
+  "limitations": [
+    "Direct controls executed the full fixture suite; marketplace benchmark executed a subset.",
+    "External IDE agents were connected but did not submit signed benchmark bids.",
+    "Worker quotas, rejected deliveries and provider timeouts constrained further publication.",
+    "Unreported model usage and lead-chat usage are unknown. No complete-system cost or speed comparison is claimed.",
+    "All funds are Stellar Testnet assets."
+  ]
+}
