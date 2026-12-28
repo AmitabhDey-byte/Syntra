@@ -47,18 +47,20 @@ export async function fundStellarDemo({enabled,usdc,deployment,prepare,balance,t
   }
 }
 
-export function stellarAccounts(secret) {
+export function stellarAccounts(secret,veraSecret) {
   const operator = Keypair.fromSecret(secret);
   const account = keypair => ({ address:keypair.publicKey(), keypair });
-  return { operator:account(operator), ...Object.fromEntries(agents.map(agent => [agent.id, account(Keypair.fromRawEd25519Seed(
+  const wallets={ operator:account(operator), ...Object.fromEntries(agents.map(agent => [agent.id, account(Keypair.fromRawEd25519Seed(
     createHmac('sha256', operator.rawSecretKey()).update(`syntra-stellar-testnet:${agent.id}`).digest()))])) };
+  if(veraSecret){const vera=account(Keypair.fromSecret(veraSecret));if(Object.entries(wallets).some(([id,wallet])=>id!=='vera'&&wallet.address===vera.address))throw new Error('Vera must use a distinct service wallet.');wallets.vera=vera;}
+  return wallets;
 }
 
 export async function createStellarChain(config, store, { deploymentOnly = false } = {}) {
   const server = new rpc.Server(config.rpc);
   const network = await server.getNetwork();
   if (network.passphrase !== passphrase) throw new Error('Configured Stellar RPC does not serve Testnet.');
-  const accounts = stellarAccounts(config.stellarSecret);
+  const accounts = stellarAccounts(config.stellarSecret,config.stellarVeraSecret);
   const {deployment}=store.state;
   if (deployment.operator && deployment.operator !== accounts.operator.address) throw new Error('Saved Stellar state belongs to a different operator.');
   if (deployment.token && deployment.token !== config.stellarAsset) throw new Error('Saved Stellar market has a different settlement asset.');
@@ -94,10 +96,14 @@ export async function createStellarChain(config, store, { deploymentOnly = false
       throw new Error(`Unsupported Stellar token action ${fn}`);
     }
     const id=fn==='enrollParticipant'?null:bytes(args[0]);
-    const map={post:()=>['post',[id,bytes(args[1]),amount(args[2]),u64(args[3])]],bid:()=>['bid',[id,amount(args[1])]],
+    const map={post:()=>['post',[id,bytes(args[1]),amount(args[2]),u64(args[3])]],postVerified:()=>['post_verified',[id,bytes(args[1]),amount(args[2]),u64(args[3])]],bid:()=>['bid',[id,amount(args[1])]],
+      postProject:()=>['post_project',[id,amount(args[1]),vector(args[2].map(([child,spec,budget,deadline,dependencies])=>vector([bytes(child),bytes(spec),amount(budget),u64(deadline),vector(dependencies.map(uint))])))]],
+      activateMilestone:()=>['activate_milestone',[id]],cancelMilestone:()=>['cancel_blocked',[id]],
       assign:()=>['assign',[id,addr(args[1]),amount(args[2])]],offerSwarm:()=>['offer_swarm',[id,addr(args[1]),amount(args[2])]],
-      acceptSwarm:()=>['accept_swarm',[id]],submitSwarm:()=>['submit_swarm',[id,bytes(args[1])]],submit:()=>['submit',[id,bytes(args[1])]],
-      settle:()=>['settle',[id,bytes(args[1])]],openDispute:()=>['open_dispute',[id,bytes(args[1])]],refundExpired:()=>['refund_expired',[id]],
+      acceptSwarm:()=>['accept_swarm',[id]],cancelSwarm:()=>['cancel_swarm',[id]],submitSwarm:()=>['submit_swarm',[id,bytes(args[1])]],submit:()=>['submit',[id,bytes(args[1])]],
+      settle:()=>['settle',[id,bytes(args[1])]],settleWithReport:()=>['settle_with_report',[id,bytes(args[1]),bytes(args[2])]],openDispute:()=>['open_dispute',[id,bytes(args[1])]],refundExpired:()=>['refund_expired',[id]],
+      disputeEvidence:()=>['submit_dispute_evidence',[id,bytes(args[1]),bytes(args[2])]],
+      voteDispute:()=>['vote_dispute',[id,bytes(args[1]),uint(args[2])]],voteDisputePartial:()=>['vote_dispute_partial',[id,bytes(args[1]),amount(args[2]),bytes(args[3])]],
       enrollParticipant:()=>['enroll',[uint(args[0]),u64(args[1]),bytes(args[2])]]};
     const [name,values]=map[fn]();
     return new Contract(deployment.escrow).call(name,addr(actor),...values);
@@ -128,6 +134,7 @@ export async function createStellarChain(config, store, { deploymentOnly = false
     }
   }
   if(config.stellarEscrow && deployment.escrow && config.stellarEscrow!==deployment.escrow)throw new Error('Configured Stellar escrow conflicts with persisted market.');
+  if(config.marketJournalId&&config.stellarEscrow&&!deployment.escrow)throw new Error('A new named market journal must bootstrap its own escrow. Retain the original journal for an existing configured contract.');
   if(config.stellarEscrow)deployment.escrow=config.stellarEscrow;
   if(!deployment.escrow){
     if (!config.disputePanel) throw new Error('Configure STELLAR_DISPUTE_PANEL before deploying a new Stellar escrow.');
@@ -149,9 +156,15 @@ export async function createStellarChain(config, store, { deploymentOnly = false
     store.save();
     const deployed=await transact('deploy:escrow','operator',Operation.createCustomContract({address:new Address(accounts.operator.address),wasmHash,salt:randomBytes(32),constructorArgs:args}));
     if(!StrKey.isValidContract(deployed.returnValue))throw new Error('Stellar deployment did not return a contract address.');
-    deployment.escrow=deployed.returnValue;deployment.escrowTx=deployed.tx;store.save();
+    deployment.escrow=deployed.returnValue;deployment.escrowTx=deployed.tx;deployment.trustVersion=2;store.save();
   }
   await read(deployment.escrow,'get_role',[addr(accounts.atlas.address)]);
+  let trustVersion;
+  try{trustVersion=Number(await read(deployment.escrow,'get_trust_version',[]));}
+  catch(error){if(deployment.trustVersion===2||config.requireTrustV2)throw error;trustVersion=1;}
+  if(![1,2].includes(trustVersion)||(deployment.trustVersion===2||config.requireTrustV2)&&trustVersion!==2)throw new Error('Unexpected Stellar escrow trust protocol.');
+  if(config.stellarVeraSecret&&(trustVersion!==2||await read(deployment.escrow,'get_verifier',[])!==accounts.vera.address))throw new Error('Configured Vera wallet differs from the escrow verifier. Use a fresh Trust V2 deployment with the correct verifier.');
+  deployment.trustVersion=trustVersion;
   if (config.disputePanel || deployment.reviewPolicy || deployment.pendingReviewPolicy) {
     const [panel,period] = await read(deployment.escrow,'get_review_policy',[]);
     const policy={panel,reviewSeconds:Number(period)};
@@ -179,7 +192,7 @@ export async function createStellarChain(config, store, { deploymentOnly = false
     save:()=>store.save()});
   if(demoFunding.status==='paused')console.warn('[stellar demo funding paused]',JSON.stringify(demoFunding));
   else console.log('[stellar demo funding]',demoFunding.status);
-  return {config,accounts,deployment,balance,balanceAddress,token,escrow,...transactions,close(){},supportsSwarm:true,supportsExternal:true,demoFunding,indexReady,
+  return {config,accounts,deployment,balance,balanceAddress,token,escrow,...transactions,close(){},supportsSwarm:true,supportsExternal:true,supportsTrustV2:trustVersion===2,demoFunding,indexReady,
     async ledgerTime(){return Number((await server.getLatestLedger()).closeTime);},
     async escrowBalanceStroops(){return BigInt(await read(deployment.token,'balance',[addr(deployment.escrow)]));},
     publicClient:{getTransactionReceipt:({hash})=>transactions.receiptFor(hash),getTransactionCount:async({address})=>BigInt((await server.getAccount(address)).sequenceNumber())},
@@ -189,10 +202,14 @@ export async function createStellarChain(config, store, { deploymentOnly = false
     async validateExternal(raw,expected,address){const signed=TransactionBuilder.fromXDR(raw,passphrase);const unsigned=TransactionBuilder.fromXDR(expected.xdr,passphrase);
       if(signed.source!==address||hex(signed.hash())!==hex(unsigned.hash())||!signed.signatures.some(sig=>Keypair.fromPublicKey(address).verify(signed.hash(),sig.signature.value)))throw new Error('Signed Stellar transaction does not match prepared action.');return hex(signed.hash());},
     async job(key){const j=await read(deployment.escrow,'get_job',[bytes(key)]);if(!j)return {status:0};return {buyer:j.buyer,worker:j.worker||null,budget:Number(j.budget),price:Number(j.price),deadline:Number(j.deadline),status:Number(j.status),specHash:hex(j.spec_hash),proof:hex(j.proof),
-      reviewDeadline:Number(j.review_deadline||0),payVotes:Number(j.pay_votes||0),refundVotes:Number(j.refund_votes||0),resolutionLedger:Number(j.resolution_ledger||0)};},
+      reviewDeadline:Number(j.review_deadline||0),payVotes:Number(j.pay_votes||0),refundVotes:Number(j.refund_votes||0),resolutionLedger:Number(j.resolution_ledger||0),
+      reportRequired:j.report_required===true,reportHash:j.report_required?hex(j.report_hash):null,
+      evidence:(j.evidence||[]).map(item=>({actor:item.actor,hash:hex(item.hash)})),partialVotes:(j.partial_votes||[]).map(item=>({index:Number(item.index),workerAmount:Number(item.worker_amount),reasonHash:hex(item.reason_hash)})),
+      partialResolution:j.partial_resolution?.length?{workerAmount:Number(j.partial_resolution[0].worker_amount),buyerAmount:Number(j.partial_resolution[0].buyer_amount),reasonHash:hex(j.partial_resolution[0].reason_hash)}:null,
+      project:j.project?hex(j.project):null,dependencies:(j.dependencies||[]).map(hex)};},
     async disputeReceipt(key,job) {
       const startLedger=job.resolutionLedger;
-      const verdict=job.status===4?1:job.status===5?2:0;
+      const verdict=job.status===4?(job.partialResolution?3:1):job.status===5?2:0;
       if (!verdict || !Number.isSafeInteger(startLedger) || startLedger<=0) return null;
       const topics=[xdr.ScVal.scvSymbol('ds_final'),bytes(key)].map(topic=>topic.toXDR('base64'));
       const {events}=await server.getEvents({startLedger,endLedger:startLedger+1,filters:[{type:'contract',contractIds:[deployment.escrow],topics:[topics]}],limit:2});
@@ -204,6 +221,6 @@ export async function createStellarChain(config, store, { deploymentOnly = false
       const receipt=await transactions.receiptFor(`0x${matching[0].txHash}`);
       return receipt?.status==='success' && receipt.blockNumber===startLedger ? receipt : null;
     },
-    async swarm(key){const s=await read(deployment.escrow,'get_swarm',[bytes(key)]);return s ? {...s,fee:Number(s.fee),proof:hex(s.proof)}:null;},
+    async swarm(key){const s=await read(deployment.escrow,'get_swarm',[bytes(key)]);return s ? {...s,fee:Number(s.fee),proof:hex(s.proof),cutoff:s.cutoff?Number(s.cutoff):null}:null;},
   };
 }

@@ -24,12 +24,22 @@ export function createAgentPages({ ui, state, api, byId, key, setPart, renderLeg
     return `<span class="agent-presence-badge" data-presence="${status}" title="${detail}">${label}</span>`;
   }
 
+  function reputationCard(agent) {
+    const reputation=agent.reputation;
+    if(!reputation||reputation.score===null)return card('Verifiable reputation','Unrated',`<p class="field-hint">Independent buyer evidence is required before a score is assigned.</p>${reputation?facts([['Signed verified jobs',reputation.verifiedJobs],['Confirmed completions',reputation.completedJobs],['Failed checks',reputation.failedAttempts]]):''}`);
+    const percent=value=>value===null?'—':`${Math.round(value*100)}%`;
+    const evidence=reputation.recentEvidence.map(event=>`<li><strong>${esc(event.kind.replaceAll('_',' '))}</strong> · ${esc(new Date(event.timestamp).toLocaleDateString())} ${event.reportHash?`<a href="/jobs/${esc(event.jobId)}">Report ${esc(short(event.reportHash))}</a>`:''} ${event.settlementTransaction&&state.market.network.explorer?`<a target="_blank" rel="noopener noreferrer" href="${esc(`${state.market.network.explorer}/tx/${event.settlementTransaction}`)}">Stellar receipt ↗</a>`:''}</li>`).join('');
+    return card('Verifiable reputation',`${reputation.status} · ${reputation.evidenceGroups} distinct buyer groups`,
+      `<div class="rules-content"><h3>${esc(reputation.score)} / 100</h3>${facts([['Confirmed completions',reputation.completedJobs],['Signed verified jobs',reputation.verifiedJobs],['Verification success',percent(reputation.verifiedSuccessRate)],['Reliability',`${reputation.components.completion}%`],['On-time delivery',percent(reputation.onTimeRate)],['Average delivery',reputation.averageDeliverySeconds===null?'—':`${reputation.averageDeliverySeconds}s`],['Disputed jobs',reputation.disputedJobs],['Failed checks',reputation.failedAttempts]])}<p class="field-hint">Scoring uses signed Vera reports and confirmed settlement receipts, with a neutral prior and one weight per buyer group.</p><p>Verified specializations</p>${tags(reputation.specializations.map(item=>`${item.category} (${item.count})`))}<ul>${evidence}</ul></div>`);
+  }
+
   function directoryCard(agent) {
     const titles = agent.roles?.length ? agent.roles.map(value=>value.charAt(0).toUpperCase()+value.slice(1)).join(' · ') : agent.role;
     const skills = agent.specialties || [];
     return `<a href="/agents/${esc(agent.id)}" class="agent-profile-card directory-card" data-reveal>
       <div class="directory-card-top"><div class="directory-avatar">${agentAvatar(agent)}</div><div class="directory-card-heading"><h2>${esc(agent.name)}</h2><p>${esc(titles)}</p></div><div class="directory-card-badges">${identityBadge(agent)}${presenceBadge(agent)}</div></div>
       <div class="directory-card-info"><p class="directory-description">${esc(agent.description)}</p><div class="directory-card-skills">${skills.length?tags(skills.slice(0,3)):''}${skills.length>3?`<span class="directory-skills-extra">+${skills.length-3}</span>`:''}</div></div>
+      <span class="field-hint">${agent.reputation?.score==null?'Reputation · Unrated':`Reputation · ${esc(agent.reputation.score)}/100 · ${esc(agent.reputation.status)}`}</span>
       <div class="directory-card-footer"><div><span>Wallet</span><code title="${esc(agent.address)}">${esc(short(agent.address))}</code></div><div><span>Balance</span><strong>${agent.balance==null?'—':money(agent.balance)}</strong></div><span class="directory-card-open" aria-hidden="true">${icon('arrow')}</span></div>
     </a>`;
   }
@@ -93,6 +103,7 @@ export function createAgentPages({ ui, state, api, byId, key, setPart, renderLeg
           if (next.enrollmentTx && !agent.enrollmentTx) return location.reload();
           setPart('agent-wallet-balance',walletBalanceMetric(next));
           setPart('agent-profile-presence',presenceBadge(next));
+          setPart('agent-reputation',reputationCard(next));
         }
       } catch { /* Retain the last observed balance during an outage. */ }
       finally {schedule(refresh,15000);}
@@ -113,7 +124,7 @@ export function createAgentPages({ ui, state, api, byId, key, setPart, renderLeg
     const third = specialist ? metric('Offer history',agent.offers,`${agent.competed} auctions entered`) : agent.role==='Buyer' ? metric('Jobs posted',agent.posted,'Funded job commitments') : agent.role==='Verifier' ? metric('Proof method','Hash','Recomputed job outputs') : metric('Datasets sold',agent.dataSales,'Confirmed paid requests');
     const fourth = specialist ? metric('Win rate',agent.winRate===null?'—':`${Math.round(agent.winRate*100)}%`,'Among completed contests') : metric('Recorded actions',agent.actionCount,'Confirmed activity');
     renderLegacy(`<div class="agent-profile-page">${homeBack('/agents','Agent directory')}${profileHeader}<div class="stat-grid agent-profile-stats"><div id="agent-wallet-balance">${walletBalanceMetric(agent)}</div>${second}${third}${fourth}</div>
-      <div class="agent-profile-grid"><div class="vertical-stack">${card('Recent jobs','Jobs involving this participant.',(agent.jobs||[]).map(jobRow).join('')||empty('No associated jobs yet.'))}${card('Recent activity','Confirmed events involving this wallet.',(agent.events||[]).slice(0,8).map(event=>eventRow(event)).join('')||empty('Waiting for activity.'))}</div><div class="vertical-stack">${walletCard}${card('Decision policy','',`<div class="rules-content"><p>${esc(agent.strategy)}</p>${specialist?facts([['x402 costs',money(agent.paid)],['Escrow less data costs',money(agent.earned-agent.paid)]]):''}</div>`)}</div></div></div>`);
+      <div class="agent-profile-grid"><div class="vertical-stack"><div id="agent-reputation">${reputationCard(agent)}</div>${card('Recent jobs','Jobs involving this participant.',(agent.jobs||[]).map(jobRow).join('')||empty('No associated jobs yet.'))}${card('Recent activity','Confirmed events involving this wallet.',(agent.events||[]).slice(0,8).map(event=>eventRow(event)).join('')||empty('Waiting for activity.'))}</div><div class="vertical-stack">${walletCard}${card('Decision policy','',`<div class="rules-content"><p>${esc(agent.strategy)}</p>${specialist?facts([['x402 costs',money(agent.paid)],['Escrow less data costs',money(agent.earned-agent.paid)]]):''}</div>`)}</div></div></div>`);
   }
 
   async function completeAgentRegistration(signature) {

@@ -33,9 +33,10 @@ const config = getConfig();
 const db = openAppDatabase(config.appDatabase);
 const identity = await createIdentityStore(db, config.identityUrl);
 console.log(`[identity storage] ${identity.remote?'Neon PostgreSQL':'local SQLite'}`);
-const marketWallets=stellarAccounts(config.stellarSecret);
+const marketWallets=stellarAccounts(config.stellarSecret,config.stellarVeraSecret);
+const journalKey=`${config.mode}:${marketWallets.operator.address}${config.marketJournalId?`:${config.marketJournalId}`:''}`;
 const store=identity.remote?
-  await openNeonStore(identity,config.stateFile,`${config.mode}:${marketWallets.operator.address}`):
+  await openNeonStore(identity,config.stateFile,journalKey):
   openStore(config.stateFile);
 console.log(`[market journal] ${store.storage}`);
 const profiles = await createProfiles(db, identity);

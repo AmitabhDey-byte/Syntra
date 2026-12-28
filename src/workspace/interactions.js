@@ -232,7 +232,11 @@ export function bindWorkspaceInteractions(context, pages) {
       try{
         const path=`/api/account/agents/${action.agent}`;
         if(action.ownerDecision)await api(`${path}/approval`,{requestId:action.request,approved:action.ownerDecision==='approve'});
-        else await api(`${path}/reviews/${action.ownerReview}`,{proof:action.proof,acceptedCriteria:action.criteria.split(',')});
+        else if(action.reviewReject){
+          const reason=button.closest('details')?.querySelector('[data-review-reason]')?.value.trim()||'';
+          if(reason.length<10)throw new Error('Describe the reason for arbitration in at least 10 characters.');
+          await api(`${path}/reviews/${action.ownerReview}`,{proof:action.proof,decision:'reject',reason});
+        }else await api(`${path}/reviews/${action.ownerReview}`,{proof:action.proof,acceptedCriteria:action.criteria.split(',')});
         feedback.textContent='Decision recorded.';
         await loadOwnerAgents();
       }catch(error){feedback.textContent=error.message;}

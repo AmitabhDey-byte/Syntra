@@ -29,6 +29,7 @@
     "server/stellar-payments.js",
     "server/work.js",
     "server/software-tasks.js",
+    "server/javascript-runner.js",
     "server/github-issue-binding.js",
     "scripts/buyer-worker.js",
     "scripts/github-issue.js"

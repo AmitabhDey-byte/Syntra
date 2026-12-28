@@ -54,7 +54,8 @@ export function economyGraph(state, agents, accounts, escrowAddress) {
     if (!job) continue;
     const amount = event.amount || 0;
     switch (event.type) {
-      case 'posted': add(event, job.buyer, 'escrow', 'funding', amount); break;
+      case 'milestone-funded': add(event,job.buyer,'escrow','funding',amount);break;
+      case 'posted': if(!job.projectId)add(event, job.buyer, 'escrow', 'funding', amount); break;
       case 'bid': case 'counter': add(event, event.actor, job.buyer, 'negotiation', 0, amount); break;
       case 'assigned':
         add(event, job.buyer, job.worker, 'assignment', 0, amount);
@@ -66,11 +67,12 @@ export function economyGraph(state, agents, accounts, escrowAddress) {
       case 'swarm-proof': add(event, event.actor, job.worker, 'subtask-proof'); break;
       case 'submitted': add(event, job.worker, 'vera', 'work-proof'); break;
       case 'settled':
-        add(event, 'vera', job.worker, 'verification');
+        if(!job.arbitrated)add(event, 'vera', job.worker, 'verification');
         if (event.split) {
           add(event, 'escrow', event.split.lead, 'payout', event.split.leadAmount);
           add(event, 'escrow', event.split.partner, 'swarm-payout', event.split.partnerAmount);
         } else add(event, 'escrow', job.worker, 'payout', amount);
+        if(event.buyerRefund)add(event,'escrow',job.buyer,'refund',event.buyerRefund);
         break;
       case 'refunded': add(event, 'escrow', job.buyer, 'refund', amount); break;
     }

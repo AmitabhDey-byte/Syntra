@@ -6,6 +6,8 @@ import { economyGraph, negotiationView } from './intelligence.js';
 import { createMarketRanker, eligibleSpecialist, skillMatches } from './matching.js';
 import { acceptsBids } from './job-lifecycle.js';
 import { holdForDispute } from './review-policy.js';
+import { updateReputation, reputationFor } from './reputation.js';
+import { projectView } from './collaboration.js';
 
 const terminal = new Set(['settled', 'refunded', 'skipped']);
 const specialists = agents.filter(agent => agent.role === 'Specialist');
@@ -44,12 +46,16 @@ export function createMarket(chain, store, payments) {
   const balanceObservedAt = new Map();
   const balanceRefreshMs = 15_000;
   const mayCreateDemo=()=>config.autorun&&chain.demoFunding?.status!=='paused'&&chain.indexReady!==false;
+  function refreshReputation(){
+    if(updateReputation(state,chain.accounts?.vera?.address,chain.deployment?.escrow))store.save();
+  }
 
   function record(job, type, actor, message, details = {}) {
     const time = new Date().toISOString();
     const event = { id: ++state.seq, job: job?.key, type, actor, time, message, ...details };
     if (job) job.timeline.push(event.id);
     state.events.push(event);
+    refreshReputation();
     lastError = undefined;
     store.save();
     updates.emit('confirmed', event, job);
@@ -94,7 +100,7 @@ export function createMarket(chain, store, payments) {
 
   async function refreshProfile(agent) {
     await refreshBalance(agent.id, agent.registered ? agent.address : undefined);
-    return profile(agent.id) || balanceProfile(agent);
+    return profile(agent.id) || {...balanceProfile(agent),reputation:reputationFor(state,agent.id)};
   }
 
   async function refreshListedBalances(registrations) {
@@ -106,31 +112,43 @@ export function createMarket(chain, store, payments) {
 
   async function refreshDirectory(registrations) {
     await refreshListedBalances(registrations);
-    return registrations.map(agent => profile(agent.id) || balanceProfile(agent));
+    return registrations.map(agent => profile(agent.id) || {...balanceProfile(agent),reputation:reputationFor(state,agent.id)});
   }
 
   const allAgents = () => [...agents.map(agent => ({ ...agent, address: chain.accounts[agent.id].address })), ...Object.values(state.participants)];
-  const rankings = () => createMarketRanker(state, allAgents().map(agent => ({
-    ...agent, specialties: specialties[agent.id] || agent.specialties || [],
-  })), { dataPrice: config.dataPrice });
+  const rankings = () => {
+    refreshReputation();
+    return createMarketRanker(state, allAgents().map(agent => ({
+      ...agent, specialties: specialties[agent.id] || agent.specialties || [], reputation:reputationFor(state,agent.id),
+    })), { dataPrice: config.dataPrice });
+  };
   const allocateNumber = () => { state.jobSequence++; store.save(); return state.jobSequence; };
 
   function jobView(job, detailed = false, includeSoftwareArtifacts = false, includeHiddenCriteria = false) {
-    const { premium, authorization, taskStep, output, plans, negotiationPlans, swarm, swarmSkipped, ...view } = job;
+    const { premium, authorization, taskStep, output, plans, negotiationPlans, swarm, swarmSkipped, reviewDecision, reputationParties, ...view } = job;
+    if(reviewDecision){const {reason,...publicDecision}=reviewDecision;view.reviewDecision=includeHiddenCriteria?reviewDecision:publicDecision;}
     if (swarm) {
       const { output: partnerOutput, ...publicSwarm } = swarm;
       view.swarm = { ...publicSwarm, ...(detailed && partnerOutput ? { output: partnerOutput } : {}) };
     }
     view.acceptsBids=acceptsBids(state,job);
     if(job.type==='software'){
+      view.verificationStatus ||= 'PENDING';
       const {sourceFiles,hiddenAcceptanceCriteria,...publicSpec}=job.spec||{};
       view.spec=includeSoftwareArtifacts?{...publicSpec,sourceFiles}:publicSpec;
       view.hasSourceFiles=Object.keys(sourceFiles||{}).length>0;
       if(hiddenAcceptanceCriteria?.length)view.hiddenCriteriaCount=hiddenAcceptanceCriteria.length;
       if(includeHiddenCriteria&&hiddenAcceptanceCriteria?.length)view.hiddenAcceptanceCriteria=hiddenAcceptanceCriteria;
+      if(detailed){
+        const reports=(state.veraReports||[]).filter(entry=>entry.report.jobId===job.key);
+        view.verificationAttempts=reports.filter(entry=>entry.report.phase==='preflight').length;
+        view.verificationAttemptEvidence=reports.slice(-5);
+        if(includeHiddenCriteria)view.verificationHistory=reports;
+      }
     }
     return detailed ? {
       ...view, output:job.type==='software'&&!includeSoftwareArtifacts?undefined:output, timeline: state.events.filter(event => job.timeline.includes(event.id)),
+      ...(job.projectId?{project:projectView(state,job.projectId,chain.accounts?.vera?.keypair)}:{}),
       ...(job.status === 'open' ? { selection: rankings().rank(job) } : {}),
     } : { ...view, spec: undefined, timeline: undefined };
   }
@@ -140,6 +158,7 @@ export function createMarket(chain, store, payments) {
   }
 
   function snapshot() {
+    refreshReputation();
     const jobs = state.jobs.filter(job => job.status !== 'preparing' && job.status !== 'skipped');
     const settled = jobs.filter(job => job.status === 'settled');
     const purchases = jobs.filter(job => job.payment);
@@ -148,7 +167,7 @@ export function createMarket(chain, store, payments) {
         network:'stellar:testnet',
         ...(chain.deployment.reviewPolicy?{reviewPolicy:chain.deployment.reviewPolicy}:{}),
         name: config.name, chainId: config.chainId, symbol: config.symbol, explorer: config.explorer,
-        escrow: chain.deployment.escrow, token: chain.deployment.token, deploymentTx: chain.deployment.escrowTx, swarmSupport: chain.supportsSwarm, externalSupport: chain.supportsExternal && config.externalTrading,
+        escrow: chain.deployment.escrow, token: chain.deployment.token, deploymentTx: chain.deployment.escrowTx, swarmSupport: chain.supportsSwarm, externalSupport: chain.supportsExternal && config.externalTrading, trustVersion:chain.deployment.trustVersion||1,
         ...(chain.demoFunding?{demoFunding:chain.demoFunding.status,indexReady:chain.indexReady}:{}),
       },
       status: lastError ? 'recovering' : timer || jobs.some(job=>job.external&&!terminal.has(job.status)) ? 'running' : 'idle',
@@ -158,7 +177,7 @@ export function createMarket(chain, store, payments) {
       stats: {
         agents: allAgents().length, active: jobs.filter(job => !terminal.has(job.status)).length,
         externalAgents: Object.keys(state.participants).length, externalJobs: jobs.filter(job => job.external).length,
-        settled: settled.length, volume: settled.reduce((sum, job) => sum + job.price, 0),
+        settled: settled.length, volume: settled.reduce((sum, job) => sum + (job.disputeResolution?.workerAmount??job.price), 0),
         payments: purchases.length, paymentVolume: purchases.reduce((sum, job) => sum + job.payment.amount, 0),
         bids: state.events.filter(event => event.type === 'bid' || event.type === 'counter').length,
         swarms: jobs.filter(job => job.swarm && job.swarm.status !== 'planning').length,
@@ -170,7 +189,8 @@ export function createMarket(chain, store, payments) {
         const partnered = settled.filter(job => job.swarm?.partner === agent.id && job.swarm.status === 'paid');
         return {
           ...balanceProfile(publicAgent(agent)), address: agent.address, specialties: specialties[agent.id] || agent.specialties || [],
-          settled: won.length, earned: won.reduce((sum, job) => sum + job.price - (job.swarm?.status === 'paid' ? job.swarm.fee : 0), 0) + partnered.reduce((sum, job) => sum + job.swarm.fee, 0),
+          reputation: reputationFor(state,agent.id),
+          settled: won.length, earned: won.reduce((sum, job) => sum + (job.disputeResolution?.workerAmount??job.price) - (job.swarm?.status === 'paid' ? job.swarm.fee : 0), 0) + partnered.reduce((sum, job) => sum + job.swarm.fee, 0),
           swarmJobs: partnered.length, swarmEarned: partnered.reduce((sum, job) => sum + job.swarm.fee, 0),
           posted: jobs.filter(job => job.buyer === agent.id).length,
         };
@@ -437,6 +457,7 @@ export function createMarket(chain, store, payments) {
     if (receipt?.status!=='success' || (!confirmed.resolutionLedger && receipt.transactionHash!==prior?.hash)) {
       throw new Error('Stellar refund awaits a confirmed journal receipt.');
     }
+    if(confirmed.resolutionLedger)job.arbitrated=true;
     return recordRefund(job,{tx:receipt.transactionHash,block:Number(receipt.blockNumber)},confirmed.price||job.price||job.budget,
       'A confirmed refund returned the remaining escrow to the buyer.');
   }
@@ -444,6 +465,9 @@ export function createMarket(chain, store, payments) {
   async function recoverSettlement(job, confirmed) {
     const prior=store.state.operations[`${job.key}:settle`];
     const receipt=confirmed.resolutionLedger?await chain.disputeReceipt(job.key,confirmed):prior&&await chain.receiptFor(prior.hash);
+    if(receipt?.status!=='success'||!receipt.transactionHash)throw new Error('A confirmed settlement receipt is required.');
+    if(confirmed.partialResolution)job.disputeResolution=confirmed.partialResolution;
+    if(confirmed.resolutionLedger)job.arbitrated=true;
     return finish(job,receipt);
   }
 
@@ -452,14 +476,17 @@ export function createMarket(chain, store, payments) {
     if(receipt?.status!=='success'||!receipt.transactionHash||!Number.isSafeInteger(Number(receipt.blockNumber))||Number(receipt.blockNumber)<=0){
       throw new Error('A confirmed settlement receipt is required.');
     }
-    await updateBalances([job.worker, ...(job.swarm ? [job.swarm.partner] : [])]);
+    const partial=job.disputeResolution;
+    if(partial&&(!Number.isSafeInteger(partial.workerAmount)||partial.workerAmount<=0||partial.buyerAmount!==job.price-partial.workerAmount||partial.buyerAmount<=0||job.swarm))throw new Error('Invalid confirmed partial dispute resolution.');
+    await updateBalances([job.worker, ...(partial?[job.buyer]:[]), ...(job.swarm ? [job.swarm.partner] : [])]);
     if(job.status==='settled'&&job.transactions.settle)return;
     if(job.status==='refunded')throw new Error('A refunded job cannot be settled.');
     job.status = 'settled';
     job.transactions.settle = receipt.transactionHash;
     if (job.swarm) { job.swarm.status = 'paid'; job.swarm.transactions.settle = receipt.transactionHash; }
-    record(job, 'settled', 'vera', 'Verified the work and released escrow to the specialist.', {
-      amount: job.price, tx: receipt.transactionHash, block: Number(receipt.blockNumber), proof: job.proof,
+    record(job, 'settled', partial||job.arbitrated?'panel':'vera',partial?'Panel awarded a partial payout and returned the balance to the buyer.':job.arbitrated?'Panel approved the escrow payout.':'Verified the work and released escrow to the specialist.', {
+      amount: partial?.workerAmount??job.price, tx: receipt.transactionHash, block: Number(receipt.blockNumber), proof: job.proof,
+      ...(partial?{buyerRefund:partial.buyerAmount,reasonHash:partial.reasonHash}:{}),
       ...(job.swarm ? { split: { lead: job.worker, partner: job.swarm.partner, leadAmount: job.price - job.swarm.fee, partnerAmount: job.swarm.fee } } : {}),
     });
   }
@@ -495,7 +522,7 @@ export function createMarket(chain, store, payments) {
         add('terminal-evidence-unavailable','The finalized job could not be checked against Stellar.',{job:job.key});
       }
     }
-    const tracked = state.jobs.flatMap(job => job.status === 'open' ? [job.budget] :
+    const tracked = state.jobs.flatMap(job => ['open','blocked'].includes(job.status) ? [job.budget] :
       ['assigned','submitted','disputed'].includes(job.status) ? [job.price] : []);
     if (tracked.some(amount => !Number.isSafeInteger(amount) || amount <= 0)) {
       add('escrow-amount-invalid','A journal job has an invalid funded amount.');

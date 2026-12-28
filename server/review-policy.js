@@ -11,6 +11,8 @@ export async function holdForDispute(chain, store, job, onchain, operationKey, r
   const reviewDeadline = onchain.reviewDeadline;
   const payVotes = voteCount(onchain.payVotes);
   const refundVotes = voteCount(onchain.refundVotes);
+  if(onchain.evidence&&JSON.stringify(job.disputeEvidence)!==JSON.stringify(onchain.evidence)){job.disputeEvidence=onchain.evidence;store.save();}
+  if(onchain.partialVotes&&JSON.stringify(job.partialVotes)!==JSON.stringify(onchain.partialVotes)){job.partialVotes=onchain.partialVotes;store.save();}
   if (job.reviewDeadline !== reviewDeadline || job.payVotes !== payVotes || job.refundVotes !== refundVotes) {
     Object.assign(job,{reviewDeadline,payVotes,refundVotes});
     store.save();

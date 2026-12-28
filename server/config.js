@@ -33,6 +33,8 @@ export function getConfig(env = process.env) {
       !disputePanel.every(value=>StrKey.isValidEd25519PublicKey(value)))) {
     throw new Error('Set STELLAR_DISPUTE_PANEL to three distinct Stellar public G addresses.');
   }
+  const marketJournalId=setting('MARKET_JOURNAL_ID')?.trim()||null;
+  if(marketJournalId&&!/^[a-zA-Z0-9_-]{8,64}$/.test(marketJournalId))throw new Error('Use an 8–64 character market journal identifier.');
   return {
     mode, stellar: true,
     loopbackDevelopment: !site && env.NODE_ENV !== 'production',
@@ -42,6 +44,8 @@ export function getConfig(env = process.env) {
     explorer: 'https://stellar.expert/explorer/testnet',
     symbol: env.STELLAR_ASSET_SYMBOL || 'USDC',
     stellarSecret: env.STELLAR_OPERATOR_SECRET.trim(),
+    stellarVeraSecret: env.STELLAR_VERA_SECRET?.trim()||null,
+    requireTrustV2:setting('REQUIRE_TRUST_V2')==='1',marketJournalId,
     stellarAsset: env.STELLAR_ASSET_CONTRACT || 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA',
     stellarFundDemo: env.STELLAR_FUND_DEMO === '1',
     stellarEscrow: env.STELLAR_ESCROW_CONTRACT || '',

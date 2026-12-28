@@ -159,9 +159,11 @@ function validateBackgroundTransaction(transaction,{address,escrow,chainId,actio
   const bytes=value=>xdr.ScVal.scvBytes(Buffer.from(value.slice(2),'hex'));
   const args=[new Address(address).toScVal(),bytes(payload.job)];
   if(action==='assign') args.push(new Address(payload.workerAddress).toScVal());
-  args.push(action==='submit'?bytes(digest(payload.output)):nativeToScVal(BigInt(payload.price),{type:'i128'}));
-  if(tx.source!==address||tx.operations.length!==1||op.source&&op.source!==address||!invoke||Number(tx.fee)>1_000_000||
-    Address.fromScAddress(invoke.contractAddress).toString()!==escrow||invoke.functionName.toString()!==action||
+  if(action!=='activate-milestone')args.push(action==='submit'?bytes(digest(payload.output)):nativeToScVal(BigInt(payload.price),{type:'i128'}));
+  const functionName=action==='activate-milestone'?'activate_milestone':action;
+  const maximumFee=action==='activate-milestone'?2_500_000:1_000_000;
+  if(tx.source!==address||tx.operations.length!==1||op.source&&op.source!==address||!invoke||Number(tx.fee)>maximumFee||
+    Address.fromScAddress(invoke.contractAddress).toString()!==escrow||invoke.functionName.toString()!==functionName||
     invoke.args.length!==args.length||!args.every((value,i)=>value.toXDR('base64')===invoke.args[i].toXDR('base64')))
     throw new Error('Prepared transaction differs from the permitted background action.');
   for(const entry of op.auth??[]){
@@ -178,7 +180,7 @@ export function validateWorkerTransaction(transaction,intent) {
 }
 
 export function validateBuyerTransaction(transaction,intent) {
-  if(intent.action!=='assign')throw new Error('Buyer background action is not permitted.');
+  if(!['assign','activate-milestone'].includes(intent.action))throw new Error('Buyer background action is not permitted.');
   return validateBackgroundTransaction(transaction,intent);
 }
 

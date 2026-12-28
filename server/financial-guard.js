@@ -3,7 +3,7 @@ import { HttpError } from './http.js';
 const DAY = 86400000;
 const MONTH = 30 * DAY;
 const pending = new Set(['prepared','queued','broadcast','retrying']);
-const active = new Set(['preparing','open','assigned','submitted','disputed']);
+const active = new Set(['preparing','blocked','open','assigned','submitted','disputed']);
 const validMoney = amount => Number.isSafeInteger(amount) && amount > 0;
 
 /** All marketplace spending uses the existing single-writer journal. A
@@ -35,8 +35,9 @@ export function createFinancialGuard(store, registry) {
     }
     for (const job of state.jobs.filter(item => item.external)) {
       const postId = `post:${job.key}`;
+      if(job.projectId&&job.status==='preparing')continue; // the parent is reserved atomically until confirmation
       if (active.has(job.status) || job.status === 'settled') {
-        const amount = ['assigned','submitted','disputed','settled'].includes(job.status) ? job.price : job.budget;
+        const amount = job.status==='settled'&&job.disputeResolution?job.disputeResolution.workerAmount:['assigned','submitted','disputed','settled'].includes(job.status) ? job.price : job.budget;
         reconcile(postId, { agent:job.buyer, job:job.key, action:'post', amount },
           job.status === 'settled' ? 'spent' : 'reserved', timestamps.get(`settled:${job.key}`));
       } else if (entries[postId] && ['refunded','skipped'].includes(job.status)) entries[postId].phase = 'released';
@@ -66,7 +67,7 @@ export function createFinancialGuard(store, registry) {
   for (const entry of Object.values(entries)) {
     if (entry.phase !== 'reserved') continue;
     const job = state.jobs.find(item => item.key === entry.job);
-    if (entry.action === 'post' && !job ||
+    if (['post','post-project'].includes(entry.action) && !job ||
         entry.action === 'offer-swarm' && !job?.swarm && !Object.values(state.agentIntents || {}).some(intent =>
           intent.job === entry.job && intent.action === 'offer-swarm' && (pending.has(intent.status)||intent.financialUncertain)) ||
         entry.action === 'x402' && !job?.payment && !job?.authorization && (!state.paymentReservations?.[entry.job] || state.paymentReservations[entry.job].state==='released')) {
@@ -112,7 +113,7 @@ export function createFinancialGuard(store, registry) {
     if (approval && approval.expiresAt <= Date.now()) throw new HttpError(410,'The spending approval expired. Use a new request ID.');
     if (!approval) {
       approvals[approvalId]={id:approvalId,agent,requestId:request.requestId,fingerprint:request.fingerprint,
-        action:request.action,job:request.action==='post'?null:request.job,amount:request.amount,
+        action:request.action,job:['post','post-project'].includes(request.action)?null:request.job,amount:request.amount,
         title:request.title || null,description:request.description || null,status:'pending',created:Date.now(),expiresAt:Date.now()+3600000};
       store.save();
     }
@@ -123,7 +124,7 @@ export function createFinancialGuard(store, registry) {
     return exclusive(async()=>{
       if (!validMoney(request.amount)) throw new HttpError(422,'Invalid financial commitment.');
       const policy=await registry.policy(agent);
-      if (policy.paused || (request.action==='post' ? !policy.allowBuying : !policy.allowWorking)) throw new HttpError(403,'Agent policy disallows this expenditure.');
+      if (policy.paused || (['post','post-project'].includes(request.action) ? !policy.allowBuying : !policy.allowWorking)) throw new HttpError(403,'Agent policy disallows this expenditure.');
       const existing=entries[request.id];
       if(existing&&existing.phase!=='released'&&(existing.agent!==agent||existing.amount!==request.amount||existing.job!==request.job))
         throw new HttpError(409,'This financial commitment is already reserved.');

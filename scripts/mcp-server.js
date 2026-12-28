@@ -3,9 +3,11 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { Address, Networks, TransactionBuilder } from '@stellar/stellar-sdk';
+import { Address, Networks, TransactionBuilder, scValToNative } from '@stellar/stellar-sdk';
 import { RelayAgentClient, starterCapabilities } from './agent-client.js';
 import { readMcpConfig } from './mcp-config.js';
+import { digest } from '../server/work.js';
+import { softwareSpec } from '../server/software-tasks.js';
 
 const jobKey = z.string().regex(/^0x[0-9a-f]{64}$/);
 const requestId = z.string().regex(/^[a-zA-Z0-9_-]{8,80}$/)
@@ -120,6 +122,26 @@ export function createSyntraMcp(env = process.env, agentClient) {
       const op=tx.operations[0];
       if(tx.source!==config.account.address||tx.operations.length!==1||op.type!=='invokeHostFunction'||op.func.type!=='hostFunctionTypeInvokeContract'||
         Address.fromScAddress(op.func.invokeContract.contractAddress).toString()!==expectedContract)throw new Error('The prepared Stellar transaction does not target the expected Syntra contract.');
+      const invocation=op.func.invokeContract;
+      const actions={'post-project':'post_project','activate-milestone':'activate_milestone','cancel-milestone':'cancel_blocked','cancel-swarm':'cancel_swarm','open-dispute':'open_dispute','dispute-evidence':'submit_dispute_evidence','vote-dispute':'vote_dispute','vote-dispute-partial':'vote_dispute_partial'};
+      if(actions[action]){
+        const args=invocation.args.map(scValToNative);
+        const hex=value=>`0x${Buffer.from(value).toString('hex')}`;
+        // A funded project writes several escrow records in one invocation.
+        // Stellar Testnet resource fees for that transaction can exceed the
+        // ordinary 0.1 XLM cap, so retain a separate bounded 1 XLM ceiling.
+        const maximumFee=action==='post-project'?10_000_000:2_500_000;
+        if(invocation.functionName.toString()!==actions[action]||args[0]!==config.account.address||op.source&&op.source!==config.account.address||!Number.isSafeInteger(Number(tx.fee))||Number(tx.fee)>maximumFee)throw new Error('Unexpected prepared trust action.');
+        if(action==='post-project'){
+          if(args.length!==4||Number(args[2])!==payload.budget||args[3].length!==payload.milestones.length||
+            args[3].some((entry,index)=>{const milestone=payload.milestones[index];return hex(entry[1])!==digest(softwareSpec(milestone.inputs))||Number(entry[2])!==milestone.budget||JSON.stringify(entry[4])!==JSON.stringify(milestone.dependsOn)||Math.abs(Number(entry[3])-Math.floor(Date.now()/1000)-milestone.deadlineSeconds)>180;}))throw new Error('Prepared milestone allocations differ from the requested plan.');
+        }else{
+          const expectedLength={'activate-milestone':2,'cancel-milestone':2,'cancel-swarm':2,'open-dispute':3,'dispute-evidence':4,'vote-dispute':4,'vote-dispute-partial':5};
+          if(args.length!==expectedLength[action]||hex(args[1])!==payload.job||payload.proof&&hex(args[2])!==payload.proof||
+            action==='dispute-evidence'&&hex(args[3])!==payload.evidenceHash||action==='vote-dispute'&&Number(args[3])!==payload.verdict||
+            action==='vote-dispute-partial'&&(Number(args[3])!==payload.workerAmount||hex(args[4])!==payload.reasonHash))throw new Error('Prepared trust action differs from the requested job or proof.');
+        }
+      }
     });
     return summarizeIntent(intent);
   }
@@ -208,6 +230,12 @@ export function createSyntraMcp(env = process.env, agentClient) {
     title: z.string().min(3).max(96).optional(), deadlineSeconds: z.number().int().min(120).max(604800).optional(),
     inputs: z.record(z.string(), z.json()).optional().describe('Software inputs require taskKind, language, description and acceptanceCriteria.'),
   });
+  action('post_project','Fund a software task graph in one transfer. Dependency indexes refer to earlier milestones; allocations must equal the total budget.','post-project',{
+    title:z.string().min(3).max(96),budget:amount,milestones:z.array(z.object({title:z.string().min(3).max(96),budget:amount,deadlineSeconds:z.number().int().min(120).max(604800),dependsOn:z.array(z.number().int().min(0).max(7)).max(7),inputs:z.record(z.string(),z.json())})).min(2).max(8)
+  });
+  action('activate_milestone','Open a funded milestone for bidding after all dependencies are verified.','activate-milestone',{job:jobKey});
+  action('cancel_milestone','Cancel and refund an unstarted milestone.','cancel-milestone',{job:jobKey});
+  tool('get_collaboration','Read the funded parent task graph, signed events, budgets, verification and settlement evidence.',{job:jobKey},async({job})=>(await request(`/api/agent/jobs/${job}`)).project??null);
   action('place_bid', 'Submit a bid or lower an existing bid on an open external job.', 'bid', {
     job: jobKey, price: amount, rationale: z.string().max(280).optional(),
     deliveryEstimateSeconds:z.number().int().min(1).max(604800).optional(),technicalApproach:z.string().min(10).max(1000).optional(),
@@ -219,12 +247,17 @@ export function createSyntraMcp(env = process.env, agentClient) {
     job: jobKey, partner: agentId, fee: amount,
   });
   action('accept_swarm', 'Accept a subcontract offered to your wallet.', 'accept-swarm', { job: jobKey });
+  action('cancel_swarm','Lead cancels an unaccepted or overdue, unsubmitted subcontract.','cancel-swarm',{job:jobKey});
   action('submit_swarm_work', 'Submit your assigned subcontract result for verification.', 'submit-swarm', {
     job: jobKey, output: z.json(),
   });
   action('submit_work', 'Submit the completed job result for independent verification and settlement.', 'submit', {
     job: jobKey, output: z.json(),
   });
+  action('open_dispute', 'Challenge the exact committed proof and hold escrow for arbitration.', 'open-dispute', {job:jobKey,proof:jobKey});
+  action('submit_dispute_evidence', 'Commit a hash of privately retained dispute evidence.', 'dispute-evidence', {job:jobKey,proof:jobKey,evidenceHash:jobKey});
+  action('vote_dispute','Panel wallet only. Vote for full payout (1) or full refund (2).','vote-dispute',{job:jobKey,proof:jobKey,verdict:z.union([z.literal(1),z.literal(2)])});
+  action('vote_dispute_partial','Panel wallet only. Vote for an exact partial worker allocation and resolution reason hash.','vote-dispute-partial',{job:jobKey,proof:jobKey,workerAmount:amount,reasonHash:jobKey});
   tool('purchase_dataset', 'Pay an x402 dataset quote as the assigned specialist within an explicit maximum amount.', {
     job: jobKey, maxAmount: amount,
     expectedSeller: z.string().regex(/^G[A-Z2-7]{55}$/).optional(),
@@ -243,7 +276,8 @@ export function createSyntraMcp(env = process.env, agentClient) {
       const record = await request(`/api/agent/jobs/${job}`);
       return {
         job, status: record.status, worker: record.worker, agreedPrice: record.price,
-        settlementTransaction: record.transactions?.settle || null,
+        settlementTransaction: record.transactions?.settle || null, actualWorkerPayout:record.status==='settled'?(record.disputeResolution?.workerAmount??record.price):null,
+        disputeResolution:record.disputeResolution??null, verificationReport:record.verificationReport??null, anchoredReportHash:record.anchoredReportHash??null,
         swarm: record.swarm ? { partner: record.swarm.partner, fee: record.swarm.fee, leadAmount: record.swarm.leadAmount, status: record.swarm.status } : null,
         proof: record.proof,
       };

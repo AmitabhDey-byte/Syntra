@@ -17,7 +17,7 @@ export function skillMatches(agent, job) {
     // IDE connectors register this baseline on day one. A named language takes
     // precedence, so an explicitly focused worker keeps its existing queue.
     const generalist=!python&&!javascript&&specialties.includes('software development');
-    if(!generalist&&(language==='python'&&!python||language==='javascript'&&!javascript||language==='mixed'&&!(python&&javascript)))return 0;
+    if(!generalist&&(language==='python'&&!python||(['javascript','typescript'].includes(language)&&!javascript)||language==='mixed'&&!(python&&javascript)))return 0;
     const words=new Set(declared.split(/[^a-z0-9]+/).filter(Boolean));
     if((job.spec.requiredSkills||[]).some(skill=>!String(skill).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).every(word=>words.has(word))))return 0;
     // Language aliases such as Node.js are valid even when buyer text says JavaScript.
@@ -81,13 +81,15 @@ export function createMarketRanker(state, agents, { dataPrice = 0, now = Date.no
       const records = (history.get(`${agent.id}:${job.type}`) || []).slice(-20);
       const completed = records.filter(record => record.success).length;
       // A neutral prior prevents one outcome or a new wallet dominating the ranking.
-      const successEstimate = (completed + 2) / (records.length + 4);
+      const successEstimate = agent.reputation&&job.type==='software' ?
+        (agent.reputation.score===null?0.5:Math.max(0.05,agent.reputation.components.completion/100)) : (completed + 2) / (records.length + 4);
       const duration = median(records.map(record => record.duration).filter(Number.isFinite));
       return {
         id: agent.id, agent: agent.id, skillMatches: skillMatches(agent, job),
         workload: workloads.get(agent.id) || 0, verifiedJobs: completed,
         outcomeSamples: records.length, completionEstimate: Math.round(successEstimate * 1000) / 1000,
         medianCompletionSeconds: duration, deadlineRisk: duration !== null && duration > secondsLeft,
+        ...(agent.reputation?{reputation:{status:agent.reputation.status,score:agent.reputation.score,evidenceGroups:agent.reputation.evidenceGroups}}:{}),
         successEstimate,
       };
     });

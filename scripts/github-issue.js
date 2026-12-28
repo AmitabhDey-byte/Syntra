@@ -3,14 +3,15 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, realpathSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { Address, Networks, TransactionBuilder, nativeToScVal, xdr } from '@stellar/stellar-sdk';
+import { Address, Keypair, Networks, TransactionBuilder, nativeToScVal, xdr } from '@stellar/stellar-sdk';
 import { openCustomAgent } from './custom-agent.js';
 import { softwareSpec, evaluateSoftware, validateSoftwareOutput } from '../server/software-tasks.js';
 import { digest } from '../server/work.js';
+import { githubIssueBinding,githubPullRequestBinding } from '../server/github-issue-binding.js';
 
 const sha = /^[a-f0-9]{40}$/;
 const jobKey = /^0x[a-f0-9]{64}$/;
-const safeSource = /^(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:js|py)$/;
+const safeSource = /^(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:js|py|ts)$/;
 const safeEvidence = /^tests\/syntra-issue-[1-9]\d*\.json$/;
 
 function check(condition, message) {
@@ -165,7 +166,8 @@ export function regressionArtifact(plan) {
 function proofMetadata(plan,job) {
   const {files,...metadata}=job.output;
   return {version:1,job:job.key,specHash:plan.specHash,proof:job.proof,price:job.price,budget:job.budget,deadline:job.deadline,
-    escrow:plan.escrow,transactions:job.transactions,paths:Object.keys(files).sort(),outputMetadata:metadata};
+    escrow:plan.escrow,transactions:job.transactions,paths:Object.keys(files).sort(),outputMetadata:metadata,
+    ...(job.anchoredReportHash?{anchoredReportHash:job.anchoredReportHash,verificationReport:job.verificationReport}:{})};
 }
 
 export async function stellarReceipts(proof, fetcher=fetch) {
@@ -175,6 +177,13 @@ export async function stellarReceipts(proof, fetcher=fetch) {
   const integer=value=>nativeToScVal(BigInt(value),{type:'i128'}).toXDR('base64');
   check(Number.isSafeInteger(proof.deadline)&&proof.deadline>0,'Invalid committed deadline.');
   const expected={post:[bytes(proof.job),bytes(proof.specHash),integer(proof.budget),nativeToScVal(BigInt(proof.deadline),{type:'u64'}).toXDR('base64')],assign:[bytes(proof.job),null,integer(proof.price)],submit:[bytes(proof.job),bytes(proof.proof)],settle:[bytes(proof.job),bytes(proof.proof)]};
+  if(proof.anchoredReportHash){
+    const envelope=proof.verificationReport,report=envelope?.report;
+    check(jobKey.test(proof.anchoredReportHash)&&envelope?.reportHash===proof.anchoredReportHash&&digest(report)===envelope.reportHash&&
+      report.status==='PASSED'&&report.jobId===proof.job&&report.artifactHash===proof.proof&&report.specificationHash===proof.specHash&&
+      Keypair.fromPublicKey(envelope.signer).verify(Buffer.from(envelope.reportHash.slice(2),'hex'),Buffer.from(envelope.signature,'hex')),'Signed Vera report is invalid.');
+    expected.settle.push(bytes(proof.anchoredReportHash));
+  }
   let escrow=proof.escrow;
   let buyer, worker;
   const receipts={};
@@ -190,7 +199,8 @@ export async function stellarReceipts(proof, fetcher=fetch) {
     const tx=parsed.innerTransaction||parsed;
     const op=tx.operations[0];
     const invoke=op?.type==='invokeHostFunction'&&op.func.type==='hostFunctionTypeInvokeContract'?op.func.invokeContract:null;
-    check(tx.operations.length===1&&invoke&&invoke.functionName.toString()===action,'Unexpected Stellar invocation.');
+    const name=invoke?.functionName.toString();
+    check(tx.operations.length===1&&invoke&&(name===(action==='settle'&&proof.anchoredReportHash?'settle_with_report':action)||action==='post'&&proof.anchoredReportHash&&name==='post_verified'),'Unexpected Stellar invocation.');
     const contract=Address.fromScAddress(invoke.contractAddress).toString();
     escrow ||= contract;
     const actor=invoke.args[0]?.toXDR('base64');
@@ -200,10 +210,23 @@ export async function stellarReceipts(proof, fetcher=fetch) {
       worker=invoke.args[2]?.toXDR('base64');
     }
     if(action==='submit')check(actor===worker,'Submitted proof is not from the awarded specialist.');
+    if(action==='settle'&&proof.anchoredReportHash)check(actor===new Address(proof.verificationReport.signer).toScVal().toXDR('base64')&&proof.verificationReport.report.escrow===escrow,'Settlement signer or escrow differs from the Vera report.');
     check(contract===escrow&&invoke.args.length===values.length+1&&values.every((value,index)=>value===null||invoke.args[index+1]?.toXDR('base64')===value),'Stellar receipt does not bind the job, amount and proof to the same escrow.');
     receipts[action]={hash:txHash,ledger:receipt.ledger};
   }
   return {escrow,receipts};
+}
+
+export function pullRequestOutput(spec,url,request=github) {
+  const issue=githubIssueBinding(spec.description);
+  const parsed=new URL(url),match=parsed.pathname.match(/^\/([A-Za-z0-9-]+\/[A-Za-z0-9_.-]+)\/pull\/([1-9]\d*)$/);
+  check(parsed.origin==='https://github.com'&&match&&issue&&match[1].toLowerCase()===issue.repository.toLowerCase(),'Use a public pull request in the committed issue repository.');
+  const pr=request('GET',`repos/${issue.repository}/pulls/${match[2]}`);
+  check(pr.base?.sha===issue.baseCommit&&pr.head?.repo?.private===false&&sha.test(pr.head.sha),'Pull request is not pinned to the original base or a public head.');
+  const pullRequest={url:`https://github.com/${issue.repository}/pull/${match[2]}`,headCommit:pr.head.sha};
+  check(githubPullRequestBinding(pullRequest),'Invalid pull request binding.');
+  const source=Object.fromEntries(Object.keys(spec.sourceFiles||{}).map(path=>[path,sourceText(request('GET',fileEndpoint(pr.head.repo.full_name,path,pr.head.sha)),path)]));
+  return {files:source,pullRequest};
 }
 
 export function evidenceBody(plan, job, result) {
@@ -303,7 +326,7 @@ async function main(args) {
     return;
   }
   if(command==='verify-pr') {check(values[0],'Use syntra-issue verify-pr PR_URL.');console.log(JSON.stringify(await verifyPullRequest(values[0]),null,2));return;}
-  check(['post','status','publish','bid','assign','submit'].includes(command),'Commands: prepare, post, status, bid, assign, submit, publish, verify-pr. See docs/ISSUE-TO-PR.md.');
+  check(['post','status','publish','bid','assign','submit','submit-pr'].includes(command),'Commands: prepare, post, status, bid, assign, submit, submit-pr, publish, verify-pr. See docs/ISSUE-TO-PR.md.');
   const agent=await openCustomAgent(walletFile?{walletFile}:{});
   try {
     if(command==='bid') {
@@ -312,11 +335,11 @@ async function main(args) {
       console.log(await transact(agent,'place_bid',{job,price:Number(price),deliveryEstimateSeconds:Number(seconds),technicalApproach:approach,requestId:`issue-bid-${job.slice(2,34)}`}));
       return;
     }
-    if(command==='submit') {
+    if(command==='submit'||command==='submit-pr') {
       const [job,file]=values;
       check(jobKey.test(job),'Use the confirmed job key.');
-      const output=readJson(file);
       const assigned=await agent.call('get_work_input',{job});
+      const output=command==='submit-pr'?pullRequestOutput(assigned.spec,file):readJson(file);
       const paths=Object.keys(assigned.spec.sourceFiles||{}).sort();
       check(JSON.stringify(Object.keys(validateSoftwareOutput(output)).sort())===JSON.stringify(paths),'Submit exactly the assigned source files.');
       console.log(await transact(agent,'submit_work',{job,output,requestId:`issue-submit-${job.slice(2,26)}-${digest(output).slice(2,18)}`}));

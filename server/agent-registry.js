@@ -264,5 +264,5 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
     return {...result,ownerManaged:current.ownerManaged};
   }
 
-  return { challenge, register, list, profile, loginChallenge, login, session, sessionInfo, requireAgent, logout, policy, updatePolicy,linkOwner,issueOwnerCode,redeemOwnerCode,requireOwner,ownedAgents };
+  return { challenge, register, list, profile, loginChallenge, login, session, sessionInfo, requireAgent, logout, policy, updatePolicy,linkOwner,issueOwnerCode,redeemOwnerCode,requireOwner,ownedAgents,ownerOf };
 }

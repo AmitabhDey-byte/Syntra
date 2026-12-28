@@ -6,6 +6,7 @@ import { createMarket } from '../server/market.js';
 import { openStore } from '../server/storage.js';
 import { softwareSpec } from '../server/software-tasks.js';
 import { digest } from '../server/work.js';
+import { Keypair } from '@stellar/stellar-sdk';
 
 const key = '0x' + 'a'.repeat(64);
 const transaction = '0x' + 'b'.repeat(64);
@@ -30,6 +31,7 @@ function fixture(external) {
     deadline:job.deadline,proof:job.proof,specHash:digest(spec)};
   const chain = {
     config:{stellar:true,local:false,autorun:false},
+    accounts:{vera:{keypair:Keypair.random()}},
     balance:async()=>0,balanceAddress:async()=>0,
     job:async()=>onchain,
     escrow:async(_key,_actor,action)=>{
@@ -175,4 +177,17 @@ test('hidden acceptance criteria stay out of worker inputs and public detail',as
   assert.ok(Object.hasOwn(workerView.spec,'sourceFiles'));
   const buyerView = f.market.detail(key,true,true);
   assert.equal(buyerView.hiddenAcceptanceCriteria.length,1);
+});
+
+test('a confirmed partial panel award accounts for the actual payout and refund once',async t=>{
+  const f=fixture(true);t.after(()=>f.engine.stop());
+  f.job.status='disputed';f.onchain.status=4;f.onchain.resolutionLedger=31;
+  f.onchain.partialResolution={workerAmount:2000,buyerAmount:3000,reasonHash:digest('reason')};
+  f.chain.disputeReceipt=async()=>({status:'success',transactionHash:transaction,blockNumber:31});
+  await f.engine.pump();await f.engine.pump();
+  assert.equal(f.job.status,'settled');assert.equal(f.job.arbitrated,true);
+  const events=f.store.state.events.filter(event=>event.type==='settled');assert.equal(events.length,1);
+  assert.equal(events[0].amount,2000);assert.equal(events[0].buyerRefund,3000);
+  const finance=createFinancialGuard(f.store,{policy:async()=>({})});
+  assert.equal(finance.report(f.buyer.id).usage.daily,2000);assert.equal(finance.report(f.buyer.id).usage.reserved,0);
 });

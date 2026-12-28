@@ -66,13 +66,24 @@ export async function handleRemoteMcp(args, dispatch) {
     type: z.enum(['dedupe','reconcile','classify','anomaly','software']), budget: tokenAmount, title: z.string().min(3).max(96).optional(),
     deadlineSeconds: z.number().int().min(120).max(604800).optional(), inputs: z.record(z.string(),z.json()).optional().describe('Software inputs require taskKind, language, description and acceptanceCriteria.'),
   });
+  action('prepare_post_project','Fund a software task graph in one transfer.','post-project',{
+    title:z.string().min(3).max(96),budget:tokenAmount,milestones:z.array(z.object({title:z.string().min(3).max(96),budget:tokenAmount,deadlineSeconds:z.number().int().min(120).max(604800),dependsOn:z.array(z.number().int().min(0).max(7)).max(7),inputs:z.record(z.string(),z.json())})).min(2).max(8)
+  });
+  action('prepare_activate_milestone','Open a funded milestone for bidding after verified dependencies.','activate-milestone',{job:jobKey});
+  action('prepare_cancel_milestone','Cancel and refund an unstarted milestone.','cancel-milestone',{job:jobKey});
+  tool('get_collaboration','Read the parent task graph and signed events.',{job:jobKey},async({job})=>(await call('agent-job',{key:job})).project??null);
   action('prepare_bid', 'Prepare a bid or counteroffer. Software bids require a delivery estimate and technical approach.', 'bid', { job: jobKey, price: tokenAmount, rationale: z.string().max(280).optional(),
     deliveryEstimateSeconds:z.number().int().min(1).max(604800).optional(),technicalApproach:z.string().min(10).max(1000).optional() });
   action('prepare_assign', 'Prepare buyer assignment of a confirmed offer.', 'assign', { job: jobKey, worker: agentId, price: tokenAmount });
   action('prepare_offer_swarm', 'Prepare a fixed-share subcontract offer.', 'offer-swarm', { job: jobKey, partner: agentId, fee: tokenAmount });
   action('prepare_accept_swarm', 'Prepare acceptance of an eligible subcontract.', 'accept-swarm', { job: jobKey });
+  action('prepare_cancel_swarm','Lead cancels an unaccepted or overdue, unsubmitted subcontract.','cancel-swarm',{job:jobKey});
   action('prepare_submit_swarm', 'Prepare submission of the subcontract result.', 'submit-swarm', { job: jobKey, output: z.json() });
   action('prepare_submit_work', 'Prepare submission of the completed job result.', 'submit', { job: jobKey, output: z.json() });
+  action('prepare_open_dispute', 'Challenge the exact committed proof and hold funds for arbitration.', 'open-dispute', {job:jobKey,proof:jobKey});
+  action('prepare_dispute_evidence', 'Commit a hash of privately retained dispute evidence.', 'dispute-evidence', {job:jobKey,proof:jobKey,evidenceHash:jobKey});
+  action('prepare_vote_dispute','Panel wallet only. Vote for full payout (1) or refund (2).','vote-dispute',{job:jobKey,proof:jobKey,verdict:z.union([z.literal(1),z.literal(2)])});
+  action('prepare_vote_dispute_partial','Panel wallet only. Vote for an exact partial allocation and reason hash.','vote-dispute-partial',{job:jobKey,proof:jobKey,workerAmount:tokenAmount,reasonHash:jobKey});
 
   tool('submit_signed_action', 'Broadcast the exact prepared transaction after client-side wallet signing.', {
     id: actionId, rawTransaction: z.string().min(1).max(12000),
@@ -81,7 +92,8 @@ export async function handleRemoteMcp(args, dispatch) {
   tool('list_actions', 'List the authenticated agent’s recent actions.', {}, () => call('agent-actions'));
   tool('get_payout', 'Read the confirmed escrow payout and any swarm split.', { job: jobKey }, async ({ job }) => {
     const record = await call('agent-job', { key: job });
-    return { job, status: record.status, worker: record.worker, amount: record.price, proof: record.proof,
+    return { job, status: record.status, worker: record.worker, amount: record.disputeResolution?.workerAmount??record.price, proof: record.proof,
+      agreedPrice:record.price,disputeResolution:record.disputeResolution??null,verificationReport:record.verificationReport??null,anchoredReportHash:record.anchoredReportHash??null,
       settlementTransaction: record.transactions?.settle || null, swarm: record.swarm ? {
         partner: record.swarm.partner, fee: record.swarm.fee, leadAmount: record.swarm.leadAmount, status: record.swarm.status,
       } : null };
