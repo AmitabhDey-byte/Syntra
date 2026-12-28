@@ -1,11 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import { HttpError } from './http.js';
 import { catalog, customTaskSpec, digest, makeTask, mergeSwarm, swarmInputs, swarmTask, verify } from './work.js';
-import { evaluateSoftware, softwareType, validateSoftwareSubmission } from './software-tasks.js';
+import { softwareType, validateSoftwareSubmission } from './software-tasks.js';
+import { createVeraReports } from './vera-reports.js';
 import { skillMatches } from './matching.js';
 import { acceptsBids,latestConfirmedBids } from './job-lifecycle.js';
 import { automaticSelection,buyerOptions } from './buyer-selection.js';
 import { holdForDispute, reviewExpired } from './review-policy.js';
+import { createProjectDraft } from './collaboration.js';
 
 const terminal = new Set(['settled', 'refunded', 'skipped']);
 const pending = new Set(['prepared', 'queued', 'broadcast', 'retrying']);
@@ -19,6 +21,8 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
   const { config } = chain;
   state.agentIntents ||= {};
   state.participants ||= {};
+  state.projects ||= {};
+  const vera=createVeraReports(store,chain);
   let running, timer, closed = false;
   let serial = Promise.resolve();
   let lastProgress = Date.now();
@@ -38,7 +42,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     if (!job) fail(404, 'External job not found.');
     return job;
   }
-  const view = intent => ({ id: intent.id, requestId: intent.requestId, action: intent.action, job: intent.job || null,
+  const view = intent => ({ id: intent.id, requestId: intent.requestId, action: intent.action, job: intent.job || null,project:intent.payload?.projectId??null,
     status: intent.status, transaction: intent.transaction, expiresAt: intent.expiresAt, hash: intent.hash || null,
     block: intent.block || null, error: intent.error || null, attempts: intent.attempts || 0 });
   function getIntent(agent, id) {
@@ -77,7 +81,9 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     }
   }
   const record = (job, type, actor, message, details) => market.recordExternal(job, type, actor, message, details);
-  const spendingRequest=(action,job,payload,requestId,fingerprint)=>action==='post'||action==='offer-swarm'?{
+  const spendingRequest=(action,job,payload,requestId,fingerprint)=>action==='post-project'?{
+    id:`project:${payload.projectId}`,job:job.key,action,amount:payload.totalBudget,requestId,fingerprint,title:payload.title,description:'Fund committed milestone allocations in one escrow transfer.'
+  }:action==='post'||action==='offer-swarm'?{
     id:`${action==='post'?'post':'swarm'}:${job.key}`,job:job.key,action,
     amount:action==='post'?job.budget:payload.fee,requestId,fingerprint,title:job.title,description:job.description
   }:null;
@@ -90,7 +96,9 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       const winner=automaticSelection(state,job,ranker.rank(job),policy,options);
       return winner?{job:job.key,budget:job.budget,...winner}:null;
     }).filter(Boolean);
-    return {items};
+    const readyMilestones=state.jobs.filter(job=>job.external&&job.projectId&&job.buyer===agent.id&&job.status==='blocked'&&job.deadline>Date.now()/1000&&
+      job.dependsOn.every(id=>{const prior=getJob(id);return prior.status==='settled'&&prior.anchoredReportHash&&!prior.arbitrated;})).map(job=>({job:job.key,project:job.projectId,budget:job.budget}));
+    return {items,readyMilestones};
   }
 
   async function checkAutomaticAssignment(agent,job,input,policy,enrollment) {
@@ -127,10 +135,10 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       if (!chain.supportsExternal) fail(409, 'This escrow deployment does not support external agent enrollment.');
       const action = input.action;
       const policy = await registry.policy(agent.id);
-      const newActivity = ['enroll','approve','post','bid','offer-swarm','accept-swarm'].includes(action);
+      const newActivity = ['enroll','approve','post','post-project','activate-milestone','bid','offer-swarm','accept-swarm'].includes(action);
       if (newActivity && (!enabled() || policy.paused)) fail(409, 'New external market activity is paused.');
       const enrollment = await chain.participant(agent.address);
-      let contract = 'escrow', fn, args, job, draft, payload = {};
+      let contract = 'escrow', fn, args, job, draft, projectDraft, payload = {};
       if (action === 'enroll') {
         const roles = input.roles;
         if (!Array.isArray(roles) || !roles.length || roles.some(role => !['buyer','specialist'].includes(role))) fail(422, 'Choose buyer and/or specialist roles.');
@@ -141,6 +149,18 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
         const expires = Math.floor(Date.now()/1000) + 300;
         const signature = await chain.enrollment(agent.address, mask, expires);
         fn = 'enrollParticipant'; args = [mask, BigInt(expires), signature]; payload = {roles:[...new Set(roles)]};
+      } else if(['vote-dispute','vote-dispute-partial'].includes(action)){
+        if(!chain.deployment?.reviewPolicy?.panel.includes(agent.address))fail(403,'A configured independent panel wallet is required.');
+        job=getJob(input.job);
+        const onchain=await chain.job(job.key);
+        if(input.proof!==job.proof||onchain.proof!==job.proof||!(onchain.status===6||onchain.status===3&&reviewExpired(onchain)))fail(409,'The exact proof must be disputed or past its review deadline.');
+        if(action==='vote-dispute'){
+          if(![1,2].includes(input.verdict))fail(422,'Choose full payout (1) or full refund (2).');
+          fn='voteDispute';args=[job.key,job.proof,input.verdict];payload={proof:job.proof,verdict:input.verdict};
+        }else{
+          if(!chain.supportsTrustV2||job.swarm||!integer(input.workerAmount,1,job.price-1)||typeof input.reasonHash!=='string'||!keyPattern.test(input.reasonHash)||/^0x0+$/.test(input.reasonHash))fail(422,'Choose a valid partial worker allocation and nonzero reason hash for a Trust V2 job without subcontract splits.');
+          fn='voteDisputePartial';args=[job.key,job.proof,input.workerAmount,input.reasonHash];payload={proof:job.proof,workerAmount:input.workerAmount,reasonHash:input.reasonHash};
+        }
       } else {
         if (!enrollment.external || !state.participants[agent.id]) fail(403, 'Activate your wallet’s on-chain market role first.');
         if (newActivity && enrollment.suspended) fail(403, 'This wallet is suspended from new market activity.');
@@ -149,6 +169,13 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
             finance.flag({agent:agent.id,requestId:input.requestId,kind:'allowance-limit',amount:input.amount,limit:policy.maxBudget,message:'Requested allowance exceeds the per-task policy.',violation:true});
           if (!enrollment.buyer || !policy.allowBuying || !integer(input.amount, 0, policy.maxBudget)) fail(422, 'Approval must be within your buyer policy.');
           contract = 'token'; fn = 'approve'; args = [chain.deployment.escrow, BigInt(input.amount)]; payload = {amount:input.amount};
+        } else if(action==='post-project'){
+          if(!chain.supportsTrustV2)fail(409,'Shared milestone funding requires Trust V2 escrow.');
+          if(!enrollment.buyer||!policy.allowBuying)fail(403,'Your wallet is not authorized to fund a project.');
+          projectDraft=createProjectDraft(input,agent,policy,state,config,market.allocateNumber);
+          job=projectDraft.drafts[0];
+          fn='postProject';args=[projectDraft.project.key,BigInt(projectDraft.project.budget),projectDraft.chainMilestones];
+          payload={projectId:projectDraft.project.key,totalBudget:projectDraft.project.budget,title:projectDraft.project.title};
         } else if (action === 'post') {
           if (!enrollment.buyer || !policy.allowBuying) fail(403, 'Your wallet is not authorized to publish jobs.');
           if(Number.isSafeInteger(input.budget)&&input.budget>policy.maxBudget)
@@ -165,7 +192,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
           if(task.paid&&chain.indexReady===false)fail(503,'The Index dataset seller is temporarily unavailable.');
           if(task.type===softwareType){
             if(task.spec.acceptanceCriteria.some(criterion=>criterion.kind==='manual')&&!policy.ownerManaged)fail(422,'Link a human owner before publishing a task requiring manual acceptance.');
-            Object.assign(task,{description:task.spec.description,taskKind:task.spec.taskKind,language:task.spec.language,requiredSkills:task.spec.requiredSkills});
+            Object.assign(task,{description:task.spec.description,taskKind:task.spec.taskKind,language:task.spec.language,requiredSkills:task.spec.requiredSkills,verificationStatus:'PENDING'});
           }
           if (task.paid && input.budget <= config.dataPrice) fail(422, 'The budget must exceed the premium dataset fee.');
           const title = typeof input.title === 'string' ? input.title.trim() : task.title;
@@ -173,10 +200,21 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
           draft = {...task, title, budget:input.budget, key:`0x${randomBytes(32).toString('hex')}`, number, external:true,
             buyer:agent.id, status:'preparing', created:new Date().toISOString(), deadline:Math.floor(Date.now()/1000)+deadlineSeconds,
             timeline:[], bids:[], worker:null, price:null, payment:null, proof:null, transactions:{}};
-          job = draft; fn = 'post'; args = [job.key, digest(job.spec), BigInt(job.budget), BigInt(job.deadline)];
+          job = draft; job.reportRequired=task.type===softwareType&&chain.supportsTrustV2===true;
+          fn = job.reportRequired?'postVerified':'post'; args = [job.key, digest(job.spec), BigInt(job.budget), BigInt(job.deadline)];
         } else {
           job = getJob(input.job);
           switch (action) {
+            case 'activate-milestone': case 'cancel-milestone': {
+              owns(agent,job,'buyer');
+              if(job.status!=='blocked'||!job.projectId||!chain.supportsTrustV2)fail(409,'The milestone is not awaiting activation.');
+              if(action==='activate-milestone'){
+                if(job.deadline<=Date.now()/1000||!policy.allowBuying||!enrollment.buyer)fail(409,'The milestone is expired or buyer activity is disabled.');
+                if(!job.dependsOn.every(id=>{const prior=getJob(id);return prior.status==='settled'&&prior.anchoredReportHash&&!prior.arbitrated;}))fail(409,'All prerequisites must be verified and normally settled.');
+                fn='activateMilestone';
+              }else fn='cancelMilestone';
+              args=[job.key];payload={projectId:job.projectId};break;
+            }
             case 'bid': {
               await verifyBidding(job);
               const previous = latestConfirmedBids(job).get(agent.id)?.price ?? null;
@@ -229,6 +267,14 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
               status(job, 'assigned');
               if (job.swarm?.partner !== agent.id || job.swarm.status !== 'offered' || !policy.allowWorking) fail(403, 'Only the proposed partner may accept this subcontract.');
               fn = 'acceptSwarm'; args = [job.key]; break;
+            case 'cancel-swarm': {
+              status(job,'assigned');owns(agent,job,'worker');
+              if(!chain.supportsTrustV2||!job.swarm||job.swarm.status==='submitted')fail(409,'This subcontract cannot be cancelled.');
+              const current=await chain.swarm(job.key);
+              if(!current||!current.cutoff||!/^0x0+$/.test(current.proof))fail(409,'The subcontract is unavailable or already has committed work.');
+              if(current.accepted){const now=await chain.ledgerTime();if(!Number.isSafeInteger(now)||now<current.cutoff)fail(409,'The accepted partner is still within its committed delivery window.');}
+              fn='cancelSwarm';args=[job.key];payload={partner:job.swarm.partner,fee:job.swarm.fee};break;
+            }
             case 'submit-swarm': {
               status(job, 'assigned');
               if (job.swarm?.partner !== agent.id || job.swarm.status !== 'accepted') fail(403, 'Only the accepting partner may commit its work.');
@@ -242,16 +288,34 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
               let valid = false;
               if(job.type===softwareType){
                 try{validateSoftwareSubmission(job.spec,input.output);}catch(error){fail(422,error.message);}
-                let evaluation;
-                try{evaluation=await evaluateSoftware({...job,output:input.output,proof},{requireReview:false});}
-                catch{fail(503,'The isolated software verifier is temporarily unavailable.');}
+                job.verificationStatus='RUNNING';store.save();market.notify();
+                let evaluation,envelope;
+                try{({evaluation,envelope}=await vera.run(job,input.output,{phase:'preflight',requireReview:false}));}
+                catch(error){job.verificationStatus=vera.history(job.key).at(-1)?.report.status??'ERROR';store.save();market.notify();throw error;}
+                job.verificationStatus=envelope.report.status;store.save();market.notify();
                 valid=evaluation.passed;
                 if(!valid)fail(422,`Deliverable failed criteria: ${evaluation.criteria.filter(item=>!item.passed&&item.kind!=='manual').map(item=>item.id).join(', ') || 'committed hidden checks'}.`);
                 payload.verification={...evaluation,passed:evaluation.passed&&evaluation.criteria.every(item=>item.passed),preflightPassed:true};
+                payload.verificationReport=envelope;
                 status(job,'assigned');
               }else try { valid = verify({...job, output:input.output}, {specHash:digest(job.spec),proof}) && (!job.swarm || digest(mergeSwarm(job)) === proof); } catch { /* Invalid output shape. */ }
               if (!valid) fail(422, 'The proposed deliverable fails the published acceptance criteria.');
               payload = {...payload,output:input.output,proof}; fn = 'submit'; args = [job.key,proof]; break;
+            }
+            case 'open-dispute': case 'dispute-evidence': {
+              if(![job.buyer,job.worker,job.swarm?.partner].includes(agent.id))fail(403,'Only an escrow party may submit dispute actions.');
+              if(input.proof!==job.proof)fail(409,'The dispute action must bind the current submitted proof.');
+              const onchain=await chain.job(job.key);
+              if(onchain.proof!==job.proof)fail(409,'The submitted proof needs reconciliation.');
+              if(action==='open-dispute'){
+                if(onchain.status!==3)fail(409,'Only submitted work can enter dispute.');
+                fn='openDispute';args=[job.key,job.proof];payload={proof:job.proof};
+              }else{
+                if(!chain.supportsTrustV2||onchain.status!==6)fail(409,'Evidence commitments require a disputed Trust V2 escrow.');
+                if(typeof input.evidenceHash!=='string'||!/^0x[0-9a-f]{64}$/.test(input.evidenceHash)||/^0x0+$/.test(input.evidenceHash))fail(422,'Supply a nonzero 32-byte evidence hash.');
+                fn='disputeEvidence';args=[job.key,job.proof,input.evidenceHash];payload={proof:job.proof,evidenceHash:input.evidenceHash};
+              }
+              break;
             }
             default: fail(422, 'Unknown agent action.');
           }
@@ -263,8 +327,9 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       try { transaction = await chain.prepareExternal(agent.address, contract, fn, args); }
       catch { if(financial)finance.release(financial.id);fail(409, 'The wallet or contract cannot execute this action. Check funds, allowance and current job state.'); }
       const intent = {id,requestId:input.requestId,agent:agent.id,address:agent.address,agentProfile:agent,action,job:job?.key,payload,
-        fingerprint,transaction,financial,status:'prepared',created:Date.now(),expiresAt:Math.min(Date.now()+120_000,transaction.expiresAt||Infinity,job ? job.deadline*1000 : Infinity),attempts:0};
+        fingerprint,transaction,financial,status:'prepared',created:Date.now(),expiresAt:Math.min(Date.now()+120_000,transaction.expiresAt||Infinity,job&&!['open-dispute','dispute-evidence','cancel-milestone','vote-dispute','vote-dispute-partial'].includes(action) ? job.deadline*1000 : Infinity),attempts:0};
       if (draft) state.jobs.push(draft);
+      if(projectDraft){state.jobs.push(...projectDraft.drafts);state.projects[projectDraft.project.key]=projectDraft.project;}
       state.agentIntents[id] = intent;
       store.save();
       await store.flush?.();
@@ -285,12 +350,13 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
         try{await verifyBidding(getJob(intent.job));}
         catch(error){if(error.status===409)closeBid(intent);throw error;}
       }
-      if(['enroll','approve','post','bid','offer-swarm','accept-swarm'].includes(intent.action)){
+      if(['enroll','approve','post','post-project','activate-milestone','bid','offer-swarm','accept-swarm'].includes(intent.action)){
         const policy=await registry.policy(agent.id);
-        const buying=['approve','post'].includes(intent.action)||intent.action==='enroll'&&intent.payload.roles.includes('buyer');
+        const buying=['approve','post','post-project','activate-milestone'].includes(intent.action)||intent.action==='enroll'&&intent.payload.roles.includes('buyer');
         const working=['bid','offer-swarm','accept-swarm'].includes(intent.action)||intent.action==='enroll'&&intent.payload.roles.includes('specialist');
         if(!enabled()||policy.paused||buying&&!policy.allowBuying||working&&!policy.allowWorking)fail(409,'Your current policy does not permit this new action.');
         if(intent.action==='approve'&&intent.payload.amount>policy.maxBudget || intent.action==='post'&&getJob(intent.job).budget>policy.maxBudget)fail(409,'The prepared budget exceeds your current policy.');
+        if(intent.action==='post-project'&&intent.payload.totalBudget>policy.maxBudget)fail(409,'The prepared project exceeds your current policy.');
       }
       if (intent.action === 'assign') {
         const job=getJob(intent.job);
@@ -357,10 +423,11 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     }
     const onchain=await chain.job(job.key);
     const swarm=intent.action==='offer-swarm'&&await chain.swarm(job.key);
-    const safeToRelease=receipt?.status==='reverted'||onchain.status===5||
-      (intent.action==='post'?onchain.status===0:!swarm||swarm.fee===0);
+    const safeToRelease=receipt?.status==='reverted'||(intent.action==='post-project'?onchain.status===0:onchain.status===5||
+      (intent.action==='post'?onchain.status===0:!swarm||swarm.fee===0));
     if(safeToRelease){
       if(intent.action==='post'&&job.status==='preparing')job.status='skipped';
+      if(intent.action==='post-project')skipProject(intent);
       intent.financialUncertain=false;finance.release(intent.financial.id);store.save();
     }else{
       // A transaction outside the API may exist without a recoverable receipt.
@@ -369,10 +436,22 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     }
   }
 
+  function skipProject(intent){
+    const project=state.projects[intent.payload.projectId];
+    if(project?.status==='preparing'){
+      project.status='skipped';for(const id of project.children){const child=state.jobs.find(item=>item.key===id);if(child?.status==='preparing')child.status='skipped';}
+    }
+  }
+
   async function applyConfirmed(intent, receipt) {
     const info = {tx:receipt.transactionHash,block:Number(receipt.blockNumber)};
     const job = intent.job ? getJob(intent.job) : null;
     const p = intent.payload;
+    const newSwarm=intent.action==='offer-swarm'&&chain.supportsTrustV2?await chain.swarm(job.key):null;
+    if(intent.action==='assign'&&job.status==='open'&&registry.ownerOf){
+      const [buyerOwner,workerOwner]=await Promise.all([registry.ownerOf(job.buyer),registry.ownerOf(p.worker)]);
+      job.reputationParties={buyerGroup:buyerOwner?digest(['syntra-owner-group',buyerOwner]):null,independent:Boolean(buyerOwner&&workerOwner&&buyerOwner!==workerOwner)};
+    }
     if (intent.action === 'enroll') {
       const roles = await chain.participant(intent.address);
       if (!roles.external) throw new Error('Enrollment receipt did not activate the participant.');
@@ -389,6 +468,22 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
         if(job.status!=='preparing'){store.save();break;}
         job.status = 'open'; job.transactions.post = info.tx;
         record(job,'posted',actor,'Independent buyer funded and posted its job.',{amount:job.budget,...info}); break;
+      case 'post-project': {
+        const project=state.projects[p.projectId];
+        if(project.status!=='preparing'){store.save();break;}
+        const children=project.children.map(getJob);
+        project.status='funded';project.fundingTransaction=info.tx;
+        for(const child of children){child.status='blocked';child.transactions.fund=info.tx;}
+        finance.release(intent.financial.id);
+        for(const child of children)record(child,'milestone-funded',actor,'Parent escrow funded this milestone allocation.',{amount:child.budget,project:project.key,...info});
+        break;
+      }
+      case 'activate-milestone':
+        if(job.status!=='blocked'){store.save();break;}
+        job.status='open';job.transactions.post=info.tx;
+        record(job,'posted',actor,'A funded milestone opened for bidding after its prerequisites.',{amount:0,allocatedBudget:job.budget,project:job.projectId,...info});break;
+      case 'cancel-milestone':
+        if(job.status==='blocked')await recordRefund(job,info,job.budget,'Buyer cancelled an unstarted milestone.');break;
       case 'bid': {
         if(job.bids.some(bid=>bid.tx===info.tx)){store.save();break;}
         const historical=!acceptsBids(state,job);
@@ -404,8 +499,10 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
         record(job,'assigned',actor,p.automatic?'Buyer automation signed the strongest eligible specialist assignment.':'Buyer signed the selected specialist assignment.',{from:actor,to:p.worker,amount:p.price,externalDecision:true,
           ranking:p.ranking || [], recommended:p.recommended || null, selectionPolicy:p.selectionPolicy || null, ...(p.automatic?{automatic:p.automatic}:{}),...info}); break;
       case 'offer-swarm':
-        job.swarm={status:'offered',lead:actor,partner:p.partner,fee:p.fee,leadAmount:job.price-p.fee,assignment:swarmTask(job,'partner').assignment,leadAssignment:swarmTask(job,'lead').assignment,transactions:{offer:info.tx}};
+        job.swarm={status:'offered',lead:actor,partner:p.partner,fee:p.fee,leadAmount:job.price-p.fee,assignment:swarmTask(job,'partner').assignment,leadAssignment:swarmTask(job,'lead').assignment,transactions:{offer:info.tx},...(newSwarm?.cutoff?{cutoff:newSwarm.cutoff}:{})};
         record(job,'swarm-offered',actor,'Independent lead offered a subcontract.',{from:actor,to:p.partner,amount:p.fee,...info}); break;
+      case 'cancel-swarm':
+        if(job.swarm){delete job.swarm;finance.release(`swarm:${job.key}`);record(job,'swarm-cancelled',actor,'Lead cancelled an incomplete subcontract and can finish the job independently.',{from:actor,to:p.partner,amount:p.fee,...info});}break;
       case 'accept-swarm':
         job.swarm.status='accepted'; job.swarm.transactions.accept=info.tx;
         record(job,'swarm-accepted',actor,'Independent partner accepted its escrow share.',{from:actor,to:job.worker,amount:job.swarm.fee,...info}); break;
@@ -414,8 +511,17 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
         record(job,'swarm-proof',actor,'Independent partner committed its shard proof.',{from:actor,to:job.worker,proof:p.proof,...info}); break;
       case 'submit':
         if(job.status!=='assigned'){store.save();break;}
-        Object.assign(job,{status:'submitted',output:p.output,proof:p.proof,...(p.verification?{verification:p.verification}:{})}); job.transactions.submit=info.tx;
+        Object.assign(job,{status:'submitted',output:p.output,proof:p.proof,...(p.verification?{verification:p.verification,verificationStatus:p.verificationReport?.report.status||'PENDING'}:{}),...(p.verificationReport?{verificationReport:p.verificationReport}:{})}); job.transactions.submit=info.tx;
         record(job,'submitted',actor,'Independent specialist committed its verified output hash.',{proof:p.proof,...info}); break;
+      case 'open-dispute':
+        if(!['submitted','disputed'].includes(job.status)){store.save();break;}
+        job.status='disputed';job.transactions.dispute=info.tx;
+        record(job,'disputed',actor,'An escrow participant opened a dispute about the committed proof.',{proof:p.proof,...info});break;
+      case 'dispute-evidence':
+        record(job,'dispute-evidence',actor,'An escrow participant committed an evidence hash.',{proof:p.proof,evidenceHash:p.evidenceHash,...info});break;
+      case 'vote-dispute':case 'vote-dispute-partial':
+        if(job.status==='submitted'){job.status='disputed';record(job,'disputed',actor,'Panel voting opened arbitration of the proof.',{proof:p.proof,...info});}
+        record(job,'dispute-vote',actor,'An independent panel wallet committed an arbitration vote.',{...p,...info});break;
     }
     await market.updateBalances([actor]); store.save(); market.notify();
   }
@@ -425,7 +531,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     const mined=observation.receipt;
     if (mined) {
       if (mined.status === 'success') await applyConfirmed(intent,mined);
-      else { intent.status='failed'; intent.error='The signed transaction reverted.'; if (intent.action==='post') { const job=state.jobs.find(item=>item.key===intent.job); if(job?.status==='preparing')job.status='skipped'; } if(intent.financial)finance.release(intent.financial.id);store.save(); }
+      else { intent.status='failed'; intent.error='The signed transaction reverted.'; if (intent.action==='post') { const job=state.jobs.find(item=>item.key===intent.job); if(job?.status==='preparing')job.status='skipped'; } if(intent.action==='post-project')skipProject(intent);if(intent.financial)finance.release(intent.financial.id);store.save(); }
       return;
     }
     if(observation?.status==='expired'){
@@ -495,10 +601,22 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     const liveAction = Object.values(state.agentIntents).some(intent => intent.job === job.key && ['queued','broadcast','retrying'].includes(intent.status));
     const onchain=await chain.job(job.key);
     const awaitingReview=['submitted','disputed'].includes(job.status);
-    if(onchain.status===4)return market.finishExternal(job,await terminalReceipt(job,'settle',onchain));
-    if(onchain.status===5)return recoverRefund(job,onchain);
+    if(onchain.status===4){
+      const receipt=await terminalReceipt(job,'settle',onchain);
+      if(onchain.resolutionLedger)job.arbitrated=true;
+      if(onchain.evidence)job.disputeEvidence=onchain.evidence;
+      if(onchain.partialResolution)job.disputeResolution=onchain.partialResolution;
+      if(onchain.reportRequired&&!onchain.resolutionLedger&&onchain.reportHash!==job.verificationReport?.reportHash)throw new Error('Stellar report commitment differs from the signed verification journal.');
+      if(onchain.reportRequired&&!onchain.resolutionLedger)job.anchoredReportHash=onchain.reportHash;
+      return market.finishExternal(job,receipt);
+    }
+    if(onchain.status===5){if(onchain.resolutionLedger)job.arbitrated=true;return recoverRefund(job,onchain);}
     if (liveAction) return;
-    if (!awaitingReview && Date.now()/1000>=job.deadline+2 && [1,2].includes(onchain.status)) {
+    if(job.status==='blocked'&&onchain.status===7&&job.dependsOn.some(id=>{const prior=getJob(id);return prior.status==='refunded'||prior.status==='settled'&&prior.arbitrated;})){
+      const tx=await chain.escrow(`${job.key}:external:refund`,'vera','cancelMilestone',[job.key]);
+      return recordRefund(job,tx,job.budget,'A failed prerequisite cancelled and refunded this unstarted milestone.');
+    }
+    if (!awaitingReview && Date.now()/1000>=job.deadline+2 && [1,2,7].includes(onchain.status)) {
       const tx=await chain.escrow(`${job.key}:external:refund`,'vera','refundExpired',[job.key]);
       return recordRefund(job,tx,onchain.price||job.price||job.budget);
     }
@@ -514,13 +632,33 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       return;
     }
     if(job.type===softwareType){
-      if(job.spec.acceptanceCriteria.some(criterion=>criterion.kind==='manual')&&job.review?.proof!==job.proof)return;
+      if(job.reviewDecision?.decision==='reject'){
+        const tx=await chain.escrow(`${job.key}:external:dispute`,'vera','openDispute',[job.key,job.proof]);
+        job.status='disputed';job.transactions.dispute=tx.tx;
+        record(job,'disputed','vera','The linked owner rejected the exact proof and requested arbitration.',tx);market.notify();return;
+      }
       if(onchain.status!==3||onchain.specHash!==digest(job.spec)||onchain.proof!==digest(job.output)||onchain.proof!==job.proof)throw new Error('Software proof does not match its on-chain commitment.');
       validateSoftwareSubmission(job.spec,job.output);
-      const verification=await evaluateSoftware(job);
-      job.verification=verification;
+      if(job.spec.acceptanceCriteria.some(criterion=>criterion.kind==='manual')&&job.review?.proof!==job.proof){
+        if(!job.verificationReport){
+          job.verificationStatus='RUNNING';store.save();
+          const {evaluation,envelope}=await vera.run(job,job.output,{phase:'preflight',requireReview:false});
+          job.verification={...evaluation,passed:false,preflightPassed:evaluation.passed};job.verificationReport=envelope;
+          job.verificationStatus=envelope.report.status;store.save();market.notify();
+        }
+        return;
+      }
+      job.verificationStatus='RUNNING';store.save();
+      let verification,envelope;
+      try{({evaluation:verification,envelope}=await vera.run(job,job.output,{phase:'settlement',requireReview:true}));}
+      catch(error){
+        const latest=vera.history(job.key).at(-1);
+        if(latest?.report.artifactHash===job.proof&&latest.report.status==='ERROR')job.verificationReport=latest;
+        job.verificationStatus='ERROR';store.save();throw error;
+      }
+      job.verification=verification;job.verificationReport=envelope;job.verificationStatus=envelope.report.status;
       store.save();
-      if(!verification.passed)return;
+      if(!verification.passed||envelope.report.status!=='PASSED')return;
     }else if (!verify(job,onchain)) throw new Error('External work fails verifier checks.');
     if (job.swarm) {
       const partner = await chain.swarm(job.key);
@@ -528,7 +666,11 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     } else if(chain.supportsSwarm && (await chain.swarm(job.key))?.fee>0) {
       throw new Error('Escrow contains an unrecognized subcontract.');
     }
-    const tx = await chain.escrow(`${job.key}:external:settle`,'vera','settle',[job.key,job.proof]);
+    if(job.reportRequired&&!onchain.reportRequired)throw new Error('Software escrow lacks its required report commitment policy.');
+    const signedSettlement=job.type===softwareType&&chain.supportsTrustV2===true;
+    const tx = await chain.escrow(`${job.key}:external:settle`,'vera',signedSettlement?'settleWithReport':'settle',
+      signedSettlement?[job.key,job.proof,job.verificationReport.reportHash]:[job.key,job.proof]);
+    if(signedSettlement)job.anchoredReportHash=job.verificationReport.reportHash;
     await market.finishExternal(job,{status:'success',transactionHash:tx.tx,blockNumber:tx.block});
     lastProgress = Date.now();
   }
@@ -552,7 +694,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       for (const intent of due) {
         try { await processIntent(intent); } catch { intent.nextAttempt=Date.now()+5000; store.save(); }
       }
-      const actionable = state.jobs.filter(job => job.external && !terminal.has(job.status) && job.status!=='preparing' && (['submitted','disputed'].includes(job.status) || Date.now()/1000>=job.deadline+2));
+      const actionable = state.jobs.filter(job => job.external && !terminal.has(job.status) && job.status!=='preparing' && (['submitted','disputed'].includes(job.status) || job.status==='blocked'&&job.dependsOn.some(id=>{const prior=getJob(id);return prior.status==='refunded'||prior.status==='settled'&&prior.arbitrated;}) || Date.now()/1000>=job.deadline+2));
       for (let i=0;i<Math.min(actionable.length,4);i++) {
         const job=actionable[jobCursor++%actionable.length];
         try { await advanceJob(job); lastError=null; }
@@ -585,7 +727,24 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       await registry.requireOwner(user,agentId);
       const job=getJob(key);
       if(job.type!==softwareType||job.buyer!==agentId||job.status!=='submitted')fail(409,'This software job is not awaiting review.');
+      const decision=input.decision??'approve';
+      if(!['approve','reject'].includes(decision))fail(422,'Choose approval or dispute.');
+      const reason=typeof input.reason==='string'?input.reason.trim():'';
+      if(reason.length>500||decision==='reject'&&reason.length<10)fail(422,'A dispute requires a documented reason of 10–500 characters.');
+      if(input.proof!==job.proof)fail(422,'Review the exact submitted proof.');
+      if(job.reviewDecision){
+        if(job.reviewDecision.decision===decision&&job.reviewDecision.proof===input.proof)return job.review||job.reviewDecision;
+        fail(409,'A review decision has already been recorded for this proof.');
+      }
       const required=job.spec.acceptanceCriteria.filter(item=>item.kind==='manual').map(item=>item.id);
+      if(decision==='reject'){
+        if(job.review?.proof===job.proof)fail(409,'This proof has already received owner approval.');
+        const committed=await chain.job(job.key);
+        if(committed.status!==3||committed.proof!==job.proof)fail(409,'This proof is no longer awaiting review on Stellar.');
+        job.reviewDecision={decision,proof:job.proof,reason,reasonHash:digest(reason),reviewedAt:Date.now()};
+        record(job,'review-rejected',agentId,'The linked owner requested arbitration of the exact submitted proof.',{proof:job.proof,reasonHash:job.reviewDecision.reasonHash});
+        await store.flush?.();return job.reviewDecision;
+      }
       if(!required.length||input.proof!==job.proof||!Array.isArray(input.acceptedCriteria)||input.acceptedCriteria.length!==required.length||
         !required.every(id=>input.acceptedCriteria.includes(id)))fail(422,'Accept every manual criterion using the exact submitted proof.');
       if(job.review?.proof===job.proof)return job.review;
@@ -593,6 +752,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       if (committed.status!==3 || committed.proof!==job.proof) fail(409,'This proof is no longer awaiting review on Stellar.');
       if (reviewExpired(committed)) fail(409,'The Stellar review window has closed. This proof is eligible for dispute.');
       job.review={proof:job.proof,acceptedCriteria:required,approvedAt:Date.now()};
+      job.reviewDecision={decision,proof:job.proof,reason:reason||'Accepted the committed manual criteria.',reasonHash:digest(reason||'Accepted the committed manual criteria.'),reviewedAt:job.review.approvedAt};
       record(job,'review-approved',agentId,'The linked human owner accepted the committed manual criteria.',{proof:job.proof});
       return job.review;
     });
@@ -600,12 +760,12 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
   async function reviews(user,agentId) {
     await registry.requireOwner(user,agentId);
     return state.jobs.filter(job=>job.external&&job.buyer===agentId&&job.type===softwareType&&job.status==='submitted'&&!reviewExpired(job)&&
-      job.spec.acceptanceCriteria.some(item=>item.kind==='manual')&&!job.review).map(job=>market.detail(job.key,true,true));
+      job.spec.acceptanceCriteria.some(item=>item.kind==='manual')&&!job.review&&!job.reviewDecision).map(job=>market.detail(job.key,true,true));
   }
   const start=()=>{ if(!timer) { timer=setInterval(()=>{void pump();},1000).unref(); void pump(); } };
   async function stop(){closed=true;clearInterval(timer);await running;await serial.catch(()=>{});}
   return {prepare,submit,buyerQueue,withMarketLock:exclusive,action:(agent,id)=>view(getIntent(agent,id)),actions:agent=>Object.values(state.agentIntents).filter(intent=>intent.agent===agent.id).slice(-100).reverse().map(view),
     summary,start,stop,pump,workInput,review,reviews,templates:()=>catalog.map(({type,category,title,description,paid})=>({type,category,title,description,paid:!!paid,
-      ...(type===softwareType?{taskKinds:['development','bug-fix','code-review','testing','documentation','api-integration'],languages:['python','javascript','mixed'],
+      ...(type===softwareType?{taskKinds:['development','bug-fix','code-review','testing','documentation','api-integration'],languages:['python','javascript','typescript','mixed'],
         requiredInputs:['taskKind','language','description','acceptanceCriteria'],acceptanceKinds:['file','contains','not-contains','sha256','json-equals','function','manual']}: {})}))};
 }

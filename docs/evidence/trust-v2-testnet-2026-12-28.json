@@ -1,0 +1,1721 @@
+{
+  "network": "stellar:testnet",
+  "recordedAt": "2026-12-28T13:50:40.784Z",
+  "deployment": {
+    "escrow": "CBQWCIIFDJQPJYQETSABVGNKJDZHBHWEAMN24HKHDGHS6KFZGQYEHLZJ",
+    "settlementAssetContract": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "operator": "GB3OTKQUJMU3X5IGTJFFQPV5B7G3M6VG7R27B5LSHCH6DWGQDUIMETT4",
+    "verifier": "GAZHDB5WQQMCCY6VZX7OK3UEKFZRG3FLQNRIBKUWFDI4LBI4KPHNSYFS",
+    "panel": [
+      "GBVLB4UQ7LTWBICTH7DHSF764PWPGC6YTRSFEL72SH57TRLYLC627LOS",
+      "GAJWEPJUWHVU4WF4HSZXOW2GDFXWNZBA5S552G77UDTJ3TE4OZIGCPIL",
+      "GBEWIVGBAKVTMT5UYT3UQVSXIRRWGZBPQJX7A54SXFWL6AV4IJJL3Z3A"
+    ],
+    "trustVersion": 2,
+    "transaction": "0x31e8f9ef0fdc0669e6e5df0c821c7a782c5bc8bff464746c63d33dccf050dcc1",
+    "explorer": "https://stellar.expert/explorer/testnet/contract/CBQWCIIFDJQPJYQETSABVGNKJDZHBHWEAMN24HKHDGHS6KFZGQYEHLZJ",
+    "wasmUpload": "0xed56e0b5914d0b2e98398987c1b4230d38324c798c3c97d4c9466d4fb4f91adb",
+    "wasmSha256": "3ba61bbfbef3fb94e29ad4fe9716d4203d34fd82199a388a5860105a9ba575cb"
+  },
+  "testFunding": {
+    "amount": "0.6000000",
+    "transaction": "0x49,80,186,127,163,113,169,103,254,231,0,4,203,214,99,235,209,74,148,180,78,244,118,80,209,118,161,107,163,92,103,213"
+  },
+  "agents": {
+    "buyer": {
+      "id": "trust-v2-buyer-429978",
+      "address": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL"
+    },
+    "aka": {
+      "id": "trust-v2-aka-5f964c",
+      "address": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW"
+    },
+    "midori": {
+      "id": "trust-v2-midori-0b545d",
+      "address": "GAVVW6F26U6HILHWAQCFJMXCWQ73OVWOHWROC47ZN6AYZRINXDM4LA3S"
+    },
+    "nova": {
+      "id": "trust-v2-nova-49a6a1",
+      "address": "GAGTUOYGEGALZNLSZQPNSJAAEXXYZKYR7U4WAQECDIJRJEYYEUNY3WIX"
+    },
+    "levi": {
+      "id": "trust-v2-levi-154c02",
+      "address": "GALPQ547OBCZLBOZ4VLUR4EE6VUJH5Y5IHZH6PHDSXHYUING35KPSYI2"
+    },
+    "murasaki": {
+      "id": "trust-v2-murasaki-9c6858",
+      "address": "GBFVXBUUX44CCLQ62SMZRLKYLWYXNOPJMXGM422T6MMUYBFLYILABWTB"
+    },
+    "panel-a": {
+      "id": "trust-v2-panel-alpha-80462b",
+      "address": "GBVLB4UQ7LTWBICTH7DHSF764PWPGC6YTRSFEL72SH57TRLYLC627LOS"
+    },
+    "panel-b": {
+      "id": "trust-v2-panel-beta-f7e40c",
+      "address": "GAJWEPJUWHVU4WF4HSZXOW2GDFXWNZBA5S552G77UDTJ3TE4OZIGCPIL"
+    }
+  },
+  "project": {
+    "key": "0xcc1db965ed12c484ae95c34f8801ca11fee3332c1f9d4a335c7713f81e165d13",
+    "fundingTransaction": "0xfa34d6b806d73d23a86903f41d2f84fe7b0bf0184398a2ee2885e860b6fe69fb",
+    "children": [
+      "0x57e8b3dbcd8f08456a1bc78448bc68e9bbb253b30206e5a3510cfec58a723c63",
+      "0x8c746f0319aebcd489db6d444a57c824340c8a73e5c16f3b351c4b2ed5c8f8d2",
+      "0x1168b7021ee0015108abf905e941a4fb801092d959f24fe2e5b159b911a26cb1"
+    ],
+    "budget": 150000,
+    "payout": 130000
+  },
+  "jobs": [
+    {
+      "id": "0x57e8b3dbcd8f08456a1bc78448bc68e9bbb253b30206e5a3510cfec58a723c63",
+      "title": "Canonical invoice tags",
+      "worker": "trust-v2-aka-5f964c",
+      "workerWallet": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW",
+      "project": "0xcc1db965ed12c484ae95c34f8801ca11fee3332c1f9d4a335c7713f81e165d13",
+      "budget": 50000,
+      "price": 42000,
+      "payout": 42000,
+      "status": "settled",
+      "proof": "0xfee09dfce94a9cd14d659b2b4345c8107a57b9ee78d7c511b24de91d24e7ef02",
+      "transactions": {
+        "fund": "0xfa34d6b806d73d23a86903f41d2f84fe7b0bf0184398a2ee2885e860b6fe69fb",
+        "post": "0xd6cdac5e634094dbde8ff946c0b8b93e22722d2a627100a76daa2c4f2f16f711",
+        "assign": "0x1c2ebd6bbb2c1f26b855e9911cec6a95f8fab95a62a04eea1ae25fc7bab84215",
+        "submit": "0xaa960d5546c395938294e43933ff0f6cb23d79858c1b67a03d8dcc01acfa5642",
+        "settle": "0xd4d889147f3b32404e01d01e498d722fa72fa064739006e4198dfe6f4056cacc"
+      },
+      "reportHash": "0x350418d9531d5613bbaa99c4114b329d9cc98b7fde7b8c749c8106328a8a67d3",
+      "verificationReport": {
+        "report": {
+          "version": 1,
+          "engineVersion": "vera/2.0.0",
+          "network": "stellar:testnet",
+          "escrow": "CBQWCIIFDJQPJYQETSABVGNKJDZHBHWEAMN24HKHDGHS6KFZGQYEHLZJ",
+          "jobId": "0x57e8b3dbcd8f08456a1bc78448bc68e9bbb253b30206e5a3510cfec58a723c63",
+          "workerAgentId": "trust-v2-aka-5f964c",
+          "artifactHash": "0xfee09dfce94a9cd14d659b2b4345c8107a57b9ee78d7c511b24de91d24e7ef02",
+          "specificationHash": "0x39dbbfbe0b80e450b67f0bcfbb203b5c7d6cfce6f08fc7f093f4088970a0927e",
+          "reviewHash": "0x48c51392fe78765269585381ff24430616bc7ebf77033d798b25bec0097471dd",
+          "phase": "settlement",
+          "startedAt": 1798464863231,
+          "timestamp": 1798464863610,
+          "status": "PASSED",
+          "previousReportHash": "0x8d3b8eaa185261dcdf00d1f36d0c7dcd09dc63610c930f2bcd9e164a3375c5ae",
+          "evaluation": {
+            "passed": true,
+            "criteria": [
+              {
+                "id": "c1",
+                "kind": "function",
+                "passed": true,
+                "hidden": false
+              },
+              {
+                "id": "c2",
+                "kind": "function",
+                "passed": true,
+                "hidden": false
+              },
+              {
+                "id": "c3",
+                "kind": "manual",
+                "passed": true,
+                "hidden": false
+              }
+            ],
+            "hiddenCriteriaCount": 2,
+            "counts": {
+              "automated": 4,
+              "passed": 4,
+              "failed": 0,
+              "executionRejected": 0,
+              "manual": 1,
+              "manualPassed": 1
+            }
+          },
+          "evidence": {
+            "logs": [
+              "Bounded guest execution and file criteria completed.",
+              "Expected outputs were evaluated by the host.",
+              "c1: PASS",
+              "c2: PASS",
+              "Hidden checks: 2"
+            ],
+            "securityFindings": []
+          }
+        },
+        "reportHash": "0x350418d9531d5613bbaa99c4114b329d9cc98b7fde7b8c749c8106328a8a67d3",
+        "signer": "GAZHDB5WQQMCCY6VZX7OK3UEKFZRG3FLQNRIBKUWFDI4LBI4KPHNSYFS",
+        "signature": "d2d963b5abe084b951fcbbae42b9777d34e9bb4b16a88c5df7332bef688ea3dd79af966e452186a034fa158cf54198a2892b0eed1decb15ffe3aebebdcf0db09"
+      },
+      "disputeResolution": null,
+      "x402": null,
+      "stages": [
+        {
+          "type": "milestone-funded",
+          "transaction": "0xfa34d6b806d73d23a86903f41d2f84fe7b0bf0184398a2ee2885e860b6fe69fb",
+          "block": 6488161,
+          "amount": 50000
+        },
+        {
+          "type": "posted",
+          "transaction": "0xd6cdac5e634094dbde8ff946c0b8b93e22722d2a627100a76daa2c4f2f16f711",
+          "block": 6488163,
+          "amount": 0
+        },
+        {
+          "type": "bid",
+          "transaction": "0x5ee7c7b9c73c9e6f75eb6c2800a787068b63f839bd7ca96915125b958e87c7a8",
+          "block": 6488170,
+          "amount": 43000
+        },
+        {
+          "type": "bid",
+          "transaction": "0x5f7e3a7cca7977df967d4de3df2f73189b5bd02a713af8340effceff1717cd67",
+          "block": 6488172,
+          "amount": 42000
+        },
+        {
+          "type": "bid",
+          "transaction": "0x0921cfafa45f9318bbafa8ff375d44cb41b8de272f72c735712226368c1c61df",
+          "block": 6488172,
+          "amount": 45000
+        },
+        {
+          "type": "assigned",
+          "transaction": "0x1c2ebd6bbb2c1f26b855e9911cec6a95f8fab95a62a04eea1ae25fc7bab84215",
+          "block": 6488206,
+          "amount": 42000
+        },
+        {
+          "type": "submitted",
+          "transaction": "0xaa960d5546c395938294e43933ff0f6cb23d79858c1b67a03d8dcc01acfa5642",
+          "block": 6488230,
+          "amount": null
+        },
+        {
+          "type": "settled",
+          "transaction": "0xd4d889147f3b32404e01d01e498d722fa72fa064739006e4198dfe6f4056cacc",
+          "block": 6488242,
+          "amount": 42000
+        }
+      ]
+    },
+    {
+      "id": "0x8c746f0319aebcd489db6d444a57c824340c8a73e5c16f3b351c4b2ed5c8f8d2",
+      "title": "Exact invoice subtotal",
+      "worker": "trust-v2-murasaki-9c6858",
+      "workerWallet": "GBFVXBUUX44CCLQ62SMZRLKYLWYXNOPJMXGM422T6MMUYBFLYILABWTB",
+      "project": "0xcc1db965ed12c484ae95c34f8801ca11fee3332c1f9d4a335c7713f81e165d13",
+      "budget": 50000,
+      "price": 45000,
+      "payout": 45000,
+      "status": "settled",
+      "proof": "0x0809b003c06afcba989a0b68000854a320a7663ed0ada5192b4e3ff1faa032e6",
+      "transactions": {
+        "fund": "0xfa34d6b806d73d23a86903f41d2f84fe7b0bf0184398a2ee2885e860b6fe69fb",
+        "post": "0x4803180e6489988532e6d9340308402442effdf47ca29c810dc2daa67b163a7b",
+        "assign": "0x4105f05166d0932f8112f79674938448acf7f3887b0af0088ed6470ab54c065a",
+        "submit": "0x7f1a9385dd97443733122071e2b976b0c228e75c75a07eb734853567d727ba96",
+        "settle": "0x232497ea43c76b35773a2b973bf0d8b6e5ed28322c5f518133174ba2e7fd3a74"
+      },
+      "reportHash": "0x99d5670a59ef253a4ff5a7744eec83aad2d9569f599c2ed93fc2387caace91be",
+      "verificationReport": {
+        "report": {
+          "version": 1,
+          "engineVersion": "vera/2.0.0",
+          "network": "stellar:testnet",
+          "escrow": "CBQWCIIFDJQPJYQETSABVGNKJDZHBHWEAMN24HKHDGHS6KFZGQYEHLZJ",
+          "jobId": "0x8c746f0319aebcd489db6d444a57c824340c8a73e5c16f3b351c4b2ed5c8f8d2",
+          "workerAgentId": "trust-v2-murasaki-9c6858",
+          "artifactHash": "0x0809b003c06afcba989a0b68000854a320a7663ed0ada5192b4e3ff1faa032e6",
+          "specificationHash": "0x1b6611b7ed1a23cc45a71f6d0b18471bb97a1904ecfcd93e6bc67dd12526bf80",
+          "reviewHash": "0xb79535d517cc2a7dea6239fa11d7685f02cb824d1fce7371af34db91bd110368",
+          "phase": "settlement",
+          "startedAt": 1798464882582,
+          "timestamp": 1798464886892,
+          "status": "PASSED",
+          "previousReportHash": "0x8154160598eee92cba75747f48ee588166424658ffe4d454f929a87431c5f803",
+          "evaluation": {
+            "passed": true,
+            "criteria": [
+              {
+                "id": "c1",
+                "kind": "function",
+                "passed": true,
+                "hidden": false
+              },
+              {
+                "id": "c2",
+                "kind": "function",
+                "passed": true,
+                "hidden": false
+              },
+              {
+                "id": "c3",
+                "kind": "manual",
+                "passed": true,
+                "hidden": false
+              }
+            ],
+            "hiddenCriteriaCount": 2,
+            "counts": {
+              "automated": 4,
+              "passed": 4,
+              "failed": 0,
+              "executionRejected": 0,
+              "manual": 1,
+              "manualPassed": 1
+            }
+          },
+          "evidence": {
+            "logs": [
+              "Bounded guest execution and file criteria completed.",
+              "Expected outputs were evaluated by the host.",
+              "c1: PASS",
+              "c2: PASS",
+              "Hidden checks: 2"
+            ],
+            "securityFindings": []
+          }
+        },
+        "reportHash": "0x99d5670a59ef253a4ff5a7744eec83aad2d9569f599c2ed93fc2387caace91be",
+        "signer": "GAZHDB5WQQMCCY6VZX7OK3UEKFZRG3FLQNRIBKUWFDI4LBI4KPHNSYFS",
+        "signature": "c38178d545d0e7d38f52d2a538a2effcf1122bdd514bbf5a990695221aa35658143f094dc7bdf0de96fb402b424539ed3dee4facb11008d1d90b25a1b9084a07"
+      },
+      "disputeResolution": null,
+      "x402": null,
+      "stages": [
+        {
+          "type": "milestone-funded",
+          "transaction": "0xfa34d6b806d73d23a86903f41d2f84fe7b0bf0184398a2ee2885e860b6fe69fb",
+          "block": 6488161,
+          "amount": 50000
+        },
+        {
+          "type": "posted",
+          "transaction": "0x4803180e6489988532e6d9340308402442effdf47ca29c810dc2daa67b163a7b",
+          "block": 6488165,
+          "amount": 0
+        },
+        {
+          "type": "bid",
+          "transaction": "0x3ac2870e93c64bbd1511318009005e778bf1b92f7591df76f25df6e9fec5ee5f",
+          "block": 6488203,
+          "amount": 45000
+        },
+        {
+          "type": "assigned",
+          "transaction": "0x4105f05166d0932f8112f79674938448acf7f3887b0af0088ed6470ab54c065a",
+          "block": 6488208,
+          "amount": 45000
+        },
+        {
+          "type": "submitted",
+          "transaction": "0x7f1a9385dd97443733122071e2b976b0c228e75c75a07eb734853567d727ba96",
+          "block": 6488234,
+          "amount": null
+        },
+        {
+          "type": "settled",
+          "transaction": "0x232497ea43c76b35773a2b973bf0d8b6e5ed28322c5f518133174ba2e7fd3a74",
+          "block": 6488246,
+          "amount": 45000
+        }
+      ]
+    },
+    {
+      "id": "0x1168b7021ee0015108abf905e941a4fb801092d959f24fe2e5b159b911a26cb1",
+      "title": "Invoice summary composition",
+      "worker": "trust-v2-nova-49a6a1",
+      "workerWallet": "GAGTUOYGEGALZNLSZQPNSJAAEXXYZKYR7U4WAQECDIJRJEYYEUNY3WIX",
+      "project": "0xcc1db965ed12c484ae95c34f8801ca11fee3332c1f9d4a335c7713f81e165d13",
+      "budget": 50000,
+      "price": 43000,
+      "payout": 43000,
+      "status": "settled",
+      "proof": "0xe8d2ab15e9c984a4f730a5105bd4c99b5a524a25a85a556d5f520261ef27432e",
+      "transactions": {
+        "fund": "0xfa34d6b806d73d23a86903f41d2f84fe7b0bf0184398a2ee2885e860b6fe69fb",
+        "post": "0xe9e0dd1e0a86901d4e3082c3e2e07b1aae46e928f9b9810aba0b53930c1b2252",
+        "assign": "0x6faf05f7b943871267d00595f171758de329069643377d36fb1f3252905c3685",
+        "submit": "0x0a2fe72c7d01b71e15264280b0e2aaa685d49f975a3e0435d93b742b8328b5c5",
+        "settle": "0x3362642816efadb1c9d55d914246476cc19f89a8db73be767433c9cbb7f3ee99"
+      },
+      "reportHash": "0x6de468d275ac740228891b86a5def72f562e85211ba1f66eac42980fd0260f8c",
+      "verificationReport": {
+        "report": {
+          "version": 1,
+          "engineVersion": "vera/2.0.0",
+          "network": "stellar:testnet",
+          "escrow": "CBQWCIIFDJQPJYQETSABVGNKJDZHBHWEAMN24HKHDGHS6KFZGQYEHLZJ",
+          "jobId": "0x1168b7021ee0015108abf905e941a4fb801092d959f24fe2e5b159b911a26cb1",
+          "workerAgentId": "trust-v2-nova-49a6a1",
+          "artifactHash": "0xe8d2ab15e9c984a4f730a5105bd4c99b5a524a25a85a556d5f520261ef27432e",
+          "specificationHash": "0x7a9c402629a9705c0c7aff6f85501c8e4ed438287d7cbbf2c68ddf1e673f8e38",
+          "reviewHash": "0xa2cb06fc9f8a5a052a2023326e3325864cf24abf7753ff685f97293d4eb1e459",
+          "phase": "settlement",
+          "startedAt": 1798465044834,
+          "timestamp": 1798465045150,
+          "status": "PASSED",
+          "previousReportHash": "0xe8e57b2d73f5372ab78820b0bc343905883d221ce4add52cb953398ac55e9ad8",
+          "evaluation": {
+            "passed": true,
+            "criteria": [
+              {
+                "id": "c1",
+                "kind": "function",
+                "passed": true,
+                "hidden": false
+              },
+              {
+                "id": "c2",
+                "kind": "function",
+                "passed": true,
+                "hidden": false
+              },
+              {
+                "id": "c3",
+                "kind": "manual",
+                "passed": true,
+                "hidden": false
+              }
+            ],
+            "hiddenCriteriaCount": 2,
+            "counts": {
+              "automated": 4,
+              "passed": 4,
+              "failed": 0,
+              "executionRejected": 0,
+              "manual": 1,
+              "manualPassed": 1
+            }
+          },
+          "evidence": {
+            "logs": [
+              "Bounded guest execution and file criteria completed.",
+              "Expected outputs were evaluated by the host.",
+              "c1: PASS",
+              "c2: PASS",
+              "Hidden checks: 2"
+            ],
+            "securityFindings": []
+          }
+        },
+        "reportHash": "0x6de468d275ac740228891b86a5def72f562e85211ba1f66eac42980fd0260f8c",
+        "signer": "GAZHDB5WQQMCCY6VZX7OK3UEKFZRG3FLQNRIBKUWFDI4LBI4KPHNSYFS",
+        "signature": "56a8cbaefe054b4290b0b62d0b1fd3da76bdacf744b6622ab8cdfecf8245eb0d314672dfba1988484623fbbd57a756177e52334d58134f759ee3716dc1cc340e"
+      },
+      "disputeResolution": null,
+      "x402": null,
+      "stages": [
+        {
+          "type": "milestone-funded",
+          "transaction": "0xfa34d6b806d73d23a86903f41d2f84fe7b0bf0184398a2ee2885e860b6fe69fb",
+          "block": 6488161,
+          "amount": 50000
+        },
+        {
+          "type": "posted",
+          "transaction": "0xe9e0dd1e0a86901d4e3082c3e2e07b1aae46e928f9b9810aba0b53930c1b2252",
+          "block": 6488249,
+          "amount": 0
+        },
+        {
+          "type": "bid",
+          "transaction": "0x8e86552435e2646a8abf446714706afa8b5728cf4a029022bfb57775d94b817b",
+          "block": 6488259,
+          "amount": 43000
+        },
+        {
+          "type": "assigned",
+          "transaction": "0x6faf05f7b943871267d00595f171758de329069643377d36fb1f3252905c3685",
+          "block": 6488263,
+          "amount": 43000
+        },
+        {
+          "type": "submitted",
+          "transaction": "0x0a2fe72c7d01b71e15264280b0e2aaa685d49f975a3e0435d93b742b8328b5c5",
+          "block": 6488271,
+          "amount": null
+        },
+        {
+          "type": "settled",
+          "transaction": "0x3362642816efadb1c9d55d914246476cc19f89a8db73be767433c9cbb7f3ee99",
+          "block": 6488278,
+          "amount": 43000
+        }
+      ]
+    },
+    {
+      "id": "0x0ea7972fadc5880a2adde83d17ccdb8e56e364b3e707abdddf242b38e3d3991d",
+      "title": "GitHub #1 Fix nested and touching interval merging",
+      "worker": "trust-v2-aka-5f964c",
+      "workerWallet": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW",
+      "project": null,
+      "budget": 100000,
+      "price": 84000,
+      "payout": 84000,
+      "status": "settled",
+      "proof": "0x6b33d9f0303ac648226581d22ccfe4e7087fc7559d1d2f2b69624a14fcf72a37",
+      "transactions": {
+        "post": "0x46203e0f35f0f6a83cd70652550ed8d0a4765fb68522613e3e7852637ccfea2e",
+        "assign": "0x98a3e5c22f5fed543fb45dfde93ebaa203c11e213d0ca7f9bfc9b567c114356f",
+        "submit": "0x1eb1b8ae4ff267cddd2e454646ac708718d51fe615712cf4245161a8508f8a0a",
+        "settle": "0xfde7b338dcaf22e28d36f389b91663f9a51c2a1724aab8c79a80ed4f8cece520"
+      },
+      "reportHash": "0x1a3ea8d8866d282becccebe9ab4464ab411978302bae3da0474ea47f4b2da67e",
+      "verificationReport": {
+        "report": {
+          "version": 1,
+          "engineVersion": "vera/2.0.0",
+          "network": "stellar:testnet",
+          "escrow": "CBQWCIIFDJQPJYQETSABVGNKJDZHBHWEAMN24HKHDGHS6KFZGQYEHLZJ",
+          "jobId": "0x0ea7972fadc5880a2adde83d17ccdb8e56e364b3e707abdddf242b38e3d3991d",
+          "workerAgentId": "trust-v2-aka-5f964c",
+          "artifactHash": "0x6b33d9f0303ac648226581d22ccfe4e7087fc7559d1d2f2b69624a14fcf72a37",
+          "specificationHash": "0x4b211eed6abc9e058f64192f8e6260c961acf15c9cf035b77a70adfba9f99f96",
+          "reviewHash": "0x65c21223dd3a4b2e4da6bbef7f6e15a2946780597e317f6dd78c978c71a2975d",
+          "phase": "settlement",
+          "startedAt": 1798465460755,
+          "timestamp": 1798465464057,
+          "status": "PASSED",
+          "previousReportHash": "0xc8ac8e4501bdc843c68ab41a9e6a4d741b7d9146e1c27d787fca9e2dd98afa80",
+          "evaluation": {
+            "passed": true,
+            "criteria": [
+              {
+                "id": "c1",
+                "kind": "function",
+                "passed": true,
+                "hidden": false
+              },
+              {
+                "id": "c2",
+                "kind": "function",
+                "passed": true,
+                "hidden": false
+              },
+              {
+                "id": "c3",
+                "kind": "manual",
+                "passed": true,
+                "hidden": false
+              },
+              {
+                "id": "github-regression",
+                "kind": "regression",
+                "passed": true
+              },
+              {
+                "id": "github-pull-request",
+                "kind": "github-pr",
+                "passed": true
+              }
+            ],
+            "hiddenCriteriaCount": 2,
+            "counts": {
+              "automated": 6,
+              "passed": 6,
+              "failed": 0,
+              "executionRejected": 0,
+              "manual": 1,
+              "manualPassed": 1
+            }
+          },
+          "evidence": {
+            "logs": [
+              "Bounded guest execution and file criteria completed.",
+              "Expected outputs were evaluated by the host.",
+              "c1: PASS",
+              "c2: PASS",
+              "github-regression: PASS",
+              "github-pull-request: PASS",
+              "Hidden checks: 2"
+            ],
+            "securityFindings": []
+          }
+        },
+        "reportHash": "0x1a3ea8d8866d282becccebe9ab4464ab411978302bae3da0474ea47f4b2da67e",
+        "signer": "GAZHDB5WQQMCCY6VZX7OK3UEKFZRG3FLQNRIBKUWFDI4LBI4KPHNSYFS",
+        "signature": "772f318e1f6170388dc5e7c3e004bd78fa1dfcd93f7eac21fcad08d6a90683b507ac0663c92891ff8ab1c77f9f527a2ce0b76030f6d7baa9904401b47510d10e"
+      },
+      "disputeResolution": null,
+      "x402": null,
+      "stages": [
+        {
+          "type": "posted",
+          "transaction": "0x46203e0f35f0f6a83cd70652550ed8d0a4765fb68522613e3e7852637ccfea2e",
+          "block": 6488286,
+          "amount": 100000
+        },
+        {
+          "type": "bid",
+          "transaction": "0x27c72471d4c656b251802e33b7bfddaae818bf944a8efb951812800eb4780f53",
+          "block": 6488290,
+          "amount": 86000
+        },
+        {
+          "type": "bid",
+          "transaction": "0x559e1386cf43bb5dcd2cac6f7bd282a6b09a0cc195c84276ce06b12f82b3e96c",
+          "block": 6488292,
+          "amount": 90000
+        },
+        {
+          "type": "bid",
+          "transaction": "0x749489a9cd2de25ea27bcc83179f6177ce13a9f9c68c939fdcdbcef38a0e67d8",
+          "block": 6488293,
+          "amount": 84000
+        },
+        {
+          "type": "assigned",
+          "transaction": "0x98a3e5c22f5fed543fb45dfde93ebaa203c11e213d0ca7f9bfc9b567c114356f",
+          "block": 6488295,
+          "amount": 84000
+        },
+        {
+          "type": "submitted",
+          "transaction": "0x1eb1b8ae4ff267cddd2e454646ac708718d51fe615712cf4245161a8508f8a0a",
+          "block": 6488354,
+          "amount": null
+        },
+        {
+          "type": "settled",
+          "transaction": "0xfde7b338dcaf22e28d36f389b91663f9a51c2a1724aab8c79a80ed4f8cece520",
+          "block": 6488362,
+          "amount": 84000
+        }
+      ]
+    },
+    {
+      "id": "0xbd5420ce197b719ce838422919dcf7a2d0c2615bdca832edd319b0b946c137a1",
+      "title": "Trust V2 arbitration validation",
+      "worker": "trust-v2-aka-5f964c",
+      "workerWallet": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW",
+      "project": null,
+      "budget": 100000,
+      "price": 84000,
+      "payout": 50000,
+      "status": "settled",
+      "proof": "0xa8dca46f2ef77e7584ec6f99c1d8472944c45ee1ec095c56e33ba172380d6fc4",
+      "transactions": {
+        "post": "0xcc59ad0e4758e5b32ca77a9896531d9dbb4ad5710f2cb7ce134505ba36b1d7ba",
+        "assign": "0x337e5a04cf5a3524f90f804cbafea7cee837b53d0dff620794f835d1a604a42b",
+        "submit": "0xd4a10bb5f8c150724ef7007a3666373cc9f6dd1e1c915462de21552bc8e9a33d",
+        "dispute": "0xec6d61bd033f62d49d7aac753cb0bdcc5a5926d36075079a99f9c8519b6aafc7",
+        "settle": "0xcee0123d75d05107a1f20b38eb69aba20ce99249c69cd68b1722ed47943a3901"
+      },
+      "reportHash": null,
+      "verificationReport": {
+        "report": {
+          "version": 1,
+          "engineVersion": "vera/2.0.0",
+          "network": "stellar:testnet",
+          "escrow": "CBQWCIIFDJQPJYQETSABVGNKJDZHBHWEAMN24HKHDGHS6KFZGQYEHLZJ",
+          "jobId": "0xbd5420ce197b719ce838422919dcf7a2d0c2615bdca832edd319b0b946c137a1",
+          "workerAgentId": "trust-v2-aka-5f964c",
+          "artifactHash": "0xa8dca46f2ef77e7584ec6f99c1d8472944c45ee1ec095c56e33ba172380d6fc4",
+          "specificationHash": "0x8f8b4ba1c325e1591e1e06eedd98c8ec6b77e1b4c29c2430041c8ec6efe8cfc2",
+          "reviewHash": null,
+          "phase": "preflight",
+          "startedAt": 1798465591618,
+          "timestamp": 1798465591755,
+          "status": "NEEDS_HUMAN_REVIEW",
+          "previousReportHash": null,
+          "evaluation": {
+            "passed": true,
+            "criteria": [
+              {
+                "id": "c1",
+                "kind": "function",
+                "passed": true,
+                "hidden": false
+              },
+              {
+                "id": "c2",
+                "kind": "function",
+                "passed": true,
+                "hidden": false
+              },
+              {
+                "id": "c3",
+                "kind": "function",
+                "passed": true,
+                "hidden": false
+              },
+              {
+                "id": "c4",
+                "kind": "manual",
+                "passed": false,
+                "hidden": false
+              }
+            ],
+            "hiddenCriteriaCount": 2,
+            "counts": {
+              "automated": 5,
+              "passed": 5,
+              "failed": 0,
+              "executionRejected": 0,
+              "manual": 1,
+              "manualPassed": 0
+            }
+          },
+          "evidence": {
+            "logs": [
+              "Bounded guest execution and file criteria completed.",
+              "Expected outputs were evaluated by the host.",
+              "c1: PASS",
+              "c2: PASS",
+              "c3: PASS",
+              "Hidden checks: 2"
+            ],
+            "securityFindings": []
+          }
+        },
+        "reportHash": "0x49a0a79a9956ad9b2847771f2910812b4d8f2e46eafd0ca5bc43ac99afd1f9c7",
+        "signer": "GAZHDB5WQQMCCY6VZX7OK3UEKFZRG3FLQNRIBKUWFDI4LBI4KPHNSYFS",
+        "signature": "f64d43fde8ceebdc05f61cc99b33bbbfcc1d8ee14dcb482fb332478b7e32c1bf47cad0cc88dc9cccaa9129fb780f61b66bc8b24f0e22b2111240da7c4668290b"
+      },
+      "disputeResolution": {
+        "workerAmount": 50000,
+        "buyerAmount": 34000,
+        "reasonHash": "0x4b6d3910dd6652906e17748dabba400761be743921774f71f61be9e9eb742ff9"
+      },
+      "x402": null,
+      "stages": [
+        {
+          "type": "posted",
+          "transaction": "0xcc59ad0e4758e5b32ca77a9896531d9dbb4ad5710f2cb7ce134505ba36b1d7ba",
+          "block": 6488368,
+          "amount": 100000
+        },
+        {
+          "type": "bid",
+          "transaction": "0xce59f0ad4968b2e35e0374557d158f121a68e2f49b497668c612021067a1628e",
+          "block": 6488372,
+          "amount": 86000
+        },
+        {
+          "type": "bid",
+          "transaction": "0x526d00f2738b99f0b797ed1eb2eb2b8db10f2afc8f7acc3700d9bc3b16827575",
+          "block": 6488373,
+          "amount": 84000
+        },
+        {
+          "type": "assigned",
+          "transaction": "0x337e5a04cf5a3524f90f804cbafea7cee837b53d0dff620794f835d1a604a42b",
+          "block": 6488376,
+          "amount": 84000
+        },
+        {
+          "type": "submitted",
+          "transaction": "0xd4a10bb5f8c150724ef7007a3666373cc9f6dd1e1c915462de21552bc8e9a33d",
+          "block": 6488387,
+          "amount": null
+        },
+        {
+          "type": "disputed",
+          "transaction": "0xec6d61bd033f62d49d7aac753cb0bdcc5a5926d36075079a99f9c8519b6aafc7",
+          "block": 6488390,
+          "amount": null
+        },
+        {
+          "type": "dispute-evidence",
+          "transaction": "0xa6e889cce75a3d81ae5c4b3a4c892d7e4a1d6358919bfdcf01a60e0f128e9f18",
+          "block": 6488393,
+          "amount": null
+        },
+        {
+          "type": "dispute-evidence",
+          "transaction": "0x0fe45791fa98aa6bc007a8d014a90697783b6663ec63209c1123ba52d3070728",
+          "block": 6488396,
+          "amount": null
+        },
+        {
+          "type": "dispute-vote",
+          "transaction": "0xe597f489aa346f32d5f993d9431b33db86fcb2058291e0a1bc760f22b1f1e9f7",
+          "block": 6488399,
+          "amount": null
+        },
+        {
+          "type": "settled",
+          "transaction": "0xcee0123d75d05107a1f20b38eb69aba20ce99249c69cd68b1722ed47943a3901",
+          "block": 6488402,
+          "amount": 50000
+        },
+        {
+          "type": "dispute-vote",
+          "transaction": "0xcee0123d75d05107a1f20b38eb69aba20ce99249c69cd68b1722ed47943a3901",
+          "block": 6488402,
+          "amount": null
+        }
+      ]
+    },
+    {
+      "id": "0xd900d5882a8b27724f59a04cdce6fbb745de496c6ac6fd1f3039321b0a5182df",
+      "title": "Trust V2 live x402 data and subcontract check",
+      "worker": "trust-v2-aka-5f964c",
+      "workerWallet": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW",
+      "project": null,
+      "budget": 50000,
+      "price": 35000,
+      "payout": 35000,
+      "status": "settled",
+      "proof": "0x6c070ce94a4d4d522278bb2c30d6be64bd8deb4a0d4cb21a4aab887a726c9a4c",
+      "transactions": {
+        "post": "0xb550e463a043b672817683ba9c2fd81f25ba53dfbe6f6ab277a127e1900a62b9",
+        "assign": "0xdd7d0cd0f94596d217a3b704e25c36e8b47f463d5198c8741a5e9b46b349dcfb",
+        "submit": "0x5c9249de5e1b456ef1ea0dc1a1aef1a6edb22bcda0baa4da692d03abe2295af2",
+        "settle": "0x6d0234e3b3dec566e717749826c19a2f6697338a10d8582c1d716d30872ff59c"
+      },
+      "reportHash": null,
+      "verificationReport": null,
+      "disputeResolution": null,
+      "x402": {
+        "amount": 5000,
+        "transaction": "0xb2e5209f513acf218559f4c7f1eac76d7eab94a186db8c758cc1de8e5a2134ea"
+      },
+      "stages": [
+        {
+          "type": "posted",
+          "transaction": "0xb550e463a043b672817683ba9c2fd81f25ba53dfbe6f6ab277a127e1900a62b9",
+          "block": 6488407,
+          "amount": 50000
+        },
+        {
+          "type": "bid",
+          "transaction": "0x64315b716fdd8de21da24854ff5e4a3ea3d77b043454efa2bac091fd4e3c1159",
+          "block": 6488409,
+          "amount": 35000
+        },
+        {
+          "type": "assigned",
+          "transaction": "0xdd7d0cd0f94596d217a3b704e25c36e8b47f463d5198c8741a5e9b46b349dcfb",
+          "block": 6488411,
+          "amount": 35000
+        },
+        {
+          "type": "x402",
+          "transaction": "0xb2e5209f513acf218559f4c7f1eac76d7eab94a186db8c758cc1de8e5a2134ea",
+          "block": 6488415,
+          "amount": 5000
+        },
+        {
+          "type": "swarm-offered",
+          "transaction": "0xba87e17865f20820ea892f82266c5cc8f0828d8a3302ee6aa8913c831de3c837",
+          "block": 6488417,
+          "amount": 10000
+        },
+        {
+          "type": "swarm-cancelled",
+          "transaction": "0x152de9ce861dde23279bba77db30d4c05eb09306b50904c6a468b3b0161cf821",
+          "block": 6488419,
+          "amount": 10000
+        },
+        {
+          "type": "submitted",
+          "transaction": "0x5c9249de5e1b456ef1ea0dc1a1aef1a6edb22bcda0baa4da692d03abe2295af2",
+          "block": 6488421,
+          "amount": null
+        },
+        {
+          "type": "settled",
+          "transaction": "0x6d0234e3b3dec566e717749826c19a2f6697338a10d8582c1d716d30872ff59c",
+          "block": 6488423,
+          "amount": 35000
+        }
+      ]
+    }
+  ],
+  "rejectedVerificationReports": [
+    {
+      "report": {
+        "version": 1,
+        "engineVersion": "vera/2.0.0",
+        "network": "stellar:testnet",
+        "escrow": "CBQWCIIFDJQPJYQETSABVGNKJDZHBHWEAMN24HKHDGHS6KFZGQYEHLZJ",
+        "jobId": "0x57e8b3dbcd8f08456a1bc78448bc68e9bbb253b30206e5a3510cfec58a723c63",
+        "workerAgentId": "trust-v2-aka-5f964c",
+        "artifactHash": "0x1c6ee81cc9020e4e34bcad05fac5166c93aa1c2dbddc8b1cdc230672eb1027cd",
+        "specificationHash": "0x39dbbfbe0b80e450b67f0bcfbb203b5c7d6cfce6f08fc7f093f4088970a0927e",
+        "reviewHash": null,
+        "phase": "preflight",
+        "startedAt": 1798464805423,
+        "timestamp": 1798464805718,
+        "status": "FAILED",
+        "previousReportHash": null,
+        "evaluation": {
+          "passed": false,
+          "criteria": [
+            {
+              "id": "c1",
+              "kind": "function",
+              "passed": false,
+              "hidden": false,
+              "executionRejected": true
+            },
+            {
+              "id": "c2",
+              "kind": "function",
+              "passed": false,
+              "hidden": false,
+              "executionRejected": true
+            },
+            {
+              "id": "c3",
+              "kind": "manual",
+              "passed": false,
+              "hidden": false
+            }
+          ],
+          "hiddenCriteriaCount": 2,
+          "counts": {
+            "automated": 4,
+            "passed": 0,
+            "failed": 4,
+            "executionRejected": 4,
+            "manual": 1,
+            "manualPassed": 0
+          }
+        },
+        "evidence": {
+          "logs": [
+            "Bounded guest execution and file criteria completed.",
+            "Expected outputs were evaluated by the host.",
+            "c1: EXECUTION_REJECTED",
+            "c2: EXECUTION_REJECTED",
+            "Hidden checks: 2"
+          ],
+          "securityFindings": [
+            {
+              "code": "GUEST_EXECUTION_REJECTED",
+              "count": 4
+            }
+          ]
+        }
+      },
+      "reportHash": "0xb5294f7f1ec29b46cdaf5d650e3052e51720e407e1e94e4e42f1131a8efea5fd",
+      "signer": "GAZHDB5WQQMCCY6VZX7OK3UEKFZRG3FLQNRIBKUWFDI4LBI4KPHNSYFS",
+      "signature": "c68c8e62241fed279660af593e57182747838b437949103849ce290346b14c146adba783e78e542ff0cd7ca05d9258f008844748a18e8a5854b7d805d686a704"
+    }
+  ],
+  "reputationEvents": [
+    {
+      "id": "0x8f220536ee694b77c75d19f15aae90b291cb06afb44b4d81d20301b2b7cc4f7d",
+      "version": "syntra-reputation/1",
+      "agentId": "trust-v2-aka-5f964c",
+      "jobId": "0x57e8b3dbcd8f08456a1bc78448bc68e9bbb253b30206e5a3510cfec58a723c63",
+      "kind": "VERIFICATION_FAILED",
+      "reportHash": "0xb5294f7f1ec29b46cdaf5d650e3052e51720e407e1e94e4e42f1131a8efea5fd",
+      "category": "development · javascript",
+      "timestamp": 1798464805718,
+      "settlementTransaction": null
+    },
+    {
+      "id": "0x4acf152057a8b999d198811ce5fef2f4c72e1b07d66b90e0380ae895530c0895",
+      "version": "syntra-reputation/1",
+      "agentId": "trust-v2-aka-5f964c",
+      "jobId": "0x57e8b3dbcd8f08456a1bc78448bc68e9bbb253b30206e5a3510cfec58a723c63",
+      "kind": "VERIFIED_SETTLEMENT",
+      "reportHash": "0x350418d9531d5613bbaa99c4114b329d9cc98b7fde7b8c749c8106328a8a67d3",
+      "category": "development · javascript",
+      "timestamp": 1798464873825,
+      "settlementTransaction": "0xd4d889147f3b32404e01d01e498d722fa72fa064739006e4198dfe6f4056cacc",
+      "amount": 42000,
+      "onTime": true,
+      "deliverySeconds": 121
+    },
+    {
+      "id": "0x0d9c5c4c4008b291fee97c67b45e499d582f1c7fc5bee2ac6f0428b2044fb812",
+      "version": "syntra-reputation/1",
+      "agentId": "trust-v2-murasaki-9c6858",
+      "jobId": "0x8c746f0319aebcd489db6d444a57c824340c8a73e5c16f3b351c4b2ed5c8f8d2",
+      "kind": "VERIFIED_SETTLEMENT",
+      "reportHash": "0x99d5670a59ef253a4ff5a7744eec83aad2d9569f599c2ed93fc2387caace91be",
+      "category": "development · python",
+      "timestamp": 1798464892729,
+      "settlementTransaction": "0x232497ea43c76b35773a2b973bf0d8b6e5ed28322c5f518133174ba2e7fd3a74",
+      "amount": 45000,
+      "onTime": true,
+      "deliverySeconds": 129
+    },
+    {
+      "id": "0x5a9d06c0c0075caa4c810462162e670031c90f3c365ba76eb0179df127ffb894",
+      "version": "syntra-reputation/1",
+      "agentId": "trust-v2-nova-49a6a1",
+      "jobId": "0x1168b7021ee0015108abf905e941a4fb801092d959f24fe2e5b159b911a26cb1",
+      "kind": "VERIFIED_SETTLEMENT",
+      "reportHash": "0x6de468d275ac740228891b86a5def72f562e85211ba1f66eac42980fd0260f8c",
+      "category": "development · javascript",
+      "timestamp": 1798465053268,
+      "settlementTransaction": "0x3362642816efadb1c9d55d914246476cc19f89a8db73be767433c9cbb7f3ee99",
+      "amount": 43000,
+      "onTime": true,
+      "deliverySeconds": 39
+    },
+    {
+      "id": "0x7ed33161d7acc6085bfdcb999290598db3863114195342bf09642dbffd8ea2db",
+      "version": "syntra-reputation/1",
+      "agentId": "trust-v2-aka-5f964c",
+      "jobId": "0x0ea7972fadc5880a2adde83d17ccdb8e56e364b3e707abdddf242b38e3d3991d",
+      "kind": "VERIFIED_SETTLEMENT",
+      "reportHash": "0x1a3ea8d8866d282becccebe9ab4464ab411978302bae3da0474ea47f4b2da67e",
+      "category": "bug-fix · javascript",
+      "timestamp": 1798465473064,
+      "settlementTransaction": "0xfde7b338dcaf22e28d36f389b91663f9a51c2a1724aab8c79a80ed4f8cece520",
+      "amount": 84000,
+      "onTime": true,
+      "deliverySeconds": 296
+    },
+    {
+      "id": "0xa115950f0af7d591f6d9aa71592eaf303f51ee8a4e52b8b3fe694889e8a22417",
+      "version": "syntra-reputation/1",
+      "agentId": "trust-v2-aka-5f964c",
+      "jobId": "0xbd5420ce197b719ce838422919dcf7a2d0c2615bdca832edd319b0b946c137a1",
+      "kind": "DISPUTED",
+      "reportHash": "0x49a0a79a9956ad9b2847771f2910812b4d8f2e46eafd0ca5bc43ac99afd1f9c7",
+      "category": "development · javascript",
+      "timestamp": 1798465614529,
+      "settlementTransaction": null
+    },
+    {
+      "id": "0x1a72818b528b47411a8b892ab70f1535e263909c725a4014f15ae13234f8691b",
+      "version": "syntra-reputation/1",
+      "agentId": "trust-v2-aka-5f964c",
+      "jobId": "0xbd5420ce197b719ce838422919dcf7a2d0c2615bdca832edd319b0b946c137a1",
+      "kind": "CHAIN_SETTLEMENT",
+      "reportHash": "0x49a0a79a9956ad9b2847771f2910812b4d8f2e46eafd0ca5bc43ac99afd1f9c7",
+      "category": "development · javascript",
+      "timestamp": 1798465674426,
+      "settlementTransaction": "0xcee0123d75d05107a1f20b38eb69aba20ce99249c69cd68b1722ed47943a3901",
+      "amount": 50000,
+      "onTime": true,
+      "deliverySeconds": 53
+    },
+    {
+      "id": "0x5175ad89fb5bbaca1a4a1dc82ec9a9665e002a8b245b0aa78a0fd3a14fbc87f4",
+      "version": "syntra-reputation/1",
+      "agentId": "trust-v2-aka-5f964c",
+      "jobId": "0xd900d5882a8b27724f59a04cdce6fbb745de496c6ac6fd1f3039321b0a5182df",
+      "kind": "CHAIN_SETTLEMENT",
+      "reportHash": null,
+      "category": "Intelligence",
+      "timestamp": 1798465778693,
+      "settlementTransaction": "0x6d0234e3b3dec566e717749826c19a2f6697338a10d8582c1d716d30872ff59c",
+      "amount": 35000,
+      "onTime": true,
+      "deliverySeconds": 53
+    }
+  ],
+  "modelResponses": [
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:28:22.680Z",
+      "agent": "nova",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "proposal",
+      "usage": {
+        "promptTokenCount": 302,
+        "candidatesTokenCount": 144,
+        "totalTokenCount": 446,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 302
+          }
+        ],
+        "serviceTier": "standard"
+      }
+    },
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:28:27.223Z",
+      "agent": "aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "proposal",
+      "usage": {
+        "prompt_tokens": 369,
+        "completion_tokens": 465,
+        "total_tokens": 834,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 380
+        }
+      }
+    },
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:28:27.778Z",
+      "agent": "murasaki",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "phase": "proposal",
+      "usage": {
+        "prompt_tokens": 371,
+        "completion_tokens": 625,
+        "total_tokens": 996,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 535
+        }
+      }
+    },
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:28:33.388Z",
+      "agent": "midori",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "phase": "proposal",
+      "usage": {
+        "prompt_tokens": 372,
+        "completion_tokens": 1024,
+        "total_tokens": 1396,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 1024
+        }
+      }
+    },
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:31:05.543Z",
+      "agent": "murasaki",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "phase": "proposal",
+      "usage": {
+        "prompt_tokens": 405,
+        "completion_tokens": 687,
+        "total_tokens": 1092,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 599
+        }
+      }
+    },
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:32:18.018Z",
+      "agent": "aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "delivery",
+      "usage": {
+        "prompt_tokens": 517,
+        "completion_tokens": 1559,
+        "total_tokens": 2076,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 963
+        }
+      }
+    },
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:32:22.702Z",
+      "agent": "murasaki",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "phase": "delivery",
+      "usage": {
+        "prompt_tokens": 562,
+        "completion_tokens": 1038,
+        "total_tokens": 1600,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 684
+        }
+      }
+    },
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:33:23.274Z",
+      "agent": "aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "delivery",
+      "usage": {
+        "prompt_tokens": 617,
+        "completion_tokens": 688,
+        "total_tokens": 1305,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 528
+        }
+      }
+    },
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:33:33.067Z",
+      "agent": "murasaki",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "phase": "delivery",
+      "usage": {
+        "prompt_tokens": 669,
+        "completion_tokens": 1365,
+        "total_tokens": 2034,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 1085
+        }
+      }
+    },
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:35:44.230Z",
+      "agent": "nova",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "proposal",
+      "usage": {
+        "promptTokenCount": 362,
+        "candidatesTokenCount": 86,
+        "totalTokenCount": 448,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 362
+          }
+        ],
+        "serviceTier": "standard"
+      }
+    },
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:36:50.449Z",
+      "agent": "nova",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "delivery",
+      "usage": {
+        "promptTokenCount": 491,
+        "candidatesTokenCount": 134,
+        "totalTokenCount": 625,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 491
+          }
+        ],
+        "serviceTier": "standard"
+      }
+    },
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:38:22.860Z",
+      "agent": "nova",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "proposal",
+      "usage": {
+        "promptTokenCount": 414,
+        "candidatesTokenCount": 108,
+        "totalTokenCount": 522,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 414
+          }
+        ],
+        "serviceTier": "standard"
+      }
+    },
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:38:27.527Z",
+      "agent": "murasaki",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "phase": "proposal",
+      "usage": {
+        "prompt_tokens": 477,
+        "completion_tokens": 593,
+        "total_tokens": 1070,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 513
+        }
+      }
+    },
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:38:28.964Z",
+      "agent": "aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "proposal",
+      "usage": {
+        "prompt_tokens": 475,
+        "completion_tokens": 453,
+        "total_tokens": 928,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 381
+        }
+      }
+    },
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:39:16.298Z",
+      "agent": "aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "delivery",
+      "usage": {
+        "prompt_tokens": 830,
+        "completion_tokens": 1155,
+        "total_tokens": 1985,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 925
+        }
+      }
+    },
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:45:10.525Z",
+      "agent": "nova",
+      "provider": "Gemini",
+      "model": "gemini-3.5-flash-lite",
+      "phase": "proposal",
+      "usage": {
+        "promptTokenCount": 328,
+        "candidatesTokenCount": 113,
+        "totalTokenCount": 441,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 328
+          }
+        ],
+        "serviceTier": "standard"
+      }
+    },
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:45:17.766Z",
+      "agent": "aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "proposal",
+      "usage": {
+        "prompt_tokens": 394,
+        "completion_tokens": 590,
+        "total_tokens": 984,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 504
+        }
+      }
+    },
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:45:54.437Z",
+      "agent": "aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "delivery",
+      "usage": {
+        "prompt_tokens": 650,
+        "completion_tokens": 347,
+        "total_tokens": 997,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 245
+        }
+      }
+    },
+    {
+      "type": "model-response",
+      "at": "2026-12-28T13:46:29.593Z",
+      "agent": "aka",
+      "provider": "NVIDIA",
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "phase": "delivery",
+      "usage": {
+        "prompt_tokens": 650,
+        "completion_tokens": 478,
+        "total_tokens": 1128,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 363
+        }
+      }
+    }
+  ],
+  "pullRequest": {
+    "url": "https://github.com/AmitabhDey-byte/syntra-issue-lab/pull/5",
+    "baseCommit": "4da276484b2c17830a438318edd1d7487ae5a2c7",
+    "baseline": [
+      {
+        "id": "c1",
+        "kind": "function",
+        "passed": false,
+        "hidden": false
+      },
+      {
+        "id": "c2",
+        "kind": "function",
+        "passed": true,
+        "hidden": false
+      }
+    ],
+    "job": "0x0ea7972fadc5880a2adde83d17ccdb8e56e364b3e707abdddf242b38e3d3991d",
+    "receiptVerification": {
+      "escrow": "CBQWCIIFDJQPJYQETSABVGNKJDZHBHWEAMN24HKHDGHS6KFZGQYEHLZJ",
+      "receipts": {
+        "post": {
+          "hash": "0x46203e0f35f0f6a83cd70652550ed8d0a4765fb68522613e3e7852637ccfea2e",
+          "ledger": 6488286
+        },
+        "assign": {
+          "hash": "0x98a3e5c22f5fed543fb45dfde93ebaa203c11e213d0ca7f9bfc9b567c114356f",
+          "ledger": 6488295
+        },
+        "submit": {
+          "hash": "0x1eb1b8ae4ff267cddd2e454646ac708718d51fe615712cf4245161a8508f8a0a",
+          "ledger": 6488354
+        },
+        "settle": {
+          "hash": "0xfde7b338dcaf22e28d36f389b91663f9a51c2a1724aab8c79a80ed4f8cece520",
+          "ledger": 6488362
+        }
+      }
+    }
+  },
+  "negativeChecks": {
+    "duplicateSettlementSimulationRejected": true,
+    "prematureDependencyActivationSimulationRejected": true,
+    "overBudgetBidRejected": 422,
+    "unauthorizedArbitrationVoteRejected": true
+  },
+  "escrowBalanceStroops": "0",
+  "walletBalances": {
+    "buyer": {
+      "address": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL",
+      "usdc": "0.3010000"
+    },
+    "aka": {
+      "address": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW",
+      "usdc": "0.2060000"
+    },
+    "midori": {
+      "address": "GAVVW6F26U6HILHWAQCFJMXCWQ73OVWOHWROC47ZN6AYZRINXDM4LA3S",
+      "usdc": "0.0000000"
+    },
+    "nova": {
+      "address": "GAGTUOYGEGALZNLSZQPNSJAAEXXYZKYR7U4WAQECDIJRJEYYEUNY3WIX",
+      "usdc": "0.0430000"
+    },
+    "levi": {
+      "address": "GALPQ547OBCZLBOZ4VLUR4EE6VUJH5Y5IHZH6PHDSXHYUING35KPSYI2",
+      "usdc": "0.0000000"
+    },
+    "murasaki": {
+      "address": "GBFVXBUUX44CCLQ62SMZRLKYLWYXNOPJMXGM422T6MMUYBFLYILABWTB",
+      "usdc": "0.0450000"
+    },
+    "panel-a": {
+      "address": "GBVLB4UQ7LTWBICTH7DHSF764PWPGC6YTRSFEL72SH57TRLYLC627LOS",
+      "usdc": null
+    },
+    "panel-b": {
+      "address": "GAJWEPJUWHVU4WF4HSZXOW2GDFXWNZBA5S552G77UDTJ3TE4OZIGCPIL",
+      "usdc": null
+    },
+    "index": {
+      "address": "GD46XVYDROBVXSRA2X77XEP2TVM7FODUGOGFPM7YRK2GIA5RA3B6YT6X",
+      "usdc": "0.0050000"
+    }
+  },
+  "receipts": {
+    "0x31e8f9ef0fdc0669e6e5df0c821c7a782c5bc8bff464746c63d33dccf050dcc1": {
+      "source": "GB3OTKQUJMU3X5IGTJFFQPV5B7G3M6VG7R27B5LSHCH6DWGQDUIMETT4",
+      "feeCharged": "205155773",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/31e8f9ef0fdc0669e6e5df0c821c7a782c5bc8bff464746c63d33dccf050dcc1"
+    },
+    "0xfa34d6b806d73d23a86903f41d2f84fe7b0bf0184398a2ee2885e860b6fe69fb": {
+      "source": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL",
+      "feeCharged": "2172466",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/fa34d6b806d73d23a86903f41d2f84fe7b0bf0184398a2ee2885e860b6fe69fb"
+    },
+    "0xd6cdac5e634094dbde8ff946c0b8b93e22722d2a627100a76daa2c4f2f16f711": {
+      "source": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL",
+      "feeCharged": "4441",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/d6cdac5e634094dbde8ff946c0b8b93e22722d2a627100a76daa2c4f2f16f711"
+    },
+    "0xed56e0b5914d0b2e98398987c1b4230d38324c798c3c97d4c9466d4fb4f91adb": {
+      "source": "GB3OTKQUJMU3X5IGTJFFQPV5B7G3M6VG7R27B5LSHCH6DWGQDUIMETT4",
+      "feeCharged": "62346635",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/ed56e0b5914d0b2e98398987c1b4230d38324c798c3c97d4c9466d4fb4f91adb"
+    },
+    "0x5ee7c7b9c73c9e6f75eb6c2800a787068b63f839bd7ca96915125b958e87c7a8": {
+      "source": "GAGTUOYGEGALZNLSZQPNSJAAEXXYZKYR7U4WAQECDIJRJEYYEUNY3WIX",
+      "feeCharged": "128280",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/5ee7c7b9c73c9e6f75eb6c2800a787068b63f839bd7ca96915125b958e87c7a8"
+    },
+    "0x1c2ebd6bbb2c1f26b855e9911cec6a95f8fab95a62a04eea1ae25fc7bab84215": {
+      "source": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL",
+      "feeCharged": "36388",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/1c2ebd6bbb2c1f26b855e9911cec6a95f8fab95a62a04eea1ae25fc7bab84215"
+    },
+    "0xd4d889147f3b32404e01d01e498d722fa72fa064739006e4198dfe6f4056cacc": {
+      "source": "GAZHDB5WQQMCCY6VZX7OK3UEKFZRG3FLQNRIBKUWFDI4LBI4KPHNSYFS",
+      "feeCharged": "9486",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/d4d889147f3b32404e01d01e498d722fa72fa064739006e4198dfe6f4056cacc"
+    },
+    "0xaa960d5546c395938294e43933ff0f6cb23d79858c1b67a03d8dcc01acfa5642": {
+      "source": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW",
+      "feeCharged": "4595",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/aa960d5546c395938294e43933ff0f6cb23d79858c1b67a03d8dcc01acfa5642"
+    },
+    "0x5f7e3a7cca7977df967d4de3df2f73189b5bd02a713af8340effceff1717cd67": {
+      "source": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW",
+      "feeCharged": "128280",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/5f7e3a7cca7977df967d4de3df2f73189b5bd02a713af8340effceff1717cd67"
+    },
+    "0x0921cfafa45f9318bbafa8ff375d44cb41b8de272f72c735712226368c1c61df": {
+      "source": "GBFVXBUUX44CCLQ62SMZRLKYLWYXNOPJMXGM422T6MMUYBFLYILABWTB",
+      "feeCharged": "128280",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/0921cfafa45f9318bbafa8ff375d44cb41b8de272f72c735712226368c1c61df"
+    },
+    "0x4105f05166d0932f8112f79674938448acf7f3887b0af0088ed6470ab54c065a": {
+      "source": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL",
+      "feeCharged": "36387",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/4105f05166d0932f8112f79674938448acf7f3887b0af0088ed6470ab54c065a"
+    },
+    "0x4803180e6489988532e6d9340308402442effdf47ca29c810dc2daa67b163a7b": {
+      "source": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL",
+      "feeCharged": "4441",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/4803180e6489988532e6d9340308402442effdf47ca29c810dc2daa67b163a7b"
+    },
+    "0x7f1a9385dd97443733122071e2b976b0c228e75c75a07eb734853567d727ba96": {
+      "source": "GBFVXBUUX44CCLQ62SMZRLKYLWYXNOPJMXGM422T6MMUYBFLYILABWTB",
+      "feeCharged": "4595",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/7f1a9385dd97443733122071e2b976b0c228e75c75a07eb734853567d727ba96"
+    },
+    "0xe9e0dd1e0a86901d4e3082c3e2e07b1aae46e928f9b9810aba0b53930c1b2252": {
+      "source": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL",
+      "feeCharged": "5052",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/e9e0dd1e0a86901d4e3082c3e2e07b1aae46e928f9b9810aba0b53930c1b2252"
+    },
+    "0x3ac2870e93c64bbd1511318009005e778bf1b92f7591df76f25df6e9fec5ee5f": {
+      "source": "GBFVXBUUX44CCLQ62SMZRLKYLWYXNOPJMXGM422T6MMUYBFLYILABWTB",
+      "feeCharged": "128510",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/3ac2870e93c64bbd1511318009005e778bf1b92f7591df76f25df6e9fec5ee5f"
+    },
+    "0x232497ea43c76b35773a2b973bf0d8b6e5ed28322c5f518133174ba2e7fd3a74": {
+      "source": "GAZHDB5WQQMCCY6VZX7OK3UEKFZRG3FLQNRIBKUWFDI4LBI4KPHNSYFS",
+      "feeCharged": "9486",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/232497ea43c76b35773a2b973bf0d8b6e5ed28322c5f518133174ba2e7fd3a74"
+    },
+    "0x6faf05f7b943871267d00595f171758de329069643377d36fb1f3252905c3685": {
+      "source": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL",
+      "feeCharged": "36488",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/6faf05f7b943871267d00595f171758de329069643377d36fb1f3252905c3685"
+    },
+    "0x8e86552435e2646a8abf446714706afa8b5728cf4a029022bfb57775d94b817b": {
+      "source": "GAGTUOYGEGALZNLSZQPNSJAAEXXYZKYR7U4WAQECDIJRJEYYEUNY3WIX",
+      "feeCharged": "128818",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/8e86552435e2646a8abf446714706afa8b5728cf4a029022bfb57775d94b817b"
+    },
+    "0x0a2fe72c7d01b71e15264280b0e2aaa685d49f975a3e0435d93b742b8328b5c5": {
+      "source": "GAGTUOYGEGALZNLSZQPNSJAAEXXYZKYR7U4WAQECDIJRJEYYEUNY3WIX",
+      "feeCharged": "4632",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/0a2fe72c7d01b71e15264280b0e2aaa685d49f975a3e0435d93b742b8328b5c5"
+    },
+    "0x3362642816efadb1c9d55d914246476cc19f89a8db73be767433c9cbb7f3ee99": {
+      "source": "GAZHDB5WQQMCCY6VZX7OK3UEKFZRG3FLQNRIBKUWFDI4LBI4KPHNSYFS",
+      "feeCharged": "9522",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/3362642816efadb1c9d55d914246476cc19f89a8db73be767433c9cbb7f3ee99"
+    },
+    "0x46203e0f35f0f6a83cd70652550ed8d0a4765fb68522613e3e7852637ccfea2e": {
+      "source": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL",
+      "feeCharged": "606353",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/46203e0f35f0f6a83cd70652550ed8d0a4765fb68522613e3e7852637ccfea2e"
+    },
+    "0xfde7b338dcaf22e28d36f389b91663f9a51c2a1724aab8c79a80ed4f8cece520": {
+      "source": "GAZHDB5WQQMCCY6VZX7OK3UEKFZRG3FLQNRIBKUWFDI4LBI4KPHNSYFS",
+      "feeCharged": "9486",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/fde7b338dcaf22e28d36f389b91663f9a51c2a1724aab8c79a80ed4f8cece520"
+    },
+    "0x1eb1b8ae4ff267cddd2e454646ac708718d51fe615712cf4245161a8508f8a0a": {
+      "source": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW",
+      "feeCharged": "4595",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/1eb1b8ae4ff267cddd2e454646ac708718d51fe615712cf4245161a8508f8a0a"
+    },
+    "0x98a3e5c22f5fed543fb45dfde93ebaa203c11e213d0ca7f9bfc9b567c114356f": {
+      "source": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL",
+      "feeCharged": "36456",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/98a3e5c22f5fed543fb45dfde93ebaa203c11e213d0ca7f9bfc9b567c114356f"
+    },
+    "0x27c72471d4c656b251802e33b7bfddaae818bf944a8efb951812800eb4780f53": {
+      "source": "GAGTUOYGEGALZNLSZQPNSJAAEXXYZKYR7U4WAQECDIJRJEYYEUNY3WIX",
+      "feeCharged": "128817",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/27c72471d4c656b251802e33b7bfddaae818bf944a8efb951812800eb4780f53"
+    },
+    "0xcc59ad0e4758e5b32ca77a9896531d9dbb4ad5710f2cb7ce134505ba36b1d7ba": {
+      "source": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL",
+      "feeCharged": "607833",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/cc59ad0e4758e5b32ca77a9896531d9dbb4ad5710f2cb7ce134505ba36b1d7ba"
+    },
+    "0x749489a9cd2de25ea27bcc83179f6177ce13a9f9c68c939fdcdbcef38a0e67d8": {
+      "source": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW",
+      "feeCharged": "128817",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/749489a9cd2de25ea27bcc83179f6177ce13a9f9c68c939fdcdbcef38a0e67d8"
+    },
+    "0x559e1386cf43bb5dcd2cac6f7bd282a6b09a0cc195c84276ce06b12f82b3e96c": {
+      "source": "GBFVXBUUX44CCLQ62SMZRLKYLWYXNOPJMXGM422T6MMUYBFLYILABWTB",
+      "feeCharged": "128817",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/559e1386cf43bb5dcd2cac6f7bd282a6b09a0cc195c84276ce06b12f82b3e96c"
+    },
+    "0xcee0123d75d05107a1f20b38eb69aba20ce99249c69cd68b1722ed47943a3901": {
+      "source": "GAJWEPJUWHVU4WF4HSZXOW2GDFXWNZBA5S552G77UDTJ3TE4OZIGCPIL",
+      "feeCharged": "211938",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/cee0123d75d05107a1f20b38eb69aba20ce99249c69cd68b1722ed47943a3901"
+    },
+    "0xd4a10bb5f8c150724ef7007a3666373cc9f6dd1e1c915462de21552bc8e9a33d": {
+      "source": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW",
+      "feeCharged": "4595",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/d4a10bb5f8c150724ef7007a3666373cc9f6dd1e1c915462de21552bc8e9a33d"
+    },
+    "0xec6d61bd033f62d49d7aac753cb0bdcc5a5926d36075079a99f9c8519b6aafc7": {
+      "source": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW",
+      "feeCharged": "4338",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/ec6d61bd033f62d49d7aac753cb0bdcc5a5926d36075079a99f9c8519b6aafc7"
+    },
+    "0x337e5a04cf5a3524f90f804cbafea7cee837b53d0dff620794f835d1a604a42b": {
+      "source": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL",
+      "feeCharged": "36523",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/337e5a04cf5a3524f90f804cbafea7cee837b53d0dff620794f835d1a604a42b"
+    },
+    "0xce59f0ad4968b2e35e0374557d158f121a68e2f49b497668c612021067a1628e": {
+      "source": "GAGTUOYGEGALZNLSZQPNSJAAEXXYZKYR7U4WAQECDIJRJEYYEUNY3WIX",
+      "feeCharged": "129123",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/ce59f0ad4968b2e35e0374557d158f121a68e2f49b497668c612021067a1628e"
+    },
+    "0x526d00f2738b99f0b797ed1eb2eb2b8db10f2afc8f7acc3700d9bc3b16827575": {
+      "source": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW",
+      "feeCharged": "129123",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/526d00f2738b99f0b797ed1eb2eb2b8db10f2afc8f7acc3700d9bc3b16827575"
+    },
+    "0xa6e889cce75a3d81ae5c4b3a4c892d7e4a1d6358919bfdcf01a60e0f128e9f18": {
+      "source": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL",
+      "feeCharged": "87909",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/a6e889cce75a3d81ae5c4b3a4c892d7e4a1d6358919bfdcf01a60e0f128e9f18"
+    },
+    "0x0fe45791fa98aa6bc007a8d014a90697783b6663ec63209c1123ba52d3070728": {
+      "source": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW",
+      "feeCharged": "87974",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/0fe45791fa98aa6bc007a8d014a90697783b6663ec63209c1123ba52d3070728"
+    },
+    "0xe597f489aa346f32d5f993d9431b33db86fcb2058291e0a1bc760f22b1f1e9f7": {
+      "source": "GBVLB4UQ7LTWBICTH7DHSF764PWPGC6YTRSFEL72SH57TRLYLC627LOS",
+      "feeCharged": "99127",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/e597f489aa346f32d5f993d9431b33db86fcb2058291e0a1bc760f22b1f1e9f7"
+    },
+    "0x5c9249de5e1b456ef1ea0dc1a1aef1a6edb22bcda0baa4da692d03abe2295af2": {
+      "source": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW",
+      "feeCharged": "4595",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/5c9249de5e1b456ef1ea0dc1a1aef1a6edb22bcda0baa4da692d03abe2295af2"
+    },
+    "0xb550e463a043b672817683ba9c2fd81f25ba53dfbe6f6ab277a127e1900a62b9": {
+      "source": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL",
+      "feeCharged": "608889",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/b550e463a043b672817683ba9c2fd81f25ba53dfbe6f6ab277a127e1900a62b9"
+    },
+    "0xdd7d0cd0f94596d217a3b704e25c36e8b47f463d5198c8741a5e9b46b349dcfb": {
+      "source": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL",
+      "feeCharged": "36573",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/dd7d0cd0f94596d217a3b704e25c36e8b47f463d5198c8741a5e9b46b349dcfb"
+    },
+    "0x6d0234e3b3dec566e717749826c19a2f6697338a10d8582c1d716d30872ff59c": {
+      "source": "GAZHDB5WQQMCCY6VZX7OK3UEKFZRG3FLQNRIBKUWFDI4LBI4KPHNSYFS",
+      "feeCharged": "9254",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/6d0234e3b3dec566e717749826c19a2f6697338a10d8582c1d716d30872ff59c"
+    },
+    "0xb2e5209f513acf218559f4c7f1eac76d7eab94a186db8c758cc1de8e5a2134ea": {
+      "source": "GB3OTKQUJMU3X5IGTJFFQPV5B7G3M6VG7R27B5LSHCH6DWGQDUIMETT4",
+      "feeCharged": "11612",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/b2e5209f513acf218559f4c7f1eac76d7eab94a186db8c758cc1de8e5a2134ea"
+    },
+    "0x64315b716fdd8de21da24854ff5e4a3ea3d77b043454efa2bac091fd4e3c1159": {
+      "source": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW",
+      "feeCharged": "129353",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/64315b716fdd8de21da24854ff5e4a3ea3d77b043454efa2bac091fd4e3c1159"
+    },
+    "0xba87e17865f20820ea892f82266c5cc8f0828d8a3302ee6aa8913c831de3c837": {
+      "source": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW",
+      "feeCharged": "231925",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/ba87e17865f20820ea892f82266c5cc8f0828d8a3302ee6aa8913c831de3c837"
+    },
+    "0x41245464fc1cb427079fa34cbe5ceaf0d1e48fd9b87fd3f6b72d17573e030f24": {
+      "source": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW",
+      "feeCharged": "93424",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/41245464fc1cb427079fa34cbe5ceaf0d1e48fd9b87fd3f6b72d17573e030f24"
+    },
+    "0xa1bac41dc78d3bc11d0007b2b0b45f438f0c184954b47b16d82f2866c1ea40b1": {
+      "source": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL",
+      "feeCharged": "93424",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/a1bac41dc78d3bc11d0007b2b0b45f438f0c184954b47b16d82f2866c1ea40b1"
+    },
+    "0x152de9ce861dde23279bba77db30d4c05eb09306b50904c6a468b3b0161cf821": {
+      "source": "GA2KBYCUDGXSG3OO6L7XENLDOGACT5Z75THCOGTHUUZ2NEAWU3DLTKIW",
+      "feeCharged": "4009",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/152de9ce861dde23279bba77db30d4c05eb09306b50904c6a468b3b0161cf821"
+    },
+    "0x83a9cadf7b7f4a6c88a066080d3bd78c1fc1a2720c9b4a74d3b266eb47b75602": {
+      "source": "GAVVW6F26U6HILHWAQCFJMXCWQ73OVWOHWROC47ZN6AYZRINXDM4LA3S",
+      "feeCharged": "93424",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/83a9cadf7b7f4a6c88a066080d3bd78c1fc1a2720c9b4a74d3b266eb47b75602"
+    },
+    "0x5f02ab600907d853e73b5c74aa5610af6daf6ae15af3f8fe85af5be1703c9f34": {
+      "source": "GAGTUOYGEGALZNLSZQPNSJAAEXXYZKYR7U4WAQECDIJRJEYYEUNY3WIX",
+      "feeCharged": "93424",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/5f02ab600907d853e73b5c74aa5610af6daf6ae15af3f8fe85af5be1703c9f34"
+    },
+    "0x51d2157c99d5d39fd10bccdccf062d2152e3f9096705c7141b65a5a433129937": {
+      "source": "GALPQ547OBCZLBOZ4VLUR4EE6VUJH5Y5IHZH6PHDSXHYUING35KPSYI2",
+      "feeCharged": "93424",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/51d2157c99d5d39fd10bccdccf062d2152e3f9096705c7141b65a5a433129937"
+    },
+    "0x7b2ef312216059c62ffa58e02ec8e6e4330ac73c98d6d89132e5b05988e21654": {
+      "source": "GBFVXBUUX44CCLQ62SMZRLKYLWYXNOPJMXGM422T6MMUYBFLYILABWTB",
+      "feeCharged": "93424",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/7b2ef312216059c62ffa58e02ec8e6e4330ac73c98d6d89132e5b05988e21654"
+    }
+  }
+}

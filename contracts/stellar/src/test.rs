@@ -140,6 +140,215 @@ impl Fixture {
 }
 
 #[test]
+fn verified_jobs_require_nonzero_report_commitment_before_payout() {
+    let f = Fixture::new();
+    let market = f.market();
+    f.token().approve(&f.buyer, &f.escrow, &1000, &100);
+    market.post_verified(&f.buyer, &f.id, &f.spec, &100, &DEADLINE);
+    f.assign(80);
+    market.submit(&f.worker, &f.id, &f.proof);
+    let report = BytesN::from_array(&f.env, &[7; 32]);
+    assert!(market.try_settle(&f.verifier, &f.id, &f.proof).is_err());
+    assert!(market
+        .try_settle_with_report(&f.verifier, &f.id, &f.proof, &zero(&f.env))
+        .is_err());
+    assert!(market
+        .try_settle_with_report(&f.worker, &f.id, &f.proof, &report)
+        .is_err());
+    assert!(market
+        .try_settle_with_report(&f.verifier, &f.id, &f.spec, &report)
+        .is_err());
+    market.settle_with_report(&f.verifier, &f.id, &f.proof, &report);
+    assert_eq!(market.get_job(&f.id).unwrap().report_hash, report);
+    assert_eq!(f.balances(), [9200, 0, 800, 0]);
+    assert!(market
+        .try_settle_with_report(&f.verifier, &f.id, &f.proof, &report)
+        .is_err());
+}
+
+#[test]
+fn dispute_evidence_and_partial_award_require_exact_two_member_quorum() {
+    let f = Fixture::new();
+    let market = f.market();
+    f.post(100);
+    f.assign(80);
+    market.submit(&f.worker, &f.id, &f.proof);
+    market.open_dispute(&f.buyer, &f.id, &f.proof);
+    let reason = BytesN::from_array(&f.env, &[8; 32]);
+    let a = f.panel.get(0).unwrap();
+    let b = f.panel.get(1).unwrap();
+    let c = f.panel.get(2).unwrap();
+    assert!(market
+        .try_submit_dispute_evidence(&a, &f.id, &f.proof, &reason)
+        .is_err());
+    market.submit_dispute_evidence(&f.buyer, &f.id, &f.proof, &reason);
+    market.submit_dispute_evidence(&f.worker, &f.id, &f.proof, &f.spec);
+    assert!(market
+        .try_submit_dispute_evidence(&f.buyer, &f.id, &f.proof, &reason)
+        .is_err());
+    assert_eq!(market.get_job(&f.id).unwrap().evidence.len(), 2);
+    assert!(market
+        .try_vote_dispute_partial(&f.buyer, &f.id, &f.proof, &40, &reason)
+        .is_err());
+    assert!(market
+        .try_vote_dispute_partial(&a, &f.id, &f.proof, &80, &reason)
+        .is_err());
+    market.vote_dispute_partial(&a, &f.id, &f.proof, &40, &reason);
+    assert!(market
+        .try_vote_dispute(&a, &f.id, &f.proof, &RETURN)
+        .is_err());
+    market.vote_dispute_partial(&b, &f.id, &f.proof, &39, &reason);
+    assert_eq!(f.status(), DISPUTED);
+    assert_eq!(f.balances(), [9200, 800, 0, 0]);
+    market.vote_dispute_partial(&c, &f.id, &f.proof, &40, &reason);
+    assert_eq!(f.status(), SETTLED);
+    assert_eq!(f.balances(), [9600, 0, 400, 0]);
+    let resolution = market
+        .get_job(&f.id)
+        .unwrap()
+        .partial_resolution
+        .get(0)
+        .unwrap();
+    assert_eq!(resolution.worker_amount, 40);
+    assert_eq!(resolution.buyer_amount, 40);
+    assert!(market
+        .try_vote_dispute_partial(&b, &f.id, &f.proof, &40, &reason)
+        .is_err());
+    assert!(market.try_refund_expired(&f.buyer, &f.id).is_err());
+}
+
+#[test]
+fn project_funding_is_atomic_and_dependencies_require_a_verified_settlement() {
+    let f = Fixture::new();
+    let market = f.market();
+    let project = BytesN::from_array(&f.env, &[10; 32]);
+    let child = BytesN::from_array(&f.env, &[11; 32]);
+    let plan = vec![
+        &f.env,
+        (f.id.clone(), f.spec.clone(), 40, DEADLINE, Vec::new(&f.env)),
+        (
+            child.clone(),
+            f.spec.clone(),
+            60,
+            DEADLINE + 60,
+            vec![&f.env, 0],
+        ),
+    ];
+    f.token().approve(&f.buyer, &f.escrow, &1000, &100);
+    assert!(market
+        .try_post_project(&f.buyer, &project, &99, &plan)
+        .is_err());
+    assert_eq!(f.balances(), [INITIAL_BALANCE, 0, 0, 0]);
+    assert!(market.get_project(&project).is_none());
+    market.post_project(&f.buyer, &project, &100, &plan);
+    assert_eq!(f.balances(), [9000, 1000, 0, 0]);
+    assert!(market
+        .try_post_project(&f.buyer, &project, &100, &plan)
+        .is_err());
+    assert_eq!(f.status(), BLOCKED);
+    assert!(market.try_bid(&f.worker, &f.id, &40).is_err());
+    assert!(market.try_activate_milestone(&f.buyer, &child).is_err());
+    market.activate_milestone(&f.buyer, &f.id);
+    f.assign(30);
+    market.submit(&f.worker, &f.id, &f.proof);
+    assert!(market.try_activate_milestone(&f.buyer, &child).is_err());
+    market.settle_with_report(&f.verifier, &f.id, &f.proof, &f.spec);
+    assert_eq!(f.balances(), [9100, 600, 300, 0]);
+    market.activate_milestone(&f.buyer, &child);
+    market.bid(&f.partner, &child, &50);
+    market.assign(&f.buyer, &child, &f.partner, &50);
+    market.submit(&f.partner, &child, &f.proof);
+    market.settle_with_report(&f.verifier, &child, &f.proof, &f.spec);
+    assert_eq!(f.balances(), [9200, 0, 300, 500]);
+}
+
+#[test]
+fn failed_project_prerequisite_refunds_blocked_dependents_once() {
+    let f = Fixture::new();
+    let market = f.market();
+    let project = BytesN::from_array(&f.env, &[12; 32]);
+    let child = BytesN::from_array(&f.env, &[13; 32]);
+    let plan = vec![
+        &f.env,
+        (f.id.clone(), f.spec.clone(), 40, DEADLINE, Vec::new(&f.env)),
+        (
+            child.clone(),
+            f.spec.clone(),
+            60,
+            DEADLINE + 60,
+            vec![&f.env, 0],
+        ),
+    ];
+    f.token().approve(&f.buyer, &f.escrow, &1000, &100);
+    market.post_project(&f.buyer, &project, &100, &plan);
+    assert!(market.try_cancel_blocked(&f.verifier, &child).is_err());
+    market.cancel_blocked(&f.buyer, &f.id);
+    assert!(market.try_activate_milestone(&f.buyer, &child).is_err());
+    market.cancel_blocked(&f.verifier, &child);
+    assert!(market.try_cancel_blocked(&f.verifier, &child).is_err());
+    assert_eq!(f.balances(), [INITIAL_BALANCE, 0, 0, 0]);
+}
+
+#[test]
+fn lead_can_cancel_unaccepted_or_overdue_subcontract_but_not_delivered_work() {
+    let f = Fixture::new();
+    let market = f.market();
+    f.post(100);
+    f.assign(80);
+    market.offer_swarm(&f.worker, &f.id, &f.partner, &30);
+    assert!(market.try_cancel_swarm(&f.partner, &f.id).is_err());
+    market.cancel_swarm(&f.worker, &f.id);
+    assert!(market.get_swarm(&f.id).is_none());
+    market.offer_swarm(&f.worker, &f.id, &f.partner, &30);
+    market.accept_swarm(&f.partner, &f.id);
+    let cutoff = market.get_swarm(&f.id).unwrap().cutoff;
+    assert!(market.try_cancel_swarm(&f.worker, &f.id).is_err());
+    f.env.ledger().set_timestamp(cutoff);
+    assert!(market
+        .try_submit_swarm(&f.partner, &f.id, &f.proof)
+        .is_err());
+    market.cancel_swarm(&f.worker, &f.id);
+    market.submit(&f.worker, &f.id, &f.proof);
+    market.settle(&f.verifier, &f.id, &f.proof);
+    assert_eq!(f.balances(), [9200, 0, 800, 0]);
+    let delivered = Fixture::new();
+    delivered.post(100);
+    delivered.assign(80);
+    let market = delivered.market();
+    market.offer_swarm(&delivered.worker, &delivered.id, &delivered.partner, &30);
+    market.accept_swarm(&delivered.partner, &delivered.id);
+    market.submit_swarm(&delivered.partner, &delivered.id, &delivered.proof);
+    assert!(market
+        .try_cancel_swarm(&delivered.worker, &delivered.id)
+        .is_err());
+}
+
+#[test]
+fn partial_award_rolls_back_both_transfers_and_vote_if_asset_transfer_fails() {
+    let f = Fixture::new();
+    let market = f.market();
+    f.post(100);
+    f.assign(80);
+    market.submit(&f.worker, &f.id, &f.proof);
+    market.open_dispute(&f.buyer, &f.id, &f.proof);
+    let a = f.panel.get(0).unwrap();
+    let b = f.panel.get(1).unwrap();
+    let reason = BytesN::from_array(&f.env, &[16; 32]);
+    market.vote_dispute_partial(&a, &f.id, &f.proof, &40, &reason);
+    let asset = token::StellarAssetClient::new(&f.env, &f.asset);
+    asset.set_authorized(&f.buyer, &false);
+    assert!(market
+        .try_vote_dispute_partial(&b, &f.id, &f.proof, &40, &reason)
+        .is_err());
+    assert_eq!(f.status(), DISPUTED);
+    assert_eq!(market.get_job(&f.id).unwrap().partial_votes.len(), 1);
+    assert_eq!(f.balances(), [9200, 800, 0, 0]);
+    asset.set_authorized(&f.buyer, &true);
+    market.vote_dispute_partial(&b, &f.id, &f.proof, &40, &reason);
+    assert_eq!(f.balances(), [9600, 0, 400, 0]);
+}
+
+#[test]
 fn bidding_requires_a_role_and_assignment_requires_the_current_exact_offer() {
     let f = Fixture::new();
     let market = f.market();
@@ -322,8 +531,12 @@ fn panel_can_resolve_at_exact_review_cutoff_without_vera_and_split_the_payout() 
     let f = Fixture::new();
     f.post(101);
     f.assign(81);
+    let market = f.market();
+    market.offer_swarm(&f.worker, &f.id, &f.partner, &40);
+    market.accept_swarm(&f.partner, &f.id);
+    market.submit_swarm(&f.partner, &f.id, &f.proof);
     f.env.ledger().set_timestamp(DEADLINE - 1);
-    f.finish_swarm(40);
+    market.submit(&f.worker, &f.id, &f.proof);
     let a = f.panel.get(0).unwrap();
     let b = f.panel.get(1).unwrap();
     let at = DEADLINE - 1 + REVIEW;

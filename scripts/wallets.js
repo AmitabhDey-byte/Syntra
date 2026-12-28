@@ -12,5 +12,5 @@ if (process.argv.includes('--new')) {
 } else {
   const secret = process.env.STELLAR_OPERATOR_SECRET;
   if (!secret) throw new Error('Set STELLAR_OPERATOR_SECRET in .env.local, or run npm run wallets -- --new.');
-  for (const [id, account] of Object.entries(stellarAccounts(secret))) console.log(`${id}: ${account.address}`);
+  for (const [id, account] of Object.entries(stellarAccounts(secret,process.env.STELLAR_VERA_SECRET))) console.log(`${id}: ${account.address}`);
 }

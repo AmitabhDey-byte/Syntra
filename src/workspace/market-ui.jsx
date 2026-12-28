@@ -16,11 +16,11 @@ export const iconPaths = {
 };
 
 export const eventNames = {
-  posted:'Escrow funded', bid:'Bid placed', counter:'Counterbid', assigned:'Worker assigned', x402:'x402 payment',
+  posted:'Escrow funded', 'milestone-funded':'Milestone funded', bid:'Bid placed', counter:'Counterbid', assigned:'Worker assigned', x402:'x402 payment',
   'swarm-offered':'Subcontract offered', 'swarm-accepted':'Subcontract accepted', 'swarm-proof':'Subtask proof committed',
   submitted:'Proof submitted', 'review-approved':'Review approved', disputed:'Dispute opened', settled:'Escrow released', refunded:'Escrow refunded',
 };
-export const statusNames = {open:'Bidding', assigned:'Assigned', submitted:'Verifying', disputed:'In dispute', settled:'Settled', refunded:'Refunded'};
+export const statusNames = {blocked:'Awaiting dependencies',open:'Bidding', assigned:'Assigned', submitted:'Verifying', disputed:'In dispute', settled:'Settled', refunded:'Refunded'};
 export const stageItems = [['posted','Fund','box'],['bid','Bid','offers'],['assigned','Assign','agent'],['x402','Buy data','pay'],['submitted','Verify','verify'],['settled','Settle','receipt']];
 export const numberFormat = new Intl.NumberFormat(undefined,{maximumFractionDigits:6});
 const dateFormat = new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
@@ -30,7 +30,7 @@ export const amountText = (market,value) => `${units(value)} ${market?.network.s
 export const short = value => value ? `${String(value).slice(0,8)}…${String(value).slice(-5)}` : '—';
 export const agentName = (market,id) => market?.agents.find(agent=>agent.id===id)?.name || (id ? id[0].toUpperCase()+id.slice(1) : 'Market');
 export const jobStatus = job => job.status==='open'&&job.acceptsBids===false ? 'Bidding closed' : statusNames[job.status] || job.status;
-export const eventLabel = event => event.historical&&['bid','counter'].includes(event.type) ? 'Earlier offer reconciled' : eventNames[event.type] || event.type;
+export const eventLabel = event => event.type==='posted'&&event.project?'Milestone bidding opened':event.historical&&['bid','counter'].includes(event.type) ? 'Earlier offer reconciled' : eventNames[event.type] || event.type;
 export const eventIcon = type => stageItems.find(([id])=>id===type)?.[2] || (type==='counter'?'offers':'receipt');
 
 export function submitFilters(event) {

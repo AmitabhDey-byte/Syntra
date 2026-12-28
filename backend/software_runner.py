@@ -13,8 +13,43 @@ PRECOMPILED = RUNTIME.with_suffix(".cwasm")
 BOOTSTRAP = """
 import json, sys
 case = json.loads(sys.argv[1])
-namespace = {"__name__": "__syntra__"}
-exec(compile(case["code"], "<submission>", "exec"), namespace)
+if case.get("project"):
+    import importlib
+    import importlib.util
+    modules = {}
+    for path, code in case["files"].items():
+        if not path.endswith(".py"):
+            continue
+        parts = path[:-3].split("/")
+        package = parts[-1] == "__init__"
+        if package:
+            parts.pop()
+        if not parts or any(not part.isidentifier() for part in parts):
+            raise ValueError("Invalid project module")
+        name = ".".join(parts)
+        if name in modules:
+            raise ValueError("Ambiguous project module")
+        modules[name] = (code, package)
+    class ProjectLoader:
+        def find_spec(self, fullname, path=None, target=None):
+            if fullname in modules:
+                return importlib.util.spec_from_loader(fullname, self, is_package=modules[fullname][1])
+        def create_module(self, spec):
+            return None
+        def exec_module(self, module):
+            exec(compile(modules[module.__name__][0], "<submission>", "exec"), module.__dict__)
+    # Existing trusted runtime modules retain priority through sys.modules.
+    # All project files are in-memory guest strings. WASI has no host preopens.
+    sys.meta_path.insert(0, ProjectLoader())
+    entry = case["path"][:-3].replace("/", ".")
+    if entry.endswith(".__init__"):
+        entry = entry[:-9]
+    if entry not in modules or entry in sys.modules:
+        raise ValueError("Invalid project entry module")
+    namespace = vars(importlib.import_module(entry))
+else:
+    namespace = {"__name__": "__syntra__"}
+    exec(compile(case["code"], "<submission>", "exec"), namespace)
 result = namespace[case["function"]](*case["args"])
 print(json.dumps(result, allow_nan=False, separators=(",", ":")))
 """

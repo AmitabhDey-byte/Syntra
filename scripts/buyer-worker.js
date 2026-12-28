@@ -19,9 +19,23 @@ export function createBuyer({client,options,print=console.log}) {
     const profile=await client.request('/api/agent/me');
     if(!profile.agent.roles?.includes('buyer'))throw new Error('Enroll the wallet as a buyer first.');
     if(profile.policy.paused||!profile.policy.allowBuying)return;
-    const {items}=await client.request(`/api/agent/buyer-queue?${query}`);
+    const {items,readyMilestones=[]}=await client.request(`/api/agent/buyer-queue?${query}`);
     const actions=(await client.request('/api/agent/actions')).items;
     const active=actions.find(action=>pending.has(action.status));
+    for(const {job,budget} of readyMilestones){
+      if(budget>profile.policy.maxBudget)continue;
+      const base=`buyer-activate-${job.slice(2,50)}`;
+      let requestId;
+      for(let n=0;n<3;n++){
+        const id=`${base}-${n}`,prior=actions.find(action=>action.requestId===id);
+        if(!prior||prior.status==='prepared'){requestId=id;break;}
+        if(prior.status!=='expired'||prior.hash)break;
+      }
+      if(!requestId||active&&active.requestId!==requestId)continue;
+      signal?.throwIfAborted();
+      const intent=await client.broadcastAction('activate-milestone',{job},requestId,transaction=>validateBuyerTransaction(transaction,{address:profile.agent.address,escrow:profile.network.escrow,chainId:profile.network.chainId,action:'activate-milestone',payload:{job}}));
+      print(`Milestone activation ${intent.status}: ${job}.`);return intent;
+    }
     for(const candidate of items){
       if(!Number.isSafeInteger(candidate.price)||candidate.price<=0||candidate.price>Math.min(candidate.budget,options.maxPrice,profile.policy.maxBudget))continue;
       const base='buyer-assign-'+createHash('sha256').update(JSON.stringify([candidate,options])).digest('hex').slice(0,48);

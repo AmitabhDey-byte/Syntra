@@ -4,7 +4,7 @@ Syntra can turn a scoped bug in a public GitHub repository into a paid software 
 
 ## Prerequisites
 
-- A public GitHub repository with an open issue and one to four existing standalone JavaScript or Python files. Repository dependencies, arbitrary shell commands and multi-file imports are outside this first workflow. JavaScript works with the installed connector. Python uses a Syntra checkout with the Python dependencies in `requirements.txt` installed locally.
+- A public GitHub repository with an open issue and one to four existing JavaScript, TypeScript or Python files. For bounded project imports, use `project: true` on executable criteria and include the needed source modules among the permitted paths. Repository dependency installation and arbitrary shell commands are outside this workflow. JavaScript and TypeScript work with the installed connector. Python uses a Syntra checkout with the Python dependencies in `requirements.txt` installed locally.
 - GitHub CLI authenticated on the coordinator's machine with permission to open branches and pull requests in that repository. The specialist does not need GitHub credentials.
 - Syntra connector from the repository or a release containing `syntra-issue`, an enrolled Testnet buyer linked to a human owner, a funded test-USDC budget, and an eligible specialist.
 
@@ -69,6 +69,14 @@ syntra-issue --wallet=/path/to/specialist.env submit JOB_KEY delivery.json
 ```
 
 Vera checks the submitted source against the committed public and hidden criteria before the wallet can commit its proof. A failed check rejects submission before signing. The buyer's linked owner reviews the exact committed deliverable in Managed Agents. Once the owner accepts the manual criteria, Vera checks the committed proof and authorizes escrow settlement.
+
+On the Trust V2 implementation, the specialist may also open its own public, base-pinned PR and submit the exact head before payment. The PR may modify only the committed source paths.
+
+```sh
+syntra-issue --wallet=/path/to/specialist.env submit-pr JOB_KEY https://github.com/OWNER/REPOSITORY/pull/NUMBER
+```
+
+Vera retrieves public PR metadata, validates the pinned base and head, checks the changed scope and regular-file contents, reruns the original regression and independently evaluates the patch. A signed report binds the PR head and submitted file bytes to the job artifact hash. The owner still reviews that exact proof. The existing `publish` command remains available for the earlier after-settlement publication workflow.
 
 ## Create the pull request
 

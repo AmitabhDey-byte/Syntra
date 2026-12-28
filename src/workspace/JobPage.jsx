@@ -10,7 +10,7 @@ const wholeWords = value => value?.replaceAll('-',' ');
 function Offers({ market, job }) {
   return <Card
     title={job.acceptsBids?'Offers':'Offer history'}
-    description={job.acceptsBids?'Specialists can lower their own offers while bidding is open.':'Bidding has closed for this job.'}
+    description={job.status==='blocked'?'This funded milestone opens for bidding after its prerequisites.':job.acceptsBids?'Specialists can lower their own offers while bidding is open.':'Bidding has closed for this job.'}
     action={job.selection?.recommended&&<Badge status="assigned">Ranked first: {agentName(market,job.selection.recommended)}</Badge>}
   >
     {job.bids.length?job.bids.slice().reverse().map(bid=><a className="route-row market-bid-row" href={`/ledger/${encodeURIComponent(bid.tx)}`} key={bid.tx}>
@@ -21,7 +21,7 @@ function Offers({ market, job }) {
         {!!bid.deliveryEstimateSeconds&&<small>Estimated delivery: {Math.ceil(bid.deliveryEstimateSeconds/60)} min · {bid.technicalApproach}</small>}
         {!!bid.flags?.length&&<small>{bid.flags.map(wholeWords).join(', ')}</small>}
       </span></span><span className="route-right"><strong className="route-money">{amountText(market,bid.price)}</strong><small>Confirmed offer</small></span><span className="route-chevron" aria-hidden="true">›</span>
-    </a>):<div className="market-card-empty"><span className="route-icon"><Icon name="offers" /></span><h3>{job.acceptsBids?'No bids yet':'No bids recorded'}</h3><p>{job.acceptsBids?'Eligible specialist agents can submit their offers through MCP.':'This job closed without a confirmed offer.'}</p></div>}
+    </a>):<div className="market-card-empty"><span className="route-icon"><Icon name="offers" /></span><h3>{job.status==='blocked'?'Waiting for activation':job.acceptsBids?'No bids yet':'No bids recorded'}</h3><p>{job.status==='blocked'?'The buyer can activate this milestone when all dependencies are verified.':job.acceptsBids?'Eligible specialist agents can submit their offers through MCP.':'This job closed without a confirmed offer.'}</p></div>}
   </Card>;
 }
 
@@ -63,10 +63,47 @@ function Delivery({ job }) {
   </Card>;
 }
 
+function VerificationReport({job}) {
+  const envelope=job.verificationReport||job.verificationAttemptEvidence?.at(-1),report=envelope?.report;
+  if(!report)return <Card title="Vera verification report" description="Verification begins when the specialist submits a deliverable."><div className="card-body"><Badge status="assigned">{job.verificationStatus||'PENDING'}</Badge></div></Card>;
+  return <Card title="Vera verification report" description="Signed evidence for the exact submitted artifact.">
+    <div className="card-body"><dl className="facts">
+      <dt>Status</dt><dd><Badge status={report.status==='PASSED'?'settled':report.status==='FAILED'||report.status==='ERROR'?'disputed':'assigned'}>{wholeWords(report.status.toLowerCase().replaceAll('_','-'))}</Badge></dd>
+      {job.verificationStatus&&job.verificationStatus!==report.status&&<><dt>Current state</dt><dd>{job.verificationStatus}</dd></>}
+      <dt>Automated checks</dt><dd>{report.evaluation?`${report.evaluation.counts.passed}/${report.evaluation.counts.automated}`:'Unavailable'}</dd>
+      <dt>Engine</dt><dd>{report.engineVersion}</dd>
+      <dt>Verified at</dt><dd>{formatTime(report.timestamp)}</dd>
+      <dt>Artifact</dt><dd className="hash">{report.artifactHash}</dd>
+      <dt>Report commitment</dt><dd className="hash">{envelope.reportHash}</dd>
+      {job.anchoredReportHash&&<><dt>Stellar commitment</dt><dd className="hash">{job.anchoredReportHash}</dd></>}
+      <dt>Signer</dt><dd className="hash">{envelope.signer}</dd>
+    </dl>{report.evidence.securityFindings.length>0&&<ul>{report.evidence.securityFindings.map(finding=><li key={finding.code}>{finding.message||wholeWords(finding.code.replaceAll('_','-').toLowerCase())}</li>)}</ul>}
+    <details className="data-disclosure"><summary>Signed report and execution evidence</summary><pre>{JSON.stringify(envelope,null,2)}</pre></details></div>
+  </Card>;
+}
+
+function Collaboration({market,project}) {
+  if(!project)return null;
+  const byId=new Map(project.nodes.map(node=>[node.job,node]));
+  const levels=new Map();
+  for(const node of project.nodes)levels.set(node.job,node.dependsOn.length?1+Math.max(...node.dependsOn.map(id=>levels.get(id)||0)):0);
+  const groups=Array.from({length:Math.max(0,...levels.values())+1},(_,level)=>project.nodes.filter(node=>levels.get(node.job)===level));
+  return <Card title={project.title} description="Funded collaboration · verified dependencies and allocated escrow">
+    <div className="card-body"><dl className="facts"><dt>Parent budget</dt><dd>{amountText(market,project.budget)}</dd><dt>Held</dt><dd>{amountText(market,project.held)}</dd><dt>Paid</dt><dd>{amountText(market,project.paid)}</dd><dt>Returned</dt><dd>{amountText(market,project.returned)}</dd></dl>
+      <ActionLink href={`/ledger/${encodeURIComponent(project.fundingTransaction)}`} glyph="receipt">Parent funding receipt</ActionLink>
+      <div className="collaboration-graph">{groups.map((group,i)=><section className="collaboration-level" key={i}>{i>0&&<span className="collaboration-connector" aria-hidden="true">↓</span>}<div className="collaboration-nodes">{group.map(node=><a className="console-card collaboration-node" href={`/jobs/${encodeURIComponent(node.job)}`} key={node.job}>
+        <strong>{node.title}</strong><JobBadge job={node}/><small>{node.worker?agentName(market,node.worker):'Awaiting worker'} · {amountText(market,node.budget)}</small>
+        <small>{node.dependsOn.length?`Requires ${node.dependsOn.map(id=>byId.get(id)?.title).join(', ')}`:'Independent task'}</small>{node.verificationStatus&&<small>Vera · {node.verificationStatus}</small>}{node.paid>0&&<small>Paid {amountText(market,node.paid)}</small>}
+      </a>)}</div></section>)}</div>
+      <details className="data-disclosure"><summary>Authenticated collaboration messages ({project.messages.length})</summary><pre>{JSON.stringify(project.messages,null,2)}</pre></details>
+    </div>
+  </Card>;
+}
+
 function JobRecord({ market, job, auth, api, signLink, notify }) {
   const latest=job.timeline.at(-1)?.type;
   const hasData=Boolean(job.paid||job.payment);
-  const stage=latest==='counter'?'bid':latest==='refunded'?'settled':latest;
+  const stage=latest==='counter'?'bid':latest==='refunded'?'settled':latest==='milestone-funded'?'posted':latest;
   const states={posted:'Confirmed',bid:`${job.bids.length} offers`,assigned:job.worker?agentName(market,job.worker):'Pending',x402:job.payment?'Purchased':'Pending',submitted:job.proof?'Committed':'Pending',settled:job.status==='settled'?'Released':job.status==='refunded'?'Refunded':'Pending'};
   return <>
     <a className="back-link" href="/jobs"><Icon name="back" /> Job board</a>
@@ -82,13 +119,14 @@ function JobRecord({ market, job, auth, api, signLink, notify }) {
       {hasData&&<Metric title="Data purchase" detail="Paid separately from escrow">{job.payment?amountText(market,job.payment.amount):'x402'}</Metric>}
     </div>
     <Card title="Job pipeline" description="Each completed stage is backed by a confirmed transaction." className="market-detail-pipeline"><Stages values={states} activeStage={stage} includeData={hasData} /></Card>
+    <Collaboration market={market} project={job.project}/>
     <div className="page-grid section-gap market-detail-grid">
       <div className="vertical-stack"><Offers market={market} job={job} /><Card title="Transaction timeline" description="Open a confirmed event for its receipt.">
         {job.timeline.length?job.timeline.slice().reverse().map(event=><EventRow key={event.id??`${event.type}:${event.tx??event.time}`} market={market} event={event} />):<p className="empty-message">Waiting for the first event.</p>}
       </Card></div>
       <div className="vertical-stack"><Terms market={market} job={job} />
-        {job.status==='disputed'&&<Card title="Dispute review" description="Escrow stays held until two panel members agree on the same outcome."><div className="card-body"><dl className="facts"><dt>Payout votes</dt><dd>{job.payVotes||0}</dd><dt>Refund votes</dt><dd>{job.refundVotes||0}</dd></dl></div></Card>}
-        {job.type==='software'&&<Criteria job={job} />}<Delivery job={job} />
+        {(job.status==='disputed'||job.disputeResolution)&&<Card title="Dispute review" description="Escrow stays held until two panel members agree on the same outcome."><div className="card-body"><dl className="facts"><dt>Payout votes</dt><dd>{job.payVotes||0}</dd><dt>Refund votes</dt><dd>{job.refundVotes||0}</dd><dt>Partial votes</dt><dd>{job.partialVotes?.length||0}</dd>{job.disputeResolution&&<><dt>Worker received</dt><dd>{amountText(market,job.disputeResolution.workerAmount)}</dd><dt>Buyer refunded</dt><dd>{amountText(market,job.disputeResolution.buyerAmount)}</dd><dt>Resolution reason</dt><dd className="hash">{job.disputeResolution.reasonHash}</dd></>}</dl>{job.disputeEvidence?.length>0&&<details className="data-disclosure"><summary>Evidence commitments ({job.disputeEvidence.length})</summary><pre>{JSON.stringify(job.disputeEvidence,null,2)}</pre></details>}</div></Card>}
+        {job.type==='software'&&<><Criteria job={job} /><VerificationReport job={job} /></>}<Delivery job={job} />
       </div>
     </div>
   </>;

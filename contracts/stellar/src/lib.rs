@@ -17,6 +17,7 @@ const SUBMITTED: u32 = 3;
 const SETTLED: u32 = 4;
 const REFUNDED: u32 = 5;
 const DISPUTED: u32 = 6;
+const BLOCKED: u32 = 7;
 const PAY: u32 = 1;
 const RETURN: u32 = 2;
 const STORAGE_TTL_LIMIT: u32 = 518_400;
@@ -43,6 +44,33 @@ pub struct Job {
     pub pay_votes: u32,
     pub refund_votes: u32,
     pub resolution_ledger: u32,
+    pub report_required: bool,
+    pub report_hash: BytesN<32>,
+    pub evidence: Vec<DisputeEvidence>,
+    pub partial_votes: Vec<PartialVote>,
+    pub partial_resolution: Vec<PartialResolution>,
+    pub project: BytesN<32>,
+    pub dependencies: Vec<BytesN<32>>,
+}
+#[contracttype]
+#[derive(Clone)]
+pub struct DisputeEvidence {
+    pub actor: Address,
+    pub hash: BytesN<32>,
+}
+#[contracttype]
+#[derive(Clone)]
+pub struct PartialVote {
+    pub index: u32,
+    pub worker_amount: i128,
+    pub reason_hash: BytesN<32>,
+}
+#[contracttype]
+#[derive(Clone)]
+pub struct PartialResolution {
+    pub worker_amount: i128,
+    pub buyer_amount: i128,
+    pub reason_hash: BytesN<32>,
 }
 #[contractevent(topics = ["ds_final"], data_format = "single-value")]
 pub struct DisputeResolved {
@@ -57,6 +85,7 @@ pub struct Swarm {
     pub fee: i128,
     pub accepted: bool,
     pub proof: BytesN<32>,
+    pub cutoff: u64,
 }
 #[contracttype]
 enum Key {
@@ -72,6 +101,7 @@ enum Key {
     Job(BytesN<32>),
     Bid(BytesN<32>, Address),
     Swarm(BytesN<32>),
+    Project(BytesN<32>),
 }
 
 fn zero(e: &Env) -> BytesN<32> {
@@ -146,6 +176,24 @@ fn pay_worker(e: &Env, id: &BytesN<32>, j: &Job) {
     }
 }
 
+fn settle_job(e: &Env, actor: Address, id: BytesN<32>, proof: BytesN<32>, report: BytesN<32>) {
+    touch(e);
+    actor.require_auth();
+    assert!(actor == verifier(e));
+    let mut j = job(e, &id);
+    assert!(
+        j.status == SUBMITTED && proof == j.proof && e.ledger().timestamp() < j.review_deadline
+    );
+    assert!(
+        !j.report_required || report != zero(e),
+        "signed verification commitment required"
+    );
+    j.report_hash = report;
+    j.status = SETTLED;
+    save(e, &Key::Job(id.clone()), &j);
+    pay_worker(e, &id, &j);
+}
+
 #[contract]
 pub struct Escrow;
 
@@ -214,6 +262,12 @@ impl Escrow {
     pub fn get_review_policy(e: Env) -> (Vec<Address>, u64) {
         (panel(&e), review_period(&e))
     }
+    pub fn get_trust_version() -> u32 {
+        2
+    }
+    pub fn get_verifier(e: Env) -> Address {
+        verifier(&e)
+    }
     pub fn enroll(e: Env, actor: Address, roles: u32, expires: u64, signature: BytesN<64>) {
         touch(&e);
         actor.require_auth();
@@ -256,6 +310,27 @@ impl Escrow {
         budget: i128,
         deadline: u64,
     ) {
+        Self::post_job(e, actor, id, spec, budget, deadline, false);
+    }
+    pub fn post_verified(
+        e: Env,
+        actor: Address,
+        id: BytesN<32>,
+        spec: BytesN<32>,
+        budget: i128,
+        deadline: u64,
+    ) {
+        Self::post_job(e, actor, id, spec, budget, deadline, true);
+    }
+    fn post_job(
+        e: Env,
+        actor: Address,
+        id: BytesN<32>,
+        spec: BytesN<32>,
+        budget: i128,
+        deadline: u64,
+        report_required: bool,
+    ) {
         touch(&e);
         actor.require_auth();
         let r = role(&e, &actor);
@@ -293,8 +368,133 @@ impl Escrow {
                 pay_votes: 0,
                 refund_votes: 0,
                 resolution_ledger: 0,
+                report_required,
+                report_hash: zero(&e),
+                evidence: Vec::new(&e),
+                partial_votes: Vec::new(&e),
+                partial_resolution: Vec::new(&e),
+                project: zero(&e),
+                dependencies: Vec::new(&e),
             },
         );
+    }
+
+    /// Fund all milestone allocations in one atomic transfer. Each milestone
+    /// owns its allocation and can only enter the existing auction after its
+    /// committed prerequisites settle with a verification report.
+    pub fn post_project(
+        e: Env,
+        actor: Address,
+        project: BytesN<32>,
+        budget: i128,
+        milestones: Vec<(BytesN<32>, BytesN<32>, i128, u64, Vec<u32>)>,
+    ) {
+        touch(&e);
+        actor.require_auth();
+        let r = role(&e, &actor);
+        let now = e.ledger().timestamp();
+        assert!(r & BUYER != 0 && r & PAUSED == 0 && project != zero(&e));
+        assert!(budget > 0 && !milestones.is_empty() && milestones.len() <= 8);
+        assert!(!e.storage().persistent().has(&Key::Project(project.clone())));
+        let mut ids = Vec::new(&e);
+        let mut total = 0i128;
+        for (id, spec, allocation, deadline, dependency_indexes) in milestones.iter() {
+            assert!(
+                id != zero(&e)
+                    && spec != zero(&e)
+                    && allocation > 0
+                    && deadline > now
+                    && deadline - now <= MAX_DEADLINE_WINDOW
+            );
+            assert!(!ids.contains(&id) && !e.storage().persistent().has(&Key::Job(id.clone())));
+            total = total
+                .checked_add(allocation)
+                .expect("project budget overflow");
+            assert!(total <= budget);
+            let mut dependencies = Vec::new(&e);
+            for index in dependency_indexes {
+                let dependency = ids.get(index).expect("dependency must precede milestone");
+                assert!(
+                    !dependencies.contains(&dependency) && job(&e, &dependency).deadline < deadline
+                );
+                dependencies.push_back(dependency);
+            }
+            save(
+                &e,
+                &Key::Job(id.clone()),
+                &Job {
+                    buyer: actor.clone(),
+                    worker: None,
+                    budget: allocation,
+                    price: 0,
+                    deadline,
+                    status: BLOCKED,
+                    spec_hash: spec,
+                    proof: zero(&e),
+                    external: r & EXTERNAL != 0,
+                    review_deadline: 0,
+                    pay_votes: 0,
+                    refund_votes: 0,
+                    resolution_ledger: 0,
+                    report_required: true,
+                    report_hash: zero(&e),
+                    evidence: Vec::new(&e),
+                    partial_votes: Vec::new(&e),
+                    partial_resolution: Vec::new(&e),
+                    project: project.clone(),
+                    dependencies,
+                },
+            );
+            ids.push_back(id);
+        }
+        assert!(total == budget, "project budget must equal allocations");
+        let current = e.current_contract_address();
+        token::Client::new(&e, &token_addr(&e)).transfer_from(
+            &current,
+            &actor,
+            &current,
+            &units(budget),
+        );
+        save(&e, &Key::Project(project), &ids);
+    }
+    pub fn get_project(e: Env, project: BytesN<32>) -> Option<Vec<BytesN<32>>> {
+        e.storage().persistent().get(&Key::Project(project))
+    }
+    pub fn activate_milestone(e: Env, actor: Address, id: BytesN<32>) {
+        touch(&e);
+        actor.require_auth();
+        let mut j = job(&e, &id);
+        live(&e, &j, BLOCKED);
+        assert!(j.buyer == actor && role(&e, &actor) & PAUSED == 0);
+        for dependency in j.dependencies.iter() {
+            let prior = job(&e, &dependency);
+            assert!(
+                prior.status == SETTLED
+                    && prior.report_hash != zero(&e)
+                    && prior.resolution_ledger == 0,
+                "prerequisite not verified"
+            );
+        }
+        j.status = OPEN;
+        save(&e, &Key::Job(id), &j);
+    }
+    pub fn cancel_blocked(e: Env, actor: Address, id: BytesN<32>) {
+        touch(&e);
+        actor.require_auth();
+        let mut j = job(&e, &id);
+        assert!(j.status == BLOCKED);
+        assert!(
+            actor == j.buyer
+                || actor == verifier(&e)
+                    && j.dependencies.iter().any(|dependency| {
+                        let prior = job(&e, &dependency);
+                        prior.status == REFUNDED
+                            || prior.status == SETTLED && prior.report_hash == zero(&e)
+                    })
+        );
+        j.status = REFUNDED;
+        save(&e, &Key::Job(id), &j);
+        payout(&e, &j.buyer, j.budget);
     }
     pub fn bid(e: Env, actor: Address, id: BytesN<32>, price: i128) {
         touch(&e);
@@ -350,6 +550,9 @@ impl Escrow {
                 && (r & EXTERNAL != 0) == j.external
         );
         assert!(swarm(&e, &id).is_none() && fee > 0 && fee <= j.price / 2);
+        let now = e.ledger().timestamp();
+        let remaining = j.deadline - now;
+        assert!(remaining >= 3, "insufficient time for subcontract recovery");
         save(
             &e,
             &Key::Swarm(id.clone()),
@@ -358,6 +561,7 @@ impl Escrow {
                 fee,
                 accepted: false,
                 proof: zero(&e),
+                cutoff: now + remaining * 2 / 3,
             },
         );
         refresh(&e, &Key::Job(id));
@@ -367,7 +571,12 @@ impl Escrow {
         actor.require_auth();
         live(&e, &job(&e, &id), ASSIGNED);
         let mut s = swarm(&e, &id).unwrap();
-        assert!(actor == s.partner && !s.accepted && role(&e, &actor) & PAUSED == 0);
+        assert!(
+            actor == s.partner
+                && !s.accepted
+                && role(&e, &actor) & PAUSED == 0
+                && e.ledger().timestamp() < s.cutoff
+        );
         s.accepted = true;
         save(&e, &Key::Swarm(id.clone()), &s);
         refresh(&e, &Key::Job(id));
@@ -377,9 +586,29 @@ impl Escrow {
         actor.require_auth();
         live(&e, &job(&e, &id), ASSIGNED);
         let mut s = swarm(&e, &id).unwrap();
-        assert!(actor == s.partner && s.accepted && s.proof == zero(&e) && proof != zero(&e));
+        assert!(
+            actor == s.partner
+                && s.accepted
+                && s.proof == zero(&e)
+                && proof != zero(&e)
+                && e.ledger().timestamp() < s.cutoff
+        );
         s.proof = proof;
         save(&e, &Key::Swarm(id.clone()), &s);
+        refresh(&e, &Key::Job(id));
+    }
+    pub fn cancel_swarm(e: Env, actor: Address, id: BytesN<32>) {
+        touch(&e);
+        actor.require_auth();
+        let j = job(&e, &id);
+        live(&e, &j, ASSIGNED);
+        let partner = swarm(&e, &id).expect("no subcontract");
+        assert!(
+            j.worker == Some(actor)
+                && partner.proof == zero(&e)
+                && (!partner.accepted || e.ledger().timestamp() >= partner.cutoff)
+        );
+        e.storage().persistent().remove(&Key::Swarm(id.clone()));
         refresh(&e, &Key::Job(id));
     }
     pub fn submit(e: Env, actor: Address, id: BytesN<32>, proof: BytesN<32>) {
@@ -401,16 +630,18 @@ impl Escrow {
         save(&e, &Key::Job(id), &j);
     }
     pub fn settle(e: Env, actor: Address, id: BytesN<32>, proof: BytesN<32>) {
-        touch(&e);
-        actor.require_auth();
-        assert!(actor == verifier(&e));
-        let mut j = job(&e, &id);
-        assert!(
-            j.status == SUBMITTED && proof == j.proof && e.ledger().timestamp() < j.review_deadline
-        );
-        j.status = SETTLED;
-        save(&e, &Key::Job(id.clone()), &j);
-        pay_worker(&e, &id, &j);
+        let report = zero(&e);
+        settle_job(&e, actor, id, proof, report);
+    }
+    pub fn settle_with_report(
+        e: Env,
+        actor: Address,
+        id: BytesN<32>,
+        proof: BytesN<32>,
+        report: BytesN<32>,
+    ) {
+        assert!(report != zero(&e));
+        settle_job(&e, actor, id, proof, report);
     }
     /// Opens a dispute on a specific proof. After expiry any signer can open it.
     pub fn open_dispute(e: Env, actor: Address, id: BytesN<32>, proof: BytesN<32>) {
@@ -445,7 +676,8 @@ impl Escrow {
                     || (j.status == SUBMITTED && e.ledger().timestamp() >= j.review_deadline))
         );
         assert!(
-            (j.pay_votes | j.refund_votes) & bit == 0,
+            (j.pay_votes | j.refund_votes) & bit == 0
+                && !j.partial_votes.iter().any(|v| v.index == index),
             "vote already recorded"
         );
         j.status = DISPUTED;
@@ -471,13 +703,112 @@ impl Escrow {
         }
     }
 
+    pub fn submit_dispute_evidence(
+        e: Env,
+        actor: Address,
+        id: BytesN<32>,
+        proof: BytesN<32>,
+        evidence: BytesN<32>,
+    ) {
+        touch(&e);
+        actor.require_auth();
+        let mut j = job(&e, &id);
+        assert!(j.status == DISPUTED && j.proof == proof && evidence != zero(&e));
+        assert!(
+            actor == j.buyer
+                || j.worker.as_ref() == Some(&actor)
+                || swarm(&e, &id).is_some_and(|s| s.accepted && s.partner == actor)
+        );
+        assert!(j.evidence.iter().filter(|item| item.actor == actor).count() < 8);
+        assert!(!j
+            .evidence
+            .iter()
+            .any(|item| item.actor == actor && item.hash == evidence));
+        j.evidence.push_back(DisputeEvidence {
+            actor,
+            hash: evidence,
+        });
+        save(&e, &Key::Job(id), &j);
+    }
+
+    /// Two distinct panel members must approve the exact same split and reason.
+    /// Native subcontract splits require a separate signed arbitration policy.
+    pub fn vote_dispute_partial(
+        e: Env,
+        actor: Address,
+        id: BytesN<32>,
+        proof: BytesN<32>,
+        worker_amount: i128,
+        reason_hash: BytesN<32>,
+    ) {
+        touch(&e);
+        actor.require_auth();
+        let index = panel(&e)
+            .first_index_of(&actor)
+            .expect("panel member required");
+        let mut j = job(&e, &id);
+        assert!(
+            j.proof == proof
+                && (j.status == DISPUTED
+                    || (j.status == SUBMITTED && e.ledger().timestamp() >= j.review_deadline))
+        );
+        assert!(
+            swarm(&e, &id).is_none()
+                && worker_amount > 0
+                && worker_amount < j.price
+                && reason_hash != zero(&e)
+        );
+        assert!(
+            (j.pay_votes | j.refund_votes) & (1 << index) == 0
+                && !j.partial_votes.iter().any(|v| v.index == index)
+        );
+        j.status = DISPUTED;
+        j.partial_votes.push_back(PartialVote {
+            index,
+            worker_amount,
+            reason_hash: reason_hash.clone(),
+        });
+        let resolved = j
+            .partial_votes
+            .iter()
+            .filter(|v| v.worker_amount == worker_amount && v.reason_hash == reason_hash)
+            .count()
+            >= 2;
+        if resolved {
+            j.status = SETTLED;
+            j.resolution_ledger = e.ledger().sequence();
+            j.partial_resolution.push_back(PartialResolution {
+                worker_amount,
+                buyer_amount: j.price - worker_amount,
+                reason_hash,
+            });
+        }
+        save(&e, &Key::Job(id.clone()), &j);
+        if resolved {
+            payout(&e, &j.worker.unwrap(), worker_amount);
+            payout(&e, &j.buyer, j.price - worker_amount);
+            DisputeResolved {
+                job: id,
+                verdict: 3,
+            }
+            .publish(&e);
+        }
+    }
+
     pub fn refund_expired(e: Env, actor: Address, id: BytesN<32>) {
         touch(&e);
         actor.require_auth();
         let mut j = job(&e, &id);
         assert!(actor == j.buyer || actor == verifier(&e));
-        assert!((j.status == OPEN || j.status == ASSIGNED) && e.ledger().timestamp() >= j.deadline);
-        let amount = if j.status == OPEN { j.budget } else { j.price };
+        assert!(
+            (j.status == OPEN || j.status == ASSIGNED || j.status == BLOCKED)
+                && e.ledger().timestamp() >= j.deadline
+        );
+        let amount = if j.status == OPEN || j.status == BLOCKED {
+            j.budget
+        } else {
+            j.price
+        };
         j.status = REFUNDED;
         save(&e, &Key::Job(id), &j);
         payout(&e, &j.buyer, amount);
