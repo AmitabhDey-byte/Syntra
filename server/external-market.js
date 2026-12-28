@@ -606,6 +606,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     job.transactions.refund=tx.tx;
     if(job.swarm)job.swarm.status='refunded';
     record(job,'refunded','vera',message,{amount,...tx});
+    finance.reconcile?.();
     await market.updateBalances([job.buyer]);
   }
 
@@ -627,7 +628,9 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       if(onchain.partialResolution)job.disputeResolution=onchain.partialResolution;
       if(onchain.reportRequired&&!onchain.resolutionLedger&&onchain.reportHash!==job.verificationReport?.reportHash)throw new Error('Stellar report commitment differs from the signed verification journal.');
       if(onchain.reportRequired&&!onchain.resolutionLedger)job.anchoredReportHash=onchain.reportHash;
-      return market.finishExternal(job,receipt);
+      await market.finishExternal(job,receipt);
+      finance.reconcile?.();
+      return;
     }
     if(onchain.status===5){if(onchain.resolutionLedger)job.arbitrated=true;return recoverRefund(job,onchain);}
     if (liveAction) return;
@@ -691,6 +694,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       signedSettlement?[job.key,job.proof,job.verificationReport.reportHash]:[job.key,job.proof]);
     if(signedSettlement)job.anchoredReportHash=job.verificationReport.reportHash;
     await market.finishExternal(job,{status:'success',transactionHash:tx.tx,blockNumber:tx.block});
+    finance.reconcile?.();
     lastProgress = Date.now();
   }
 

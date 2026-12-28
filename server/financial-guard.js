@@ -23,15 +23,24 @@ export function createFinancialGuard(store, registry, legacyCommitments = []) {
   }
 
   function sync() {
+    let changed = false;
     const timestamps = new Map();
     for (const event of state.events) {
       if (['settled','x402'].includes(event.type) && event.tx) timestamps.set(`${event.type}:${event.job}`, Date.parse(event.time));
     }
     function reconcile(id, fields, phase, settledAt) {
       if (!validMoney(fields.amount)) return;
+      if (!entries[id] || entries[id].phase !== phase || Object.entries(fields).some(([key,value]) => entries[id][key] !== value) ||
+          phase === 'spent' && !entries[id]?.settledAt) changed = true;
       const entry = entries[id] ||= { id, ...fields, created: Date.now() };
       Object.assign(entry, fields, { phase });
       if (phase === 'spent') entry.settledAt ||= settledAt || Date.now();
+    }
+    function markReleased(id) {
+      if (entries[id] && entries[id].phase !== 'released') {
+        entries[id].phase = 'released';
+        changed = true;
+      }
     }
     for (const job of state.jobs.filter(item => item.external)) {
       const postId = `post:${job.key}`;
@@ -40,12 +49,12 @@ export function createFinancialGuard(store, registry, legacyCommitments = []) {
         const amount = job.status==='settled'&&job.disputeResolution?job.disputeResolution.workerAmount:['assigned','submitted','disputed','settled'].includes(job.status) ? job.price : job.budget;
         reconcile(postId, { agent:job.buyer, job:job.key, action:'post', amount },
           job.status === 'settled' ? 'spent' : 'reserved', timestamps.get(`settled:${job.key}`));
-      } else if (entries[postId] && ['refunded','skipped'].includes(job.status)) entries[postId].phase = 'released';
+      } else if (['refunded','skipped'].includes(job.status)) markReleased(postId);
       const swarmId = `swarm:${job.key}`;
       if (job.swarm && job.status !== 'refunded') {
         reconcile(swarmId, {agent:job.swarm.lead || job.worker,job:job.key,action:'offer-swarm',amount:job.swarm.fee},
           job.status === 'settled' ? 'spent' : 'reserved', timestamps.get(`settled:${job.key}`));
-      } else if (entries[swarmId] && job.status === 'refunded') entries[swarmId].phase = 'released';
+      } else if (job.status === 'refunded') markReleased(swarmId);
       const paymentId = `x402:${job.key}`;
       const payment = state.paymentReservations?.[job.key];
       if (job.payment) {
@@ -59,6 +68,7 @@ export function createFinancialGuard(store, registry, legacyCommitments = []) {
         if(!entries[paymentId])reconcile(paymentId,{agent:job.worker,job:job.key,action:'x402',amount},'reserved');
       }
     }
+    if (changed) store.save();
   }
 
   // A crash before a prepared intent was persisted cannot have issued usable
@@ -192,6 +202,6 @@ export function createFinancialGuard(store, registry, legacyCommitments = []) {
   const reservePayment=(job,amount)=>reserve(job.worker,{id:`x402:${job.key}`,job:job.key,action:'x402',amount,
     requestId:`x402_${job.key.slice(2)}`,fingerprint:`${job.key}:${amount}`,title:'Index dataset purchase'});
 
-  return {exclusive,reserve,reservePayment,release,spent,flag,bidFlags,decide,report,usage,
+  return {exclusive,reserve,reservePayment,release,spent,flag,bidFlags,decide,report,usage,reconcile:sync,
     incidents:()=>alerts.slice(-50).reverse(),pendingApprovals:()=>Object.values(approvals).filter(item=>item.status==='pending'&&item.expiresAt>Date.now()).length};
 }

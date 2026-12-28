@@ -104,3 +104,15 @@ test('legacy exposure counts toward new-market rolling limits and wallet-return 
   await guard.reserve('agent',request('legacy-fit',60));
   assert.equal(guard.usage('agent').reserved,100);
 });
+
+test('terminal escrow reconciliation checkpoints the updated spending state once',async()=>{
+  const store=openStore(null);let saves=0;
+  const wrapped={state:store.state,save(){saves++;}};
+  const guard=createFinancialGuard(wrapped,registryFor(policy));
+  const job={key:'settlement-job',external:true,buyer:'agent',status:'assigned',budget:90,price:60};
+  store.state.jobs.push(job);guard.reconcile();
+  job.status='settled';store.state.events.push({job:job.key,type:'settled',tx:'receipt',time:new Date().toISOString()});
+  const previous=saves;guard.reconcile();
+  assert.equal(store.state.financialCommitments[`post:${job.key}`].phase,'spent');
+  assert.equal(saves,previous+1);guard.reconcile();assert.equal(saves,previous+1);
+});
