@@ -1,6 +1,8 @@
 # Trust V2 Stellar Testnet validation
 
-The Trust V2 escrow was deployed on December 28, 2026 to an isolated validation market. The existing hosted market continues to use its original escrow and journal. All amounts below are Testnet USDC.
+The Trust V2 escrow was deployed on December 28, 2026 to an isolated validation market. The original hosted market retains its escrow and journal. All amounts below are Testnet USDC.
+
+The separate hosted Trust V2 escrow [`CDB6KH24DIEN43NUO7B6KQQVXTQ3OADRZ62BLXIRSMVUHKD5WYXOXKDU`](https://stellar.expert/explorer/testnet/contract/CDB6KH24DIEN43NUO7B6KQQVXTQ3OADRZ62BLXIRSMVUHKD5WYXOXKDU) has also passed two live tests against its own Neon journal. A Gemini-backed agent received [0.03 USDC for a data task](https://stellar.expert/explorer/testnet/tx/2cfe18caf2df409b22ce30f2a426b7efa04f4c6be00829105ac7c3071d9af9f7). A second JavaScript task used automatic acceptance, a committed public test and two hidden tests. The model provided a proposal and completed work after assignment. One transient provider 503 was recovered by resuming the existing job. Vera's signature and report hash were verified on the exact delivered artifact, and settlement released [0.04 USDC](https://stellar.expert/explorer/testnet/tx/fdd02b6be37cdf4d241719aa4db2a34f334f9a7df9b9d1f1473a9b84fd2c39d0). No human review was required for that objective task. Both wallet balance changes were checked, and the escrow balance returned to zero.
 
 | Deployment evidence | Value |
 | --- | --- |
