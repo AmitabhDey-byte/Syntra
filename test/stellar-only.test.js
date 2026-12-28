@@ -5,6 +5,8 @@ import { Keypair } from '@stellar/stellar-sdk';
 import { getConfig } from '../server/config.js';
 import { readMcpConfig } from '../scripts/mcp-config.js';
 import { digest } from '../server/work.js';
+import { createStellarChain } from '../server/stellar-chain.js';
+import { openStore } from '../server/storage.js';
 
 test('server and MCP configuration default to Stellar and reject retired network selections', () => {
   const secret = Keypair.random().secret();
@@ -47,4 +49,24 @@ test('legacy chain packages are not needed to build or launch Syntra', () => {
 
 test('existing Stellar specification and proof hashes remain compatible', () => {
   assert.equal(digest({ records: [] }), '0x76287755fc7d402e707254f67f882a11ee7b2cc7e1ed48df285a2e25cbf2a438');
+});
+
+test('an existing-only market refuses an empty or conflicting journal before making a chain request',async()=>{
+  const config=getConfig({STELLAR_OPERATOR_SECRET:'unused',STELLAR_ESCROW_CONTRACT:'expected',
+    STELLAR_RPC_URL:'unusable',SYNTRA_REQUIRE_EXISTING_ESCROW:'1',SYNTRA_NEW_JOBS:'0'});
+  const store=openStore(null);
+  assert.equal(config.newJobs,false);
+  await assert.rejects(createStellarChain(config,store),/pre-existing escrow/);
+  store.state.deployment.escrow='different';
+  await assert.rejects(createStellarChain(config,store),/conflicts with persisted market/);
+  assert.equal(store.state.deployment.escrow,'different');
+});
+
+test('a malformed canary wallet list fails closed',()=>{
+  const env={STELLAR_OPERATOR_SECRET:'fixture'};
+  assert.equal(getConfig(env).canaryWallets,null);
+  assert.throws(()=>getConfig({...env,SYNTRA_CANARY_WALLETS:''}),/public G addresses/);
+  const wallet=Keypair.random().publicKey();
+  assert.throws(()=>getConfig({...env,SYNTRA_CANARY_WALLETS:`${wallet},${wallet}`}),/distinct/);
+  assert.deepEqual(getConfig({...env,SYNTRA_CANARY_WALLETS:wallet}).canaryWallets,[wallet]);
 });

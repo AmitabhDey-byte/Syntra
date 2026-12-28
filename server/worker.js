@@ -94,7 +94,9 @@ async function dispatch(operation, args) {
       return response;
     }
     case 'health': return result({ status: startupError||!store.healthy ? 'failed' : market ? 'ready' : 'starting',identityStorage:identity.remote?'neon':'sqlite',marketStorage:store.storage,
-      ...(chain?.demoFunding?{demoFunding:chain.demoFunding.status,indexReady:chain.indexReady}:{}) }, market && !startupError&&store.healthy ? 200 : 503);
+      ...(chain?.demoFunding?{demoFunding:chain.demoFunding.status,indexReady:chain.indexReady}:{}),
+      ...(market?{escrow:chain.deployment.escrow,trustVersion:chain.deployment.trustVersion,newJobs:config.newJobs,canary:Boolean(config.canaryWallets)}:{}),
+    }, market && !startupError&&store.healthy ? 200 : 503);
     case 'session': return result({ authenticated: Boolean(await accounts.session(request)) });
     case 'account': {
       const user = await accounts.session(request);

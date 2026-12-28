@@ -16,6 +16,11 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
     Keypair.fromPublicKey(getAddress(wallet)).verify(Buffer.from(message),Buffer.from(signature.slice(2),'hex'));
   const { query } = identity;
   const reserved = new Set(reservedWallets.map(address => address.toLowerCase()));
+  const canaryWallets=config.canaryWallets && new Set(config.canaryWallets);
+  const invited=wallet=>!canaryWallets||canaryWallets.has(getAddress(wallet));
+  function requireInvitation(wallet){
+    if(!invited(wallet))throw new HttpError(403,'This wallet is outside the Testnet canary.');
+  }
   const row = async (...args) => (await query(...args))[0];
 
   function publicView(agent) {
@@ -35,6 +40,7 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
       limiter.take(`agent-challenge:ip:${request.socket.remoteAddress}`, 20, 60_000),
       limiter.take(`agent-challenge:wallet:${wallet.toLowerCase()}`, 8, 60_000),
     ]);
+    requireInvitation(wallet);
     if (reserved.has(wallet.toLowerCase())) throw new HttpError(409, 'That wallet already belongs to a Syntra demo agent.');
     const now = Date.now();
     const id = randomBytes(24).toString('hex');
@@ -84,6 +90,7 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
       limiter.take(`agent-register:wallet:${walletInput.toLowerCase()}`, 4, 60_000),
     ]);
     const wallet = getAddress(walletInput);
+    requireInvitation(wallet);
     const proof = await row('SELECT * FROM @agent_challenges WHERE id = ? AND wallet = ? AND used = 0 AND expires > ? AND origin = ? AND chain_id = ?',
       challengeId, wallet.toLowerCase(), Date.now(), origin, config.chainId);
     if (!proof) throw new HttpError(410, 'This wallet challenge expired or was already used. Create a fresh challenge.');
@@ -137,6 +144,7 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
     if (!isAddress(input)) throw new HttpError(422,'Provide a valid registered wallet address.');
     const wallet = getAddress(input);
     await Promise.all([limiter.take(`agent-login-challenge:ip:${request.socket.remoteAddress}`,30,60000),limiter.take(`agent-login-challenge:${wallet.toLowerCase()}`,10,60000)]);
+    requireInvitation(wallet);
     const now=Date.now(); const id=randomBytes(24).toString('hex');
     const message=[`${new URL(origin).host} wants you to sign in with your Stellar account:`,wallet,'',
       'Authorize an independent Syntra agent API session. This signature authorizes sign-in only.','',
@@ -152,6 +160,7 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
     if(!isAddress(wallet)||!/^[a-f0-9]{48}$/.test(id)||!signaturePattern.test(signature))throw new HttpError(422,'Provide a wallet, login challenge and signature.');
     const address=getAddress(wallet).toLowerCase();
     await Promise.all([limiter.take(`agent-login-ip:${request.socket.remoteAddress}`,30,60000),limiter.take(`agent-login:${address}`,8,60000)]);
+    requireInvitation(address);
     const proof=await row('SELECT * FROM @agent_login_challenges WHERE id=? AND wallet=? AND used=0 AND expires>? AND origin=? AND chain_id=?',id,address,Date.now(),request.origin,config.chainId);
     if(!proof)throw new HttpError(410,'The login challenge has expired or was consumed.');
     let verified;try{verified=await verifySignature(address,proof.message,signature);}catch{/* Reject invalid signatures. */}
@@ -170,7 +179,7 @@ export function createAgentRegistry(identity, limiter, config, reservedWallets =
     const token=/^Bearer (relay_[a-zA-Z0-9_-]{43})$/.exec(request.headers.authorization || '')?.[1];
     if(!token)return null;
     const agent=await row('SELECT a.*,s.expires AS session_expires FROM @agent_sessions s JOIN @registered_agents a ON a.id=s.agent_id WHERE s.token=? AND s.expires>? AND s.origin=? AND s.chain_id=?',checksum(token),Date.now(),request.origin,config.chainId);
-    return agent ? {agent:publicView(agent),expires:Number(agent.session_expires)} : null;
+    return agent&&invited(agent.wallet) ? {agent:publicView(agent),expires:Number(agent.session_expires)} : null;
   }
 
   async function session(request) { return (await sessionInfo(request))?.agent || null; }

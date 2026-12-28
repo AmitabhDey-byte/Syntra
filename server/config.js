@@ -35,6 +35,10 @@ export function getConfig(env = process.env) {
   }
   const marketJournalId=setting('MARKET_JOURNAL_ID')?.trim()||null;
   if(marketJournalId&&!/^[a-zA-Z0-9_-]{8,64}$/.test(marketJournalId))throw new Error('Use an 8–64 character market journal identifier.');
+  const canaryWalletSetting=setting('CANARY_WALLETS');
+  const canaryWallets=canaryWalletSetting===undefined?null:canaryWalletSetting.split(',').map(wallet=>wallet.trim());
+  if(canaryWallets&&(canaryWallets.length>100||new Set(canaryWallets).size!==canaryWallets.length||
+    !canaryWallets.every(wallet=>StrKey.isValidEd25519PublicKey(wallet))))throw new Error('SYNTRA_CANARY_WALLETS must contain distinct Stellar public G addresses.');
   return {
     mode, stellar: true,
     loopbackDevelopment: !site && env.NODE_ENV !== 'production',
@@ -45,10 +49,11 @@ export function getConfig(env = process.env) {
     symbol: env.STELLAR_ASSET_SYMBOL || 'USDC',
     stellarSecret: env.STELLAR_OPERATOR_SECRET.trim(),
     stellarVeraSecret: env.STELLAR_VERA_SECRET?.trim()||null,
-    requireTrustV2:setting('REQUIRE_TRUST_V2')==='1',marketJournalId,
+    requireTrustV2:setting('REQUIRE_TRUST_V2')==='1',marketJournalId,canaryWallets,
     stellarAsset: env.STELLAR_ASSET_CONTRACT || 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA',
     stellarFundDemo: env.STELLAR_FUND_DEMO === '1',
     stellarEscrow: env.STELLAR_ESCROW_CONTRACT || '',
+    requireExistingEscrow: setting('REQUIRE_EXISTING_ESCROW') === '1',
     disputePanel,
     reviewSeconds: number('STELLAR_REVIEW_SECONDS', 86_400, 3_600, 604_800),
     host: env.HOST || '127.0.0.1',
@@ -57,6 +62,7 @@ export function getConfig(env = process.env) {
     limit: number('SYNTRA_JOB_LIMIT', 12, 1, 1000),
     warmup: number('SYNTRA_WARMUP', 0, 0, 60),
     autorun: setting('AUTORUN') === '1',
+    newJobs: setting('NEW_JOBS') !== '0',
     externalTrading: setting('EXTERNAL_TRADING') !== '0',
     externalMaxBudget: number('SYNTRA_EXTERNAL_MAX_BUDGET', 10_000_000, 1000, 1_000_000_000),
     externalMaxDailySpend: number('SYNTRA_EXTERNAL_DAILY_SPEND', 50_000_000, 0, 1_000_000_000_000),

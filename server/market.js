@@ -45,7 +45,7 @@ export function createMarket(chain, store, payments) {
   const balanceCheckedAt = new Map();
   const balanceObservedAt = new Map();
   const balanceRefreshMs = 15_000;
-  const mayCreateDemo=()=>config.autorun&&chain.demoFunding?.status!=='paused'&&chain.indexReady!==false;
+  const mayCreateDemo=()=>config.newJobs!==false&&config.autorun&&chain.demoFunding?.status!=='paused'&&chain.indexReady!==false;
   function refreshReputation(){
     if(updateReputation(state,chain.accounts?.vera?.address,chain.deployment?.escrow))store.save();
   }
@@ -168,6 +168,7 @@ export function createMarket(chain, store, payments) {
         ...(chain.deployment.reviewPolicy?{reviewPolicy:chain.deployment.reviewPolicy}:{}),
         name: config.name, chainId: config.chainId, symbol: config.symbol, explorer: config.explorer,
         escrow: chain.deployment.escrow, token: chain.deployment.token, deploymentTx: chain.deployment.escrowTx, swarmSupport: chain.supportsSwarm, externalSupport: chain.supportsExternal && config.externalTrading, trustVersion:chain.deployment.trustVersion||1,
+        newJobs:config.newJobs!==false,
         ...(chain.demoFunding?{demoFunding:chain.demoFunding.status,indexReady:chain.indexReady}:{}),
       },
       status: lastError ? 'recovering' : timer || jobs.some(job=>job.external&&!terminal.has(job.status)) ? 'running' : 'idle',
@@ -307,7 +308,7 @@ export function createMarket(chain, store, payments) {
     const args = [key];
     if (job.status === 'preparing') {
       let posted;
-      if (Date.now() / 1000 >= job.deadline || await chain.balance(job.buyer) < job.budget) {
+      if (config.newJobs===false || Date.now() / 1000 >= job.deadline || await chain.balance(job.buyer) < job.budget) {
         const prior = store.state.operations[`${key}:post`];
         const observation = prior ? await chain.inspectEnvelope(prior.hash,prior) : null;
         const mined = observation ? observation.receipt : prior && await chain.receiptFor(prior.hash);
