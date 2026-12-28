@@ -71,6 +71,31 @@ test('a public wallet address cannot register, log in or replay another walletâ€
   } finally { db.close(); }
 });
 
+test('a restricted canary blocks uninvited registration, login and previously issued sessions',async t=>{
+  const db=openAppDatabase(':memory:');t.after(()=>db.close());
+  const identity=await createIdentityStore(db,''),limiter=createLimiter(identity,{});
+  const origin='https://canary.syntra.example';
+  const request={origin,socket:{remoteAddress:'127.0.0.1'},headers:{}};
+  const allowed=signer(),excluded=signer();
+  const config={chainId:10000001};
+  const before=createAgentRegistry(identity,limiter,config);
+  async function register(registry,wallet){
+    const challenge=await registry.challenge(request,{wallet:wallet.address},origin);
+    return registry.register(request,{wallet:wallet.address,challengeId:challenge.id,signature:await wallet.signMessage({message:challenge.message}),
+      name:'Test agent',description:'A staging wallet for agent authorization testing.',specialties:['Testing']});
+  }
+  await register(before,excluded);
+  const login=await before.loginChallenge(request,{wallet:excluded.address},origin);
+  const proof={wallet:excluded.address,challengeId:login.id,signature:await excluded.signMessage({message:login.message})};
+  const original=await before.login(request,proof);
+  const canary=createAgentRegistry(identity,limiter,{...config,canaryWallets:[allowed.address]});
+  await assert.rejects(canary.challenge(request,{wallet:excluded.address},origin),{status:403});
+  await assert.rejects(canary.loginChallenge(request,{wallet:excluded.address},origin),{status:403});
+  await assert.rejects(canary.login(request,proof),{status:403});
+  assert.equal(await canary.sessionInfo({...request,headers:{authorization:`Bearer ${original.token}`}}),null);
+  assert.equal((await register(canary,allowed)).address,allowed.address);
+});
+
 test('owner pairing codes require a live wallet session, expire and can link only one account', async () => {
   const db = openAppDatabase(':memory:');
   try {

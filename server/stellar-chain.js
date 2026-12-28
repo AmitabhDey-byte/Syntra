@@ -57,11 +57,15 @@ export function stellarAccounts(secret,veraSecret) {
 }
 
 export async function createStellarChain(config, store, { deploymentOnly = false } = {}) {
+  const {deployment}=store.state;
+  if (config.requireExistingEscrow && !deployment.escrow) {
+    throw new Error('This service requires a pre-existing escrow in its authoritative market journal.');
+  }
+  if(config.stellarEscrow && deployment.escrow && config.stellarEscrow!==deployment.escrow)throw new Error('Configured Stellar escrow conflicts with persisted market.');
   const server = new rpc.Server(config.rpc);
   const network = await server.getNetwork();
   if (network.passphrase !== passphrase) throw new Error('Configured Stellar RPC does not serve Testnet.');
   const accounts = stellarAccounts(config.stellarSecret,config.stellarVeraSecret);
-  const {deployment}=store.state;
   if (deployment.operator && deployment.operator !== accounts.operator.address) throw new Error('Saved Stellar state belongs to a different operator.');
   if (deployment.token && deployment.token !== config.stellarAsset) throw new Error('Saved Stellar market has a different settlement asset.');
   deployment.operator = accounts.operator.address;
@@ -133,7 +137,6 @@ export async function createStellarChain(config, store, { deploymentOnly = false
       }
     }
   }
-  if(config.stellarEscrow && deployment.escrow && config.stellarEscrow!==deployment.escrow)throw new Error('Configured Stellar escrow conflicts with persisted market.');
   if(config.marketJournalId&&config.stellarEscrow&&!deployment.escrow)throw new Error('A new named market journal must bootstrap its own escrow. Retain the original journal for an existing configured contract.');
   if(config.stellarEscrow)deployment.escrow=config.stellarEscrow;
   if(!deployment.escrow){

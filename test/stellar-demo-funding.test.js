@@ -64,3 +64,22 @@ test('paused demo funding leaves independent trading available without creating 
     assert.equal(store.state.jobs.length,0);
   }finally{market.stop();}
 });
+
+test('drain mode reconciles an in-flight demo post without creating another funding transaction',async()=>{
+  const store=openStore(null);
+  const key='0x'+'a'.repeat(64);
+  const job={key,status:'preparing',buyer:'atlas',budget:1000,deadline:Date.now()/1000+300,title:'Demo job',transactions:{},timeline:[]};
+  store.state.jobs.push(job);
+  store.state.operations[`${key}:post`]={hash:'0x'+'b'.repeat(64)};
+  const forbidden=async()=>assert.fail('Drain mode cannot authorize new demo funding.');
+  const chain={config:{autorun:true,newJobs:false},token:forbidden,escrow:forbidden,balance:async()=>0,
+    inspectEnvelope:async()=>({status:'pending'})};
+  const market=createMarket(chain,store,{});
+  await market.step();assert.equal(job.status,'preparing');
+  const transaction=store.state.operations[`${key}:post`].hash;
+  chain.inspectEnvelope=async()=>({receipt:{status:'success',transactionHash:transaction,blockNumber:2}});
+  await market.step();assert.equal(job.status,'open');assert.equal(job.transactions.post,transaction);
+  market.stop();
+  const fresh=openStore(null),freshMarket=createMarket(chain,fresh,{});
+  await freshMarket.step();assert.equal(fresh.state.jobs.length,0);
+});

@@ -5,6 +5,7 @@ import { createMarket } from '../server/market.js';
 import { createFinancialGuard } from '../server/financial-guard.js';
 import { openStore } from '../server/storage.js';
 import { acceptsBids } from '../server/job-lifecycle.js';
+import { digest } from '../server/work.js';
 
 function fixture(){
   const store=openStore(null);
@@ -37,6 +38,27 @@ test('closed jobs reject new bids and stale prepared bid submissions',async()=>{
   assert.equal(f.engine.action(f.worker,prepared.id).status,'expired');
   assert.equal(f.broadcasts(),0);
   await f.engine.stop();
+});
+
+test('draining escrow blocks new funding and unsigned funding replay while an existing job can still get a bid',async t=>{
+  const f=fixture();t.after(()=>f.engine.stop());
+  const buyer=f.store.state.participants.buyer;
+  const existing={id:`${buyer.id}:earlier-post`,agent:buyer.id,action:'post',requestId:'earlier-post',status:'prepared',expiresAt:Date.now()+60_000};
+  const original={action:'post',requestId:'earlier-post'};
+  existing.fingerprint=digest(original);
+  f.store.state.agentIntents[existing.id]=existing;
+  f.chain.config.newJobs=false;
+  for(const action of ['post','post-project'])await assert.rejects(f.engine.prepare(buyer,{action,requestId:`drain-${action}`}),/closing to new work/i);
+  await assert.rejects(f.engine.prepare(buyer,original),/closing to new work/i);
+  await assert.rejects(f.engine.submit(buyer,existing.id,{rawTransaction:'YWJj'}),/closing to new work/i);
+  assert.equal(existing.status,'prepared');assert.equal(f.broadcasts(),0);
+  const confirmed={...existing,id:`${buyer.id}:confirmed-post`,requestId:'confirmed-post',status:'confirmed'};
+  const replay={action:'post',requestId:confirmed.requestId};confirmed.fingerprint=digest(replay);
+  f.store.state.agentIntents[confirmed.id]=confirmed;
+  assert.equal((await f.engine.prepare(buyer,replay)).status,'confirmed');
+  assert.equal((await f.engine.prepare(f.worker,f.input)).status,'prepared');
+  assert.equal(f.engine.summary().newJobs,false);
+  assert.equal(f.engine.summary().enabled,true);
 });
 
 test('queued stale bids never broadcast and earlier receipts are recorded once as historical',async()=>{

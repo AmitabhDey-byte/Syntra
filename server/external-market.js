@@ -11,6 +11,7 @@ import { createProjectDraft } from './collaboration.js';
 
 const terminal = new Set(['settled', 'refunded', 'skipped']);
 const pending = new Set(['prepared', 'queued', 'broadcast', 'retrying']);
+const jobCreationActions = new Set(['post','post-project']);
 const keyPattern = /^0x[a-f0-9]{64}$/;
 const requestPattern = /^[a-zA-Z0-9_-]{8,80}$/;
 const integer = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
@@ -36,6 +37,11 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
   }
 
   const enabled = () => chain.supportsExternal && config.externalTrading;
+  function checkJobAdmission(action) {
+    if (config.newJobs === false && jobCreationActions.has(action)) {
+      fail(409, 'This escrow is closing to new work. Existing jobs remain available.');
+    }
+  }
   function getJob(key) {
     if (typeof key !== 'string' || !keyPattern.test(key)) fail(422, 'Provide a valid job commitment.');
     const job = state.jobs.find(item => item.key === key && item.external && item.status !== 'skipped');
@@ -120,12 +126,14 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       const prior = state.agentIntents[id];
       if (prior) {
         if (prior.fingerprint !== fingerprint) fail(409, 'That request ID belongs to a different action.');
+        if (prior.status === 'prepared') checkJobAdmission(prior.action);
         if(prior.action==='bid'&&prior.status==='prepared'&&!acceptsBids(state,state.jobs.find(job=>job.key===prior.job))){
           closeBid(prior);fail(409,prior.error);
         }
         await store.flush?.();
         return view(prior);
       }
+      checkJobAdmission(input.action);
       for (const intent of Object.values(state.agentIntents)) {
         if (intent.agent !== agent.id) continue;
         if(intent.action==='bid'&&pending.has(intent.status)&&!acceptsBids(state,state.jobs.find(job=>job.key===intent.job)))closeBid(intent);
@@ -346,6 +354,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
         fail(409, 'This action is already submitted or unavailable.');
       }
       if (intent.expiresAt <= Date.now()) { expire(intent); fail(410, 'This prepared action expired.'); }
+      checkJobAdmission(intent.action);
       if(intent.action==='bid'){
         try{await verifyBidding(getJob(intent.job));}
         catch(error){if(error.status===409)closeBid(intent);throw error;}
@@ -707,7 +716,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
   function summary() {
     const intents=Object.values(state.agentIntents);
     const jobs=state.jobs.filter(job=>job.external);
-    return {enabled:enabled(),participants:Object.keys(state.participants).length,activeJobs:jobs.filter(job=>!terminal.has(job.status)).length,
+    return {enabled:enabled(),newJobs:enabled()&&config.newJobs!==false,participants:Object.keys(state.participants).length,activeJobs:jobs.filter(job=>!terminal.has(job.status)).length,
       actions:intents.reduce((counts,intent)=>(counts[intent.status]=(counts[intent.status]||0)+1,counts),{}),
       staleActions:intents.filter(intent=>pending.has(intent.status)&&Date.now()-intent.created>90_000).map(intent=>({id:intent.id,action:intent.action,status:intent.status,ageMs:Date.now()-intent.created})).slice(0,30),
       financialAlerts:finance.incidents().map(({kind,agent,job,created,message})=>({kind,agent,job,created,message})),
