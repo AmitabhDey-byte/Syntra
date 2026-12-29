@@ -61,6 +61,16 @@ test('NVIDIA preparation excludes unassigned work, unsupported roles and attache
   assert.equal(planner.requests.length, 1);
 });
 
+test('lead plans select distinct valid cases from surplus model examples',()=>{
+  const hidden=[job.spec.acceptanceCriteria[0],check('double.js','double',1,2),check('double.js','double',1,2),
+    check('double.js','double',0,0),check('square.js','square',0,0),check('square.js','square',5,25),check('square.js','square',-5,25)];
+  const plan=createLeadProjectPlan(job,{accept:true,hidden},180_000);
+  assert.ok(plan);
+  const cases=plan.milestones[0].inputs.hiddenAcceptanceCriteria;
+  assert.equal(cases.length,2);
+  assert.deepEqual(cases.map(item=>item.args),[[1],[0]]);
+});
+
 test('NVIDIA accepts a completed specialist response and drops truncated or credential-bearing output', async () => {
   const content = JSON.stringify({ accept: true, output: { files: { 'double.js': 'function double(n) { return n * 2; }' } } });
   const delivery = { ...job, parentJob: job.key };

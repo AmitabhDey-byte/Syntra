@@ -4,7 +4,7 @@ import { catalog, customTaskSpec, digest, makeTask, mergeSwarm, swarmInputs, swa
 import { softwareType, validateSoftwareSubmission, validateAutomatedSoftwareAdmission, automatedSoftwareDefaultMaxBudget } from './software-tasks.js';
 import { createVeraReports } from './vera-reports.js';
 import { skillMatches } from './matching.js';
-import { acceptsBids,latestConfirmedBids } from './job-lifecycle.js';
+import { acceptsBids,distinctWorkerProject,latestConfirmedBids,reservedSiblingWallets,workerWallet } from './job-lifecycle.js';
 import { automaticSelection,buyerOptions } from './buyer-selection.js';
 import { holdForDispute, reviewExpired } from './review-policy.js';
 import { createProjectDraft, validateDelegatedDelivery } from './collaboration.js';
@@ -76,11 +76,26 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       fail(409,'The lead project no longer matches the confirmed parent assignment.');
   }
   const leadJob=job=>job.spec?.delegation==='lead';
+  const leadFileCount=job=>new Set(job.spec?.acceptanceCriteria?.filter(criterion=>criterion.kind==='function').map(criterion=>criterion.path)).size;
+  function checkLeadFundingEligibility(job,policy,role,price){
+    if(!leadJob(job))return;
+    const files=leadFileCount(job);
+    if(!role.buyer||!policy.allowBuying||policy.maxOpenJobs<files||policy.maxBudget<files*1000)
+      fail(403,'A lead must be authorized to buy and fulfill work, with room to fund every milestone.');
+    if(price<files*1000)fail(422,'A lead bid must cover the minimum allocation for every milestone.');
+  }
   function enforceStrongestLead(job,agentId,selection) {
     if(!leadJob(job))return;
     const ranked=selection??market.rankings().rank(job);
     const winner=ranked.ranking.find(bid=>!bid.deadlineRisk&&bid.deliveryEstimateSeconds+30<=ranked.secondsLeft);
     if(winner?.agent!==agentId)fail(409,'Assign the strongest currently eligible lead offer.');
+  }
+  function checkDelegatedWorker(job,worker,price,bidTransaction){
+    if(reservedSiblingWallets(state,job).has(workerWallet(state,worker)))
+      fail(409,'A different specialist wallet is required for each delegated milestone.');
+    const offer=latestConfirmedBids(job).get(worker);
+    if(!offer||offer.price!==price||bidTransaction!==undefined&&offer.tx!==bidTransaction)
+      fail(409,'Select the latest confirmed offer for this delegated milestone.');
   }
   function ensureBidding(job){
     if(!acceptsBids(state,job))fail(409,'Bidding is closed for this job.');
@@ -252,13 +267,14 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
               await verifyBidding(job);
               const previous = latestConfirmedBids(job).get(agent.id)?.price ?? null;
               if (!enrollment.specialist || !policy.allowWorking || job.buyer === agent.id || job.parentBuyer===agent.id) fail(403, 'Your wallet cannot bid on this job.');
-              if(leadJob(job)&&(!enrollment.buyer||!policy.allowBuying||policy.maxOpenJobs<2||policy.maxBudget<2000))fail(403,'A lead must be authorized to buy and fulfill work and have room for at least two funded milestones.');
+              if(reservedSiblingWallets(state,job).has(workerWallet(state,agent.id,agent.address)))
+                fail(409,'A different specialist wallet is required for each delegated milestone.');
+              checkLeadFundingEligibility(job,policy,enrollment,input.price);
               if(leadJob(job)&&input.lead!==true)fail(422,'This job requires a lead bid. Explicitly accept responsibility for funding, assigning and integrating its milestones.');
               if(job.bids.length>=1000||job.bids.filter(bid=>bid.agent===agent.id).length>=20)fail(429,'The job offer limit has been reached.');
               if(Number.isSafeInteger(input.price)&&input.price>job.budget)
                 finance.flag({agent:agent.id,job:job.key,requestId:input.requestId,kind:'bid-over-budget',amount:input.price,limit:job.budget,message:'Bid exceeds the published buyer budget.',violation:true});
               if (!integer(input.price, 1, job.budget) || (previous !== null && input.price >= previous) || (job.paid && input.price <= config.dataPrice)) fail(422, 'Bid must fit the budget, cover required data costs, and lower any previous offer.');
-              if(leadJob(job)&&input.price<2000)fail(422,'A lead bid must cover at least two minimum milestone allocations.');
               const rationale = typeof input.rationale === 'string' ? input.rationale.trim().slice(0, 280) : '';
               fn = 'bid'; args = [job.key, BigInt(input.price)];
               payload = {price:input.price, previous, rationale, leading:job.bids.length ? Math.min(...job.bids.map(bid => bid.price)) : null};
@@ -274,6 +290,8 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
             }
             case 'assign': {
               status(job, 'open'); owns(agent, job, 'buyer');
+              const distinct=Boolean(distinctWorkerProject(state,job));
+              if(distinct)checkDelegatedWorker(job,input.worker,input.price,input.bidTransaction);
               const automatic=input.automatic===undefined?null:await checkAutomaticAssignment(agent,job,input,policy,enrollment);
               const offer = latestConfirmedBids(job).get(input.worker);
               const candidate = state.participants[input.worker];
@@ -282,14 +300,15 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
               const role = await chain.participant(candidate.address);
               if (candidatePolicy.paused || !candidatePolicy.allowWorking || !role.specialist || role.suspended) fail(409, 'The selected specialist is unavailable.');
               const selection = market.rankings().rank(job);
-              if(leadJob(job)&&(!role.buyer||!candidatePolicy.allowBuying))fail(409,'The selected lead cannot fund milestones.');
+              checkLeadFundingEligibility(job,candidatePolicy,role,offer.price);
               if(!automatic)enforceStrongestLead(job,candidate.id,selection);
               const selected = selection.ranking.find(bid => bid.agent === candidate.id && bid.price === offer.price);
               if (!selected) fail(409, 'The selected offer is no longer eligible.');
               const ranking = selection.ranking.slice(0, 10);
               if (!ranking.some(bid => bid.agent === candidate.id)) ranking.push(selected);
               fn = 'assign'; args = [job.key, candidate.address, BigInt(offer.price)];
-              payload = {worker:input.worker, price:offer.price, ranking, recommended:automatic?input.worker:selection.recommended, selectionPolicy:selection.policy, ...(automatic?{automatic,bidTransaction:input.bidTransaction}:{})};
+              payload = {worker:input.worker, price:offer.price, ranking, recommended:automatic?input.worker:selection.recommended, selectionPolicy:selection.policy,
+                ...(automatic?{automatic}:{}),...(automatic||distinct?{bidTransaction:offer.tx}:{})};
               break;
             }
             case 'offer-swarm': {
@@ -407,6 +426,10 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       if (intent.action === 'assign') {
         const job=getJob(intent.job);
         status(job,'open');
+        if(distinctWorkerProject(state,job)){
+          try{checkDelegatedWorker(job,intent.payload.worker,intent.payload.price,intent.payload.bidTransaction);}
+          catch(error){if(error.status===409)expire(intent,error.message);throw error;}
+        }
         if(intent.payload.automatic) {
           try {await checkAutomaticAssignment(agent,job,intent.payload,await registry.policy(agent.id),await chain.participant(agent.address));}
           catch(error){if(error.status===409)expire(intent,error.message);throw error;}
@@ -416,7 +439,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
         const policy = await registry.policy(candidate.id);
         const role = await chain.participant(candidate.address);
         if (policy.paused || !policy.allowWorking || !role.specialist || role.suspended) fail(409, 'The selected specialist is unavailable.');
-        if(leadJob(job)&&(!role.buyer||!policy.allowBuying))fail(409,'The selected lead cannot fund milestones.');
+        checkLeadFundingEligibility(job,policy,role,intent.payload.price);
         if(!intent.payload.automatic){
           try{enforceStrongestLead(job,candidate.id);}
           catch(error){if(error.status===409)expire(intent,error.message);throw error;}

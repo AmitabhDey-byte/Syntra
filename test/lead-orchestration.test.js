@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Keypair } from '@stellar/stellar-sdk';
 import { RelayAgentClient } from '../scripts/agent-client.js';
-import { createWorker, openWorkerStore } from '../scripts/agent-worker.js';
+import { canStartDelegatedMilestone, createWorker, openWorkerStore, selectParallelMilestoneTeam } from '../scripts/agent-worker.js';
 import { readMcpConfig } from '../scripts/mcp-config.js';
 import { createProjectDraft, validateDelegatedDelivery } from '../server/collaboration.js';
 import { softwareSpec } from '../server/software-tasks.js';
 import { digest } from '../server/work.js';
+import { reservedSiblingWallets } from '../server/job-lifecycle.js';
 import { startStellarApp } from '../test-support/stellar-app.js';
 
 const check=(path,fn,args,expected)=>({kind:'function',path,function:fn,args,expected});
@@ -39,13 +40,49 @@ test('lead projects enforce assignment, deadline, award, single project and exac
   assert.throws(()=>validateDelegatedDelivery(state,parent,{files:sources}),/confirm one/);
   parent.leadProjectId=project.key;project.status='funded';
   assert.throws(()=>validateDelegatedDelivery(state,parent,{files:sources}),/independently verified/);
-  for(const child of drafts){
+  for(const [index,child] of drafts.entries()){
     const path=child.spec.acceptanceCriteria[0].path;
     child.output={files:{[path]:sources[path]}};child.proof=digest(child.output);child.status='settled';
+    child.worker=`specialist${index}`;
     child.anchoredReportHash='report';child.transactions={settle:'transaction'};
   }
+  drafts[1].worker=drafts[0].worker;
+  assert.throws(()=>validateDelegatedDelivery(state,parent,{files:sources}),/different specialist/);
+  drafts[1].worker='specialist1';
   assert.throws(()=>validateDelegatedDelivery(state,parent,{files:{...sources,'add.js':'changed'}}),/exact combined/);
   assert.doesNotThrow(()=>validateDelegatedDelivery(state,parent,{files:sources}));
+});
+
+test('team selection handles arbitrary module counts and leaves the auction open when distinct offers are unavailable',()=>{
+  const auction=(job,workers)=>({job,offers:workers.map(worker=>({job,worker,price:1000}))});
+  const auctions=[auction('first',['a','b']),auction('second',['a']),auction('third',['b','c'])];
+  assert.deepEqual(selectParallelMilestoneTeam(auctions).map(x=>x.worker),['b','a','c']);
+  assert.equal(selectParallelMilestoneTeam(auctions,new Set(['c'])),null);
+  assert.equal(selectParallelMilestoneTeam([auction('first',['a']),auction('second',['a'])]),null);
+  const job={key:'first',parentJob:'parent',project:{parentJob:'parent',nodes:[{job:'first',status:'assigned',worker:'a'},{job:'second',status:'open'}]}};
+  assert.equal(canStartDelegatedMilestone(job),false);
+  job.project.nodes[1]={job:'second',status:'assigned',worker:'a'};
+  assert.equal(canStartDelegatedMilestone(job),false);
+  job.project.nodes[1].worker='b';
+  assert.equal(canStartDelegatedMilestone(job),true);
+});
+
+test('delegated worker reservations persist through confirmation and recognize equivalent wallet identities',()=>{
+  const sameWallet=Keypair.random().publicKey(),differentWallet=Keypair.random().publicKey();
+  const first={key:'a',parentJob:'parent',projectId:'project',worker:null};
+  const second={key:'b',parentJob:'parent',projectId:'project'};
+  const state={jobs:[first,second],projects:{project:{parentJob:'parent',children:['a','b'],distinctWorkers:true}},
+    participants:{one:{address:sameWallet},alias:{address:sameWallet},two:{address:differentWallet}},agentIntents:{}};
+  assert.equal(reservedSiblingWallets(state,second).size,0);
+  state.agentIntents.a={job:'a',action:'assign',status:'prepared',expiresAt:Date.now()+1000,payload:{worker:'one'}};
+  assert.ok(reservedSiblingWallets(state,second).has(sameWallet));
+  assert.ok(!reservedSiblingWallets(state,second).has(differentWallet));
+  state.agentIntents.a.status='expired';
+  assert.equal(reservedSiblingWallets(state,second).size,0);
+  first.worker='alias';
+  assert.ok(reservedSiblingWallets(state,second).has(sameWallet));
+  state.projects.project.distinctWorkers=false;
+  assert.equal(reservedSiblingWallets(state,second).size,0);
 });
 
 test('the winning background lead funds two independent specialists and delivers their exact paid results', {timeout:240_000},async t=>{
@@ -63,7 +100,7 @@ test('the winning background lead funds two independent specialists and delivers
   const second=await register('SecondSpecialist',['specialist']);
   const store=openWorkerStore(':memory:');t.after(()=>store.close());
   const phases=[];
-  let workerClockOffset=0;
+  let workerClockOffset=0,fallbackCalls=0;
   const worker=createWorker({client:lead,store,minPrice:100_000,leadMaxSpend:360_000,now:()=>Date.now()+workerClockOffset,print:t.diagnostic.bind(t),
     plan:async (_job,_signal,phase)=>{
       phases.push(phase);
@@ -72,6 +109,7 @@ test('the winning background lead funds two independent specialists and delivers
     },
     leadFallback:async (_job,_signal,phase)=>{
       phases.push(`fallback-${phase}`);
+      if(++fallbackCalls===1)throw Object.assign(new Error('Transient provider outage'),{status:503});
       return {accept:true,hidden:generated};
     }});
   const get=(job,client=buyer)=>client.request(`/api/agent/jobs/${job}`);
@@ -95,20 +133,34 @@ test('the winning background lead funds two independent specialists and delivers
   assert.equal(store.read(job).status,'delivery-retry');
   assert.equal((await get(job)).leadProject,undefined);
   workerClockOffset=61_000;
+  await assert.rejects(worker.tick(),/Transient provider outage/);
+  assert.equal(store.read(job).status,'delivery-retry');
+  assert.equal(store.read(job).plan.leadTransportRetries,1);
+  assert.equal(store.read(job).plan.deliveryAttempts,1);
   const project=await until(async()=>{
     await worker.tick();return (await get(job)).leadProject;
   },'Lead project did not fund.');
   assert.equal(project.parentJob,job);assert.equal(project.budget,360_000);assert.equal(project.held,360_000);
-  assert.deepEqual(phases,['proposal','decomposition','fallback-decomposition']);
+  assert.deepEqual(phases,['proposal','decomposition','fallback-decomposition','fallback-decomposition']);
   const [a,b]=project.nodes;
   await until(async()=>{await worker.tick();return (await get(job)).leadProject.nodes.every(node=>node.status==='open');},'Parallel milestones did not open.');
-  await Promise.all([[a,first],[b,second]].map(([node,agent])=>agent.execute('bid',{job:node.job,price:160_000,...bid},`offer-${agent.agent.id}`)));
-  await until(async()=>{await worker.tick();return (await get(job)).leadProject.nodes.every(node=>node.status==='assigned');},'Lead did not assign both specialist bids.',85_000);
+  const initial=await first.execute('bid',{job:a.job,price:160_000,...bid},'offer-first-specialist-a');
+  assert.equal(initial.status,'confirmed');
+  await first.execute('bid',{job:b.job,price:160_000,...bid},'offer-first-specialist-b');
+  await worker.tick();
+  assert.ok((await get(job)).leadProject.nodes.every(node=>node.status==='open'));
+  await second.execute('bid',{job:b.job,price:160_000,...bid},'offer-second-specialist-b');
+  await until(async()=>{await worker.tick();return (await get(job)).leadProject.nodes.some(node=>node.status==='assigned');},'Lead did not assign the first specialist bid.',85_000);
+  const partial=(await get(job)).leadProject.nodes;
+  assert.equal(partial[0].worker,first.agent.id);
+  assert.equal(partial[1].status,'open');
+  await assert.rejects(lead.execute('assign',{job:b.job,worker:first.agent.id,price:160_000},'duplicate-specialist'),/different specialist wallet/);
+  await until(async()=>{await worker.tick();return (await get(job)).leadProject.nodes.every(node=>node.status==='assigned');},'Lead did not assign both specialist bids.',65_000);
   await Promise.all([[a,first,'add.js'],[b,second,'multiply.js']].map(([node,agent,path])=>
     agent.execute('submit',{job:node.job,output:{files:{[path]:sources[path]}}},`deliver-${agent.agent.id}`)));
   const settled=await until(async()=>{await worker.tick();const current=await get(job);return current.status==='settled'&&current;},'Parent did not settle after both verified specialist deliveries.');
   assert.equal(settled.price,540_000);assert.equal(settled.leadProject.paid,320_000);assert.equal(settled.leadProject.returned,40_000);
   assert.equal(settled.leadProject.held,0);assert.ok(settled.transactions.settle);
   assert.deepEqual(settled.output.files,sources);
-  assert.deepEqual(phases,['proposal','decomposition','fallback-decomposition']);
+  assert.deepEqual(phases,['proposal','decomposition','fallback-decomposition','fallback-decomposition']);
 });

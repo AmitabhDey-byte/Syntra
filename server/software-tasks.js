@@ -10,6 +10,10 @@ export const softwareKinds = ['development','bug-fix','code-review','testing','d
 export const softwareLanguages = ['python','javascript','typescript','mixed'];
 export const softwareCategory = 'Software development';
 export const automatedSoftwareDefaultMaxBudget = 1_000_000;
+export const leadSoftwareMaxFiles = 8;
+const maxVerifierBatch = 8;
+const maxLeadChecks = leadSoftwareMaxFiles * 3;
+const guestTimeoutMs = 20_000;
 const maxArtifactBytes=96*1024;
 const root=fileURLToPath(new URL('../',import.meta.url));
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
@@ -92,20 +96,25 @@ export function softwareSpec(input) {
   const acceptanceCriteria=normalizeCriteria(input.acceptanceCriteria,'acceptance criteria');
   const hiddenAcceptanceCriteria=input.hiddenAcceptanceCriteria===undefined?[]:normalizeCriteria(input.hiddenAcceptanceCriteria,'hidden acceptance criteria',acceptanceCriteria.length+1);
   const all=[...acceptanceCriteria,...hiddenAcceptanceCriteria];
-  if(all.length>20)throw new Error('Provide no more than twenty acceptance criteria in total.');
-  for(const criterion of all.filter(item=>item.kind==='function')){
+  const isLead=input.delegation==='lead';
+  if(all.length>(isLead?maxLeadChecks:20))throw new Error(isLead?'Provide at most 24 checks for a lead job.':'Provide no more than twenty acceptance criteria in total.');
+  const executable=all.filter(item=>item.kind==='function');
+  for(const criterion of executable){
     if(input.language!=='mixed'&&criterion.language!==input.language&&!(input.language==='typescript'&&criterion.language==='javascript'))throw new Error('Function checks must reference a source file in the selected language.');
   }
-  if(all.filter(item=>item.kind==='function').length>8) throw new Error('Provide at most eight executable checks.');
+  if(!isLead&&executable.length>maxVerifierBatch) throw new Error('Provide at most eight executable checks.');
   if(!all.some(item=>item.kind!=='manual')) throw new Error('Provide at least one automated criterion.');
   const acceptanceMode=input.acceptanceMode??'manual';
   if(!['manual','automated'].includes(acceptanceMode))throw new Error('Choose manual or automated acceptance.');
   if(acceptanceMode==='manual'&&!acceptanceCriteria.some(item=>item.kind==='manual'))
     throw new Error('Software jobs require at least one visible manual review criterion before escrow can be released.');
   const sourceFiles=files(input.sourceFiles ?? {},true);
+  const testedFiles=new Set(acceptanceCriteria.filter(criterion=>criterion.kind==='function').map(criterion=>criterion.path));
   if(input.delegation!==undefined&&(input.delegation!=='lead'||Object.keys(sourceFiles).length||!['development','testing'].includes(input.taskKind)||
-      acceptanceMode!=='automated'||new Set(acceptanceCriteria.filter(criterion=>criterion.kind==='function').map(criterion=>criterion.path)).size<2))
-    throw new Error('Lead delegation requires automated standalone development or testing with at least two independently tested files and no attached source files.');
+      acceptanceMode!=='automated'||testedFiles.size<2||testedFiles.size>leadSoftwareMaxFiles))
+    throw new Error('Lead delegation requires automated standalone development or testing with two to eight independently tested files and no attached source files.');
+  if(isLead&&[...testedFiles].some(path=>executable.filter(criterion=>criterion.path===path).length>maxVerifierBatch))
+    throw new Error('A lead job permits at most eight executable checks per file.');
   if(acceptanceMode==='automated')validateAutomatedCriteria(input,acceptanceCriteria,hiddenAcceptanceCriteria,sourceFiles);
   const spec={version:1,taskKind:input.taskKind,language:input.language,description:input.description.trim(),
     requiredSkills:[...new Set(requiredSkills.map(skill=>skill.trim()))],sourceFiles,acceptanceCriteria};
@@ -153,7 +162,7 @@ export function validateSoftwareSubmission(spec,output) {
 
 // Each guest batch runs in a separate process. Neither untrusted code nor its
 // stdout is executed or evaluated in the market process.
-function guestCases(cases, language) {
+function guestCases(cases, language, timeout = guestTimeoutMs) {
   if(!cases.length)return Promise.resolve([]);
   return new Promise((resolve,reject)=>{
     const python=syntraEnv('PYTHON') || (process.platform==='win32'?'python':'python3');
@@ -163,7 +172,7 @@ function guestCases(cases, language) {
     const child=spawn(javascript?process.execPath:python,javascript?['--max-old-space-size=128',fileURLToPath(new URL('./javascript-runner.js',import.meta.url))]:['-m','backend.software_runner'],{cwd:root,env,windowsHide:true,stdio:['pipe','pipe','pipe']});
     let output='', done=false;
     const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);error?reject(error):resolve(result);};
-    const timer=setTimeout(()=>{child.kill();finish(new Error('Isolated verifier timed out.'));},20000);
+    const timer=setTimeout(()=>{child.kill();finish(new Error('Isolated verifier timed out.'));},timeout);
     child.stdout.on('data',chunk=>{
       output+=chunk.toString();
       if(Buffer.byteLength(output)>256*1024){child.kill();finish(new Error('Isolated verifier output limit.'));}
@@ -208,13 +217,19 @@ export async function evaluateSoftware(job,{requireReview=true}={}) {
     }
     results.push({id:criterion.id,kind:criterion.kind,passed,hidden:!spec.acceptanceCriteria?.some(item=>item.id===criterion.id)});
   }
-  for(const [language,batch] of [['python',python],['javascript',javascript]]){
-    const cases=batch.map(({index,expected,...invocation})=>invocation);
-    const evaluated=await guestCases(cases,language);
-    for(const [index,item] of batch.entries()){
-      const response=evaluated[index];
-      results[item.index].passed=response?.ok===true&&isDeepStrictEqual(response.result,item.expected);
-      if(response?.ok!==true)results[item.index].executionRejected=true;
+  const verificationDeadline=Date.now()+2*guestTimeoutMs;
+  for(const [language,executions] of [['python',python],['javascript',javascript]]){
+    for(let offset=0;offset<executions.length;offset+=maxVerifierBatch){
+      const remaining=verificationDeadline-Date.now();
+      if(remaining<=0)throw new Error('Isolated verifier timed out.');
+      const batch=executions.slice(offset,offset+maxVerifierBatch);
+      const cases=batch.map(({index,expected,...invocation})=>invocation);
+      const evaluated=await guestCases(cases,language,Math.min(remaining,guestTimeoutMs));
+      for(const [index,item] of batch.entries()){
+        const response=evaluated[index];
+        results[item.index].passed=response?.ok===true&&isDeepStrictEqual(response.result,item.expected);
+        if(response?.ok!==true)results[item.index].executionRejected=true;
+      }
     }
   }
   const visible=results.filter(result=>!result.hidden);

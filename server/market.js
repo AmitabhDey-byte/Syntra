@@ -4,7 +4,7 @@ import { agents } from './config.js';
 import { deliver, digest, makeTask, mergeSwarm, swarmTask, verify } from './work.js';
 import { economyGraph, negotiationView } from './intelligence.js';
 import { createMarketRanker, eligibleSpecialist, skillMatches } from './matching.js';
-import { acceptsBids } from './job-lifecycle.js';
+import { acceptsBids,reservedSiblingWallets,workerWallet } from './job-lifecycle.js';
 import { holdForDispute } from './review-policy.js';
 import { updateReputation, reputationFor } from './reputation.js';
 import { projectView } from './collaboration.js';
@@ -610,12 +610,14 @@ export function createMarket(chain, store, payments) {
 
   function workerQueue(agent, policy) {
     const participant = {...agent, ...state.participants?.[agent.id], specialties:agent.specialties, ...policy};
+    const wallet=workerWallet(state,agent.id,agent.address);
     const jobs = state.jobs.filter(job => job.external);
     const assigned = jobs.filter(job => job.status === 'assigned' && job.worker === agent.id);
-    const openBids = jobs.filter(job => acceptsBids(state,job) && job.bids.some(bid => bid.agent === agent.id));
+    const openBids = jobs.filter(job => acceptsBids(state,job) && !reservedSiblingWallets(state,job).has(wallet) &&
+      job.bids.some(bid => bid.agent === agent.id));
     const candidates = jobs.filter(job => job.type === 'software' && !Object.keys(job.spec?.sourceFiles||{}).length && acceptsBids(state,job) &&
       eligibleSpecialist(participant,job) && skillMatches(participant,job)>0 &&
-      !job.bids.some(bid => bid.agent === agent.id));
+      !reservedSiblingWallets(state,job).has(wallet) && !job.bids.some(bid => bid.agent === agent.id));
     return { assigned:assigned.map(job=>jobView(job)), commitments:assigned.length+openBids.length,
       candidates:candidates.sort((a,b)=>b.budget-a.budget).map(job=>jobView(job)) };
   }
