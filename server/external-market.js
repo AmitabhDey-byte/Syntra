@@ -792,15 +792,16 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
         const waitingForHuman=job.status==='submitted'&&job.type===softwareType&&!job.reviewDecision&&job.review?.proof!==job.proof&&
           job.spec?.acceptanceCriteria?.some(item=>item.kind==='manual');
         const waitingForPanel=job.status==='disputed';
-        let retryMs=waitingForHuman||waitingForPanel||job.verificationReport?.report.status==='FAILED'?30000:failed?5000:3000;
+        let retryMs=waitingForHuman||waitingForPanel||job.verificationReport?.report.status==='FAILED'?30000:failed&&job.status==='submitted'?5000:0;
         // Check again at the exact review deadline, even if the next idle
         // observation would have been later. Confirmed votes, submissions and
         // owner decisions clear this local timer immediately.
-        if(job.status==='submitted'&&job.reviewDeadline>0){
+        if(retryMs&&job.status==='submitted'&&job.reviewDeadline>0){
           const remaining=job.reviewDeadline*1000-Date.now();
           retryMs=remaining>0?Math.min(retryMs,remaining):Math.min(retryMs,5000);
         }
-        nextJobCheck.set(job.key,Date.now()+retryMs);
+        if(retryMs)nextJobCheck.set(job.key,Date.now()+retryMs);
+        else nextJobCheck.delete(job.key);
       }
     }).finally(()=>{running=null;});
     return running;
