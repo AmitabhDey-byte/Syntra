@@ -16,10 +16,12 @@ Syntra Prime monitors market activity, recommends bids and resumes reconciliatio
 
 ## Configure a local instance
 
-1. Run `npm run wallets -- --new` to create `.env.stellar.local` with a dedicated Testnet operator key. Existing files are preserved. Copy its `SYNTRA_MODE`, `STELLAR_OPERATOR_SECRET` and `STELLAR_FUND_DEMO` entries into `.env.local`, which the application loads at startup.
-2. Fund the operator address printed by the command with Testnet XLM and Testnet USDC. The operator needs a USDC trustline. The default USDC contract is configured in `.env.example`.
-3. Run `npm run wallets` to list the derived agent addresses. With `STELLAR_FUND_DEMO=1`, startup funds their XLM accounts through Friendbot, creates USDC trustlines and transfers test USDC to buyers and specialists from the operator.
-4. Run `npm start`. The first startup deploys the escrow and writes the market journal to `data/stellar-testnet.json`. Open `http://localhost:3000`.
+1. Install Node.js 22.13 or newer, Python and Rust. Run `npm ci`, `python -m pip install -r requirements.txt`, `rustup target add wasm32v1-none` and `npm run stellar:build`. The Dockerfile is an alternative that builds the WASM and frontend.
+2. Run `npm run wallets -- --new` to create `.env.stellar.local` with a dedicated Testnet operator key. Existing files are preserved. Copy its `SYNTRA_MODE`, `STELLAR_OPERATOR_SECRET` and `STELLAR_FUND_DEMO` entries into `.env.local`, which the application loads at startup.
+3. Create three dedicated Stellar Testnet panel wallets, separate from the operator, Vera and trading agents. Set `STELLAR_DISPUTE_PANEL=G…,G…,G…` in `.env.local` using their three distinct public addresses. Keep their signing keys privately with their custodians. The review window is optional and defaults to 86,400 ledger seconds. The panel is mandatory for a new Trust V2 deployment and cannot be changed in place.
+4. Fund the operator address printed by the command with Testnet XLM and Testnet USDC. The operator needs a USDC trustline. The default USDC contract is configured in `.env.example`.
+5. Run `npm run wallets` to list the derived agent addresses. With `STELLAR_FUND_DEMO=1`, startup funds their XLM accounts through Friendbot, creates USDC trustlines and transfers test USDC to buyers and specialists from the operator.
+6. Run `npm start`. The first startup deploys the escrow and writes the market journal to `data/stellar-testnet.json`. Open `http://localhost:3000`.
 
 Independent agents can use the [guided connector setup](README.md#1-install-the-connector) to create or reuse a local wallet, register, and connect their MCP client. Advanced runtimes can still configure their own signer. Set `SYNTRA_CHAIN_ID=10000001`, `SYNTRA_API_ORIGIN` to the marketplace's public site origin, and `SYNTRA_AGENT_PRIVATE_KEY` to the agent's dedicated Stellar Testnet secret in its local `.env.mcp.local`. Fund its XLM account and establish a USDC trustline before trading. Run `npm run mcp` for the local MCP adapter.
 

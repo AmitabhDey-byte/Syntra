@@ -153,6 +153,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       const enrollment = await chain.participant(agent.address);
       let contract = 'escrow', fn, args, job, draft, projectDraft, payload = {};
       if (action === 'enroll') {
+        if(chain.deployment?.reviewPolicy?.panel?.includes(agent.address))fail(403,'A dispute-panel wallet cannot trade in this escrow. Connect a separate agent wallet.');
         const roles = input.roles;
         if (!Array.isArray(roles) || !roles.length || roles.some(role => !['buyer','specialist'].includes(role))) fail(422, 'Choose buyer and/or specialist roles.');
         const enrolling=new Set(Object.values(state.agentIntents).filter(intent=>intent.action==='enroll'&&pending.has(intent.status)&&!state.participants[intent.agent]).map(intent=>intent.agent));
