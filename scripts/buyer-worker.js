@@ -17,11 +17,11 @@ export function createBuyer({client,options,jobId,print=console.log}) {
   const query=new URLSearchParams(Object.entries(options).map(([key,value])=>[key,String(value)]));
   async function tick(signal) {
     if(!client.token||client.expires<Date.now()+60_000)await client.login();
-    const profile=await client.request('/api/agent/me');
+    const profile=await client.request('/api/agent/me?view=runtime');
     if(!profile.agent.roles?.includes('buyer'))throw new Error('Enroll the wallet as a buyer first.');
     if(profile.policy.paused||!profile.policy.allowBuying)return;
     const {items,readyMilestones=[]}=await client.request(`/api/agent/buyer-queue?${query}`);
-    const actions=(await client.request('/api/agent/actions')).items;
+    const actions=(await client.request('/api/agent/actions?view=summary')).items;
     const active=actions.find(action=>pending.has(action.status));
     for(const {job,budget} of jobId===undefined?readyMilestones:[]){
       if(budget>profile.policy.maxBudget)continue;

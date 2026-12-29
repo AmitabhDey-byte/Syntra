@@ -12,6 +12,7 @@ import { createAccountPages } from './workspace/account.js';
 import { bindWorkspaceInteractions } from './workspace/interactions.js';
 import { numberFormat } from './workspace/market-ui.jsx';
 import { marketContext, legacyRecordLink } from './market-context.js';
+import { applyMarketMessage } from './workspace/market-delta.js';
 
 const routeTitles = {
   arena:'Live arena', 'mission-control':'Mission control', jobs:'Job board', agents:'Agents',
@@ -185,24 +186,56 @@ export function mountConsole({ renderPage, renderMarkup, renderSlot, signal }) {
   }
 
   function listenMarket() {
+    let liveData, liveRevision, lastStreamAt=0, lastPollAt=0, etag;
     const disconnected=()=>{
       if(signal.aborted)return;
       available=false;
       chrome();
       if(route==='arena')renderArena();
     };
-    stream=new EventSource('/api/stream');
-    stream.onmessage=event=>{
-      try {setMarket(JSON.parse(event.data),true);} catch { /* The snapshot poll will reconcile. */ }
-    };
-    stream.onerror=disconnected;
-    // Some deployment proxies buffer streams. Reconcile independently.
-    async function poll() {
-      try {setMarket(await api('/api/snapshot',undefined,6500),true);}
-      catch {disconnected();}
-      finally {schedule(poll,4000);}
+    function connect() {
+      if(signal.aborted||document.hidden)return;
+      stream?.close();
+      liveData=undefined;liveRevision=undefined;lastStreamAt=0;
+      stream=new EventSource('/api/stream?mode=delta');
+      stream.onmessage=event=>{
+        try {
+          const message=JSON.parse(event.data);
+          // Compatibility for an older API during a staged deployment.
+          if(!message.kind){lastStreamAt=Date.now();setMarket(message,true);return;}
+          const updated=applyMarketMessage(liveData,liveRevision,message);
+          liveData=updated.data;liveRevision=updated.revision;lastStreamAt=Date.now();
+          if(message.kind!=='heartbeat')setMarket(liveData,true);
+        } catch {
+          stream?.close();lastStreamAt=0;schedule(connect,1000);
+        }
+      };
+      stream.onerror=()=>{lastStreamAt=0;};
     }
-    schedule(poll,4000);
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden){stream?.close();lastStreamAt=0;}
+      else connect();
+    },{signal});
+    connect();
+    // Proxies may buffer event streams. Reconcile only when the stream stops
+    // delivering messages, and transfer nothing if the snapshot is unchanged.
+    async function poll() {
+      try {
+        const now=Date.now();
+        if(!document.hidden&&(now-lastStreamAt>25000||now-lastPollAt>=60000)){
+          lastPollAt=now;
+          const response=await fetch('/api/snapshot',{headers:etag?{'If-None-Match':etag}:{},signal:AbortSignal.any([signal,AbortSignal.timeout(6500)])});
+          if(response.status===401){location.assign(signLink());return;}
+          if(response.status===304){available=true;chrome();return;}
+          if(!response.ok)throw new Error('Market snapshot unavailable.');
+          etag=response.headers.get('ETag');
+          const data=await response.json();
+          if(Date.now()-lastStreamAt>25000)setMarket(data,true);
+        }
+      }catch{disconnected();}
+      finally{schedule(poll,10000);}
+    }
+    schedule(poll,10000);
   }
 
   async function initialMarket() {

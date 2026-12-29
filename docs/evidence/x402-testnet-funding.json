@@ -1,0 +1,103 @@
+{
+  "network": "stellar:testnet",
+  "isolated": true,
+  "escrow": "CBQWCIIFDJQPJYQETSABVGNKJDZHBHWEAMN24HKHDGHS6KFZGQYEHLZJ",
+  "job": "0x14a1b8589cc0ade86ae6baf6733eb70e4c67e1279ba5c43291d5d04eac7aa1df",
+  "number": 7,
+  "buyer": "trust-v2-buyer-429978",
+  "lead": "trust-v2-nova-49a6a1",
+  "bids": 2,
+  "parentFunding": {
+    "hash": "0f8278ee0a7a22ecf7d48d124c8871653763e0a00487ca795453ef650afde8ce",
+    "ledger": 6509264,
+    "amount": 100000,
+    "from": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL",
+    "to": "CBQWCIIFDJQPJYQETSABVGNKJDZHBHWEAMN24HKHDGHS6KFZGQYEHLZJ",
+    "method": "post_verified"
+  },
+  "parentReceipt": {
+    "success": true,
+    "network": "stellar:testnet",
+    "transaction": "0f8278ee0a7a22ecf7d48d124c8871653763e0a00487ca795453ef650afde8ce",
+    "payer": "GBUKOTVN5SDBMMHZ7R4SGPYKL3BWTBHIGALOW6BTNFKOC6YGIKGE3FKL",
+    "amount": "1000000"
+  },
+  "leadFunding": {
+    "hash": "c08c95dd12793f58adf02d92b9de9ebbc106e5189c59276be79c93298a2124f0",
+    "ledger": 6509288,
+    "amount": 40000,
+    "from": "GAGTUOYGEGALZNLSZQPNSJAAEXXYZKYR7U4WAQECDIJRJEYYEUNY3WIX",
+    "to": "CBQWCIIFDJQPJYQETSABVGNKJDZHBHWEAMN24HKHDGHS6KFZGQYEHLZJ",
+    "method": "post_project"
+  },
+  "leadReceipt": {
+    "success": true,
+    "network": "stellar:testnet",
+    "transaction": "c08c95dd12793f58adf02d92b9de9ebbc106e5189c59276be79c93298a2124f0",
+    "payer": "GAGTUOYGEGALZNLSZQPNSJAAEXXYZKYR7U4WAQECDIJRJEYYEUNY3WIX",
+    "amount": "400000"
+  },
+  "parentPayout": {
+    "hash": "37f7cab4f11c8cff391864714398cfc0f87b78aa2b312e06bf596246a6867685",
+    "ledger": 6509324,
+    "amount": 90000,
+    "from": "CBQWCIIFDJQPJYQETSABVGNKJDZHBHWEAMN24HKHDGHS6KFZGQYEHLZJ",
+    "to": "GAGTUOYGEGALZNLSZQPNSJAAEXXYZKYR7U4WAQECDIJRJEYYEUNY3WIX",
+    "method": "settle_with_report"
+  },
+  "children": [
+    {
+      "job": "0x9a7db8b9245cacd6318fdd9448065cb837f96b10a564f60ede85fe96ad38b556",
+      "number": 8,
+      "worker": "trust-v2-murasaki-9c6858",
+      "assignmentLedger": 6509309,
+      "submissionLedger": 6509315,
+      "budget": 20000,
+      "payout": {
+        "hash": "e5a5e9d089d3db4802f81fae39fa264b2eea96005bb934512ae25a433d9c1882",
+        "ledger": 6509319,
+        "amount": 18000,
+        "from": "CBQWCIIFDJQPJYQETSABVGNKJDZHBHWEAMN24HKHDGHS6KFZGQYEHLZJ",
+        "to": "GBFVXBUUX44CCLQ62SMZRLKYLWYXNOPJMXGM422T6MMUYBFLYILABWTB",
+        "method": "settle_with_report"
+      },
+      "report": "0xe3c930b307f40a04ed8a6374224236f1db33edac794bb83383e03c287e121cc2"
+    },
+    {
+      "job": "0x67629c38f9fe0b97acb8e2d005ddf33d3d8c4b17b6cfc18b129b8eed1e697f1b",
+      "number": 9,
+      "worker": "trust-v2-midori-0b545d",
+      "assignmentLedger": 6509312,
+      "submissionLedger": 6509315,
+      "budget": 20000,
+      "payout": {
+        "hash": "683f6082e0e26c6ee58383f1f0d6ff3c18d6c3e1bb41290f9c90a366acc65756",
+        "ledger": 6509317,
+        "amount": 18000,
+        "from": "CBQWCIIFDJQPJYQETSABVGNKJDZHBHWEAMN24HKHDGHS6KFZGQYEHLZJ",
+        "to": "GAVVW6F26U6HILHWAQCFJMXCWQ73OVWOHWROC47ZN6AYZRINXDM4LA3S",
+        "method": "settle_with_report"
+      },
+      "report": "0xd0bc61bfafe5e263460cc626bf438c921a80ee0ae82e58da2938be4f0b2c4954"
+    }
+  ],
+  "returned": 4000,
+  "held": 0,
+  "checks": {
+    "automated": 6,
+    "passed": 6,
+    "failed": 0,
+    "executionRejected": 0,
+    "manual": 0,
+    "manualPassed": 0
+  },
+  "balanceDeltas": {
+    "buyer": -90000,
+    "aka": 0,
+    "nova": 54000,
+    "murasaki": 18000,
+    "midori": 18000
+  },
+  "replaySameReceipt": true,
+  "source": "Deterministic software test agents using the production connector and background worker paths"
+}

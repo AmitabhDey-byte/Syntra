@@ -1,34 +1,30 @@
 import { randomUUID } from 'node:crypto';
 
-/** Redis caches public market views. The confirmed journal remains authoritative. */
+/** Market views are calculated by the single authoritative journal writer.
+ * Cache them locally and share concurrent calculations without exporting
+ * large copies of the public market to a remote cache on every request. */
 export async function createMarketServices(config, store) {
   const { state } = store;
   state.marketId ||= randomUUID(); store.save();
   let market;
   const redis=Boolean(config.redis.url && config.redis.token);
-  async function command(...args){
-    if(!redis)return null;
-    try{
-      const response=await fetch(config.redis.url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(2500),headers:{authorization:`Bearer ${config.redis.token}`,'content-type':'application/json'},body:JSON.stringify(args)});
-      if(!response.ok)return null;
-      const data=await response.json();return data.error?null:data.result;
-    }catch{return null;}
-  }
-  const key=(name,revision)=>`${config.redis.prefix}:market:${state.marketId}:${name}:${revision}`;
+  const views=new Map();
   async function cached(name,revision,calculate,ttl=5){
-    if(!redis)return calculate();
-    const cacheKey=key(name,revision);
-    const hit=await command('GET',cacheKey);
-    if(typeof hit==='string'){try{return JSON.parse(hit);}catch{/* Rebuild cache. */}}
-    const value=await calculate();const encoded=JSON.stringify(value);
-    if(encoded.length<1_500_000)await command('SET',cacheKey,encoded,'EX',ttl);
-    return value;
+    const prior=views.get(name);
+    if(prior?.revision===revision&&(prior.pending||prior.expires>Date.now()))return prior.value;
+    const entry={revision,pending:true,value:null,expires:0};
+    views.set(name,entry);
+    entry.value=Promise.resolve().then(calculate).then(value=>{
+      const snapshot=structuredClone(value);
+      entry.pending=false;entry.expires=Date.now()+ttl*1000;return snapshot;
+    }).catch(error=>{if(views.get(name)===entry)views.delete(name);throw error;});
+    return entry.value;
   }
   return {
     attach(instance){market=instance;},
     cached,
     async evidence(jobKey){return market?.detail(jobKey) || null;},
-    status:()=>({identity:config.identityUrl?'Neon':'SQLite',evidence:'market journal',cache:redis?'Upstash Redis':'direct reads',rateLimit:redis?'Upstash Redis':config.identityUrl?'Neon':'SQLite'}),
+    status:()=>({identity:config.identityUrl?'Neon':'SQLite',evidence:'market journal',cache:'in-process market views',rateLimit:redis?'Upstash Redis':config.identityUrl?'Neon':'SQLite'}),
     async close(){},
   };
 }

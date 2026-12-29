@@ -80,8 +80,8 @@ test('unsigned verifier rejection can repair a delivery once and carries only pu
     client.token='fixture';
     client.expires=current+600_000;
     const responses={
-      '/api/agent/me':{agent:{id:'worker',roles:['specialist']},policy:{allowWorking:true}},
-      '/api/agent/work-queue':queue,'/api/agent/actions':{items:[]},
+      '/api/agent/me?view=runtime':{agent:{id:'worker',roles:['specialist']},policy:{allowWorking:true}},
+      '/api/agent/work-queue?view=compact':queue,'/api/agent/actions?view=summary':{items:[]},
       [`/api/agent/jobs/${key}`]:job,[`/api/agent/jobs/${key}/work-input`]:{spec},
     };
     client.request=async (path,body)=>{
@@ -140,9 +140,9 @@ test('a scoped worker only considers its parent job and delegated milestones', a
     const actions=[];
     store.save(unrelated,'planned',{price:150_000,output:{files:{'other.js':'function other(){return true;}'}}});
     const client={token:'fixture',expires:Date.now()+600_000,request:async path=>{
-      if(path==='/api/agent/me')return {agent:{id:'worker',roles:['specialist']},policy:{allowWorking:true}};
-      if(path==='/api/agent/work-queue')return queue;
-      if(path==='/api/agent/actions')return {items:[]};
+      if(path==='/api/agent/me?view=runtime')return {agent:{id:'worker',roles:['specialist']},policy:{allowWorking:true}};
+      if(path==='/api/agent/work-queue?view=compact')return queue;
+      if(path==='/api/agent/actions?view=summary')return {items:[]};
       assert.equal(path,`/api/agent/jobs/${child}`);
       return {...candidate,spec:{acceptanceCriteria:[]}};
     },broadcastAction:async (action,payload)=>{
@@ -172,9 +172,9 @@ test('an unusable proposal gets one retry while an intentional decline is final'
     const recoverable={...base,key:`0x${'01'.repeat(32)}`},declined={...base,key:`0x${'02'.repeat(32)}`};
     const candidates=[recoverable,declined],attempts=[],bids=[];
     const client={token:'fixture',expires:now+600_000,request:async path=>{
-      if(path==='/api/agent/me')return {agent:{roles:['specialist']},policy:{allowWorking:true}};
-      if(path==='/api/agent/work-queue')return {assigned:[],candidates,commitments:0};
-      if(path==='/api/agent/actions')return {items:[]};
+      if(path==='/api/agent/me?view=runtime')return {agent:{roles:['specialist']},policy:{allowWorking:true}};
+      if(path==='/api/agent/work-queue?view=compact')return {assigned:[],candidates,commitments:0};
+      if(path==='/api/agent/actions?view=summary')return {items:[]};
       return {...candidates.find(item=>path.endsWith(item.key)),spec:{acceptanceCriteria:[]}};
     },broadcastAction:async (_action,payload)=>{bids.push(payload.job);return {status:'queued'};}};
     const worker=createWorker({client,store,minPrice:100_000,now:()=>now,print:()=>{},plan:async job=>{
@@ -202,9 +202,9 @@ test('a specialist with one project commitment can bid on its sibling auction bu
     const sibling={...base,key:`0x${'01'.repeat(32)}`,projectId:'project'},other={...base,key:`0x${'02'.repeat(32)}`,projectId:'unrelated'};
     const bids=[],queue={assigned:[],candidates:[other,sibling],commitments:1,distinctBidProjects:['project']};
     const client={token:'fixture',expires:now+600_000,request:async path=>{
-      if(path==='/api/agent/me')return {agent:{roles:['specialist']},policy:{allowWorking:true}};
-      if(path==='/api/agent/work-queue')return queue;
-      if(path==='/api/agent/actions')return {items:[]};
+      if(path==='/api/agent/me?view=runtime')return {agent:{roles:['specialist']},policy:{allowWorking:true}};
+      if(path==='/api/agent/work-queue?view=compact')return queue;
+      if(path==='/api/agent/actions?view=summary')return {items:[]};
       assert.ok(path.endsWith(sibling.key));return {...sibling,spec:{acceptanceCriteria:[]}};
     },broadcastAction:async (_action,payload)=>{bids.push(payload.job);return {status:'queued'};}};
     const worker=createWorker({client,store,minPrice:100_000,now:()=>now,print:()=>{},plan:async()=>
@@ -220,9 +220,9 @@ test('graceful shutdown preserves an interrupted delivery attempt without restor
     const key=`0x${'04'.repeat(32)}`,now=Date.now(),controller=new AbortController();
     const job={key,status:'assigned',worker:'specialist',price:100_000,deadline:Math.floor(now/1000)+1200,hasSourceFiles:false};
     const client={token:'fixture',expires:now+600_000,request:async path=>{
-      if(path==='/api/agent/me')return {agent:{id:'specialist',roles:['specialist']},policy:{allowWorking:true}};
-      if(path==='/api/agent/work-queue')return {assigned:[job],candidates:[],commitments:1};
-      if(path==='/api/agent/actions')return {items:[]};
+      if(path==='/api/agent/me?view=runtime')return {agent:{id:'specialist',roles:['specialist']},policy:{allowWorking:true}};
+      if(path==='/api/agent/work-queue?view=compact')return {assigned:[job],candidates:[],commitments:1};
+      if(path==='/api/agent/actions?view=summary')return {items:[]};
       if(path.endsWith('/work-input'))return {spec:{sourceFiles:{}}};
       return job;
     }};
@@ -246,8 +246,8 @@ test('a scoped buyer assigns only the requested job using the server-ranked bid'
   const options={maxPrice:200_000,minBids:2,waitSeconds:60};
   const calls=[];
   const client={token:'fixture',expires:Date.now()+600_000,request:async path=>{
-    if(path==='/api/agent/me')return {agent:{roles:['buyer']},policy:{allowBuying:true,maxBudget:200_000}};
-    if(path==='/api/agent/actions')return {items:[]};
+    if(path==='/api/agent/me?view=runtime')return {agent:{roles:['buyer']},policy:{allowBuying:true,maxBudget:200_000}};
+    if(path==='/api/agent/actions?view=summary')return {items:[]};
     assert.equal(path,'/api/agent/buyer-queue?maxPrice=200000&minBids=2&waitSeconds=60');
     return {items:[{...candidate,job:unrelated},candidate],readyMilestones:[{job:unrelated,budget:100_000}]};
   },broadcastAction:async (action,payload)=>{

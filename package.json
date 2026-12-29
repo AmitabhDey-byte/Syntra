@@ -1,6 +1,6 @@
 {
   "name": "syntra-connector",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -44,7 +44,7 @@
     "start": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/start.js",
     "dev": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/start.js --dev",
     "dev:api": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/start.js --api",
-    "test": "node --test --test-concurrency=1",
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
     "build:ui": "node scripts/build-ui.js",
     "build:workflows": "node scripts/build-workflows.js",
     "check:workflows": "node scripts/build-workflows.js --check",

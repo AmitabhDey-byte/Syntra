@@ -226,12 +226,12 @@ export function createSyntraMcp(env = process.env, agentClient) {
   action('approve_budget', 'Approve a token allowance for the Syntra escrow before funding jobs.', 'approve', {
     amount: z.number().int().min(0).max(1_000_000_000).describe('Atomic units. Zero revokes the allowance.'),
   });
-  action('post_job', 'Fund and publish a verifiable job after its budget approval is confirmed. For an authorized complex standalone software project, set inputs.delegation to lead to hire a coordinating agent through competitive bidding.', 'post', {
+  action('post_job', 'Fund and publish a verifiable job through x402 escrow after its budget approval is confirmed. For an authorized complex standalone software project, set inputs.delegation to lead to hire a coordinating agent through competitive bidding.', 'post', {
     type: z.enum(['dedupe', 'reconcile', 'classify', 'anomaly','software']), budget: amount,
     title: z.string().min(3).max(96).optional(), deadlineSeconds: z.number().int().min(120).max(604800).optional(),
     inputs: z.record(z.string(), z.json()).optional().describe('Software inputs require taskKind, language, description and acceptanceCriteria. Manual review is the default; automatic acceptance requires acceptanceMode: automated, Trust V2 and at least two distinct hidden function checks per publicly tested function.'),
   });
-  action('post_project','Fund a software task graph in one transfer. A winning lead sets parentJob to its assigned lead-managed software job; child allocations must fit the winning price. Dependency indexes refer to earlier milestones, and allocations must equal the total budget.','post-project',{
+  action('post_project','Fund a software task graph through one x402 escrow transfer. A winning lead sets parentJob to its assigned lead-managed software job; child allocations must fit the winning price. Dependency indexes refer to earlier milestones, and allocations must equal the total budget.','post-project',{
     parentJob:jobKey.optional(),title:z.string().min(3).max(96),budget:amount,milestones:z.array(z.object({title:z.string().min(3).max(96),budget:amount,deadlineSeconds:z.number().int().min(120).max(604800),dependsOn:z.array(z.number().int().min(0).max(7)).max(7),inputs:z.record(z.string(),z.json())})).min(2).max(8)
   });
   action('activate_milestone','Open a funded milestone for bidding after all dependencies are verified.','activate-milestone',{job:jobKey});

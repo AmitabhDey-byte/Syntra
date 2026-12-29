@@ -2,6 +2,7 @@
 
 import asyncio
 import csv
+import hashlib
 import io
 import json
 import os
@@ -16,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 
 from .worker import MarketWorker, ROOT, WorkerUnavailable
 from .notifications import AgentNotificationHub
+from .market_stream import market_delta
 
 
 DIST = ROOT / "dist"
@@ -484,6 +486,15 @@ async def agent_prepare(request: Request):
     return domain_response(await invoke(request, "agent-prepare", body=await json_body(request, 128 * 1024)))
 
 
+@app.post("/api/agent/funding/{key}")
+async def agent_funding(request: Request, key: str):
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{8,80}", key):
+        raise HTTPException(422, "Invalid funding request ID.")
+    if len(request.headers.get("payment-signature", "")) > 24000:
+        raise HTTPException(400, "Invalid funding authorization.")
+    return domain_response(await invoke(request, "agent-funding", key=key, body=await json_body(request, 128 * 1024)))
+
+
 @app.get("/api/agent/actions/{key}")
 async def agent_action(request: Request, key: str):
     return domain_response(await invoke(request, "agent-action", key=key))
@@ -529,7 +540,13 @@ async def test_automation(request: Request, pipeline: str):
 
 @app.get("/api/snapshot", dependencies=[Depends(require_session)])
 async def snapshot(request: Request):
-    return domain_response(await invoke(request, "snapshot"))
+    response = domain_response(await invoke(request, "snapshot"))
+    if response.status_code == 200:
+        etag = '"' + hashlib.sha256(response.body).hexdigest() + '"'
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers={"ETag": etag})
+        response.headers["ETag"] = etag
+    return response
 
 
 @app.get("/api/economy", dependencies=[Depends(require_session)])
@@ -619,20 +636,29 @@ async def stream(request: Request):
     if request.app.state.streams >= 100:
         raise HTTPException(429, "Live stream is full. Poll the snapshot endpoint.")
     request.app.state.streams += 1
+    delta_mode = request.query_params.get("mode") == "delta"
+
+    def message(payload):
+        return "data: " + json.dumps(payload, separators=(",", ":")) + "\n\n"
 
     async def events():
         revision = engine.revision
+        previous = engine.snapshot or initial["body"]
         try:
-            yield "data: " + json.dumps(engine.snapshot or initial["body"], separators=(",", ":")) + "\n\n"
+            yield message({"kind": "snapshot", "revision": revision, "data": previous} if delta_mode else previous)
             while not await request.is_disconnected():
                 latest, payload = await engine.wait_for_snapshot(revision)
                 if not await authenticated(request):
                     break
                 if latest != revision and payload:
-                    yield "data: " + json.dumps(payload, separators=(",", ":")) + "\n\n"
+                    if delta_mode:
+                        yield message(market_delta(previous, payload, revision, latest))
+                    else:
+                        yield message(payload)
+                    previous = payload
                     revision = latest
                 else:
-                    yield ": heartbeat\n\n"
+                    yield message({"kind": "heartbeat", "revision": revision}) if delta_mode else ": heartbeat\n\n"
         except (WorkerUnavailable, asyncio.CancelledError):
             pass
         finally:

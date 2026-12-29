@@ -10,7 +10,7 @@ Scope includes marketplace intents, verifier transactions, x402, human-funded wa
 | Market and Vera transactions | The original envelope and hash are checkpointed before broadcast. The worker compares the exact hash, envelope bounds and ledger evidence before updating the journal or recovering a spending hold. |
 | x402 | [Stellar payments](../../server/stellar-payments.js) verifies the quote and assigned payer, reserves against policy, and checkpoints the sponsored envelope. Recovery reconciles the exact hash, accounting and job projection. The payer queue is separate from the sponsor's source-account sequence fence. |
 | Varial funding and agent returns | [Classic wallet transfers](../../server/wallet-transfers.js) keep a separate identity-database row, a unique active source address and a persisted signed XDR. Horizon confirmation determines the payment outcome. |
-| Journal | [Storage](../../server/storage.js) uses Neon writer tokens and revision compare-and-swap, or a JSON checkpoint with a file-backed SQLite writer lock. Redis is a cache and rate limiter. |
+| Journal | [Storage](../../server/storage.js) uses Neon writer tokens and revision compare-and-swap, or a JSON checkpoint with a file-backed SQLite writer lock. Redis provides distributed rate limits and the market writer caches public views locally. |
 
 The [recovery runbook](RECOVERY-AND-RECONCILIATION.md) maps the existing states to accounting and retry behavior.
 

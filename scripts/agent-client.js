@@ -3,7 +3,64 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { x402Client } from '@x402/core/client';
 import { decodePaymentRequiredHeader, decodePaymentResponseHeader, encodePaymentSignatureHeader } from '@x402/core/http';
 import { ExactStellarScheme } from '@x402/stellar/exact/client';
+import { Address, Networks, TransactionBuilder, scValToNative } from '@stellar/stellar-sdk';
+import { isDeepStrictEqual } from 'node:util';
 import { createBoundedStellarSigner } from '../server/stellar-payments.js';
+import { customTaskSpec, digest } from '../server/work.js';
+import { softwareSpec } from '../server/software-tasks.js';
+
+const fundingActions = new Set(['post', 'post-project']);
+const hex = value => `0x${Buffer.from(value).toString('hex')}`;
+
+export function validateEscrowFunding(quote, intent, {target, network, address, action, payload}) {
+  const terms = quote.accepts?.length === 1 ? quote.accepts[0] : null;
+  if (quote.x402Version !== 2 || quote.resource?.url !== target || terms?.scheme !== 'syntra-escrow' ||
+      terms.network !== 'stellar:testnet' || network.network !== terms.network || terms.asset !== network.token ||
+      terms.payTo !== network.escrow || terms.amount !== String(BigInt(payload.budget)*10n) ||
+      !isDeepStrictEqual(terms.extra, {intentId:intent.id,action,job:intent.job,project:intent.project,
+        envelopeHash:intent.transaction.hash,expiresAt:intent.expiresAt}) || intent.expiresAt <= Date.now()) {
+    throw new Error('x402 funding quote does not match the requested escrow allocation.');
+  }
+  const tx = TransactionBuilder.fromXDR(intent.transaction.xdr, Networks.TESTNET);
+  const op = tx.operations[0];
+  const invoke = op?.type === 'invokeHostFunction' && op.func.type === 'hostFunctionTypeInvokeContract' ? op.func.invokeContract : null;
+  const maximumFee = action === 'post-project' ? 10_000_000 : 2_500_000;
+  if (!invoke || tx.source !== address || tx.operations.length !== 1 || op.source && op.source !== address ||
+      !Number.isSafeInteger(Number(tx.fee)) || Number(tx.fee)>maximumFee || tx.signatures.length ||
+      intent.transaction.network !== terms.network || intent.transaction.chainId !== network.chainId ||
+      hex(tx.hash()) !== terms.extra.envelopeHash || Address.fromScAddress(invoke.contractAddress).toString() !== terms.payTo ||
+      !tx.timeBounds || Number(tx.timeBounds.maxTime)*1000 < intent.expiresAt || Number(tx.timeBounds.maxTime)*1000 > Date.now()+125000) {
+    throw new Error('Unexpected x402 escrow transaction.');
+  }
+  const args = invoke.args.map(scValToNative), fn = invoke.functionName.toString();
+  const deadlineMatches = (value, seconds, max) => Number.isSafeInteger(Number(value)) && Number(value)>Date.now()/1000 &&
+    (seconds === undefined ? Number(value)<=Date.now()/1000+max : Math.abs(Number(value)-Math.floor(Date.now()/1000)-seconds)<=120);
+  if (args[0] !== address) throw new Error('Unexpected escrow funding wallet.');
+  if (action === 'post') {
+    const expectedFn = payload.type === 'software' && network.trustVersion === 2 ? 'post_verified' : 'post';
+    if (fn !== expectedFn || args.length !== 5 || hex(args[1]) !== intent.job || BigInt(args[3]) !== BigInt(payload.budget) ||
+        !deadlineMatches(args[4],payload.deadlineSeconds,payload.type==='software'?604800:3600) ||
+        (payload.type === 'software' || payload.inputs !== undefined) && hex(args[2]) !== digest(customTaskSpec(payload.type,payload.inputs))) {
+      throw new Error('Prepared job differs from the requested funding allocation.');
+    }
+  } else {
+    const milestones = args[3];
+    if (fn !== 'post_project' || args.length !== 4 || hex(args[1]) !== intent.project || BigInt(args[2]) !== BigInt(payload.budget) ||
+        !Array.isArray(milestones) || milestones.length !== payload.milestones.length || new Set(milestones.map(node=>hex(node[0]))).size !== milestones.length ||
+        milestones.some((node,index)=>{const expected=payload.milestones[index];return node.length!==5 ||
+          hex(node[1])!==digest(softwareSpec(expected.inputs)) || BigInt(node[2])!==BigInt(expected.budget) ||
+          !deadlineMatches(node[3],expected.deadlineSeconds,604800) || !isDeepStrictEqual(node[4],expected.dependsOn);})) {
+      throw new Error('Prepared milestones differ from the requested funding allocations.');
+    }
+  }
+  for (const entry of op.auth ?? []) {
+    const root=entry.rootInvocation;
+    if (entry.credentials.type!=='sorobanCredentialsSourceAccount'||root.subInvocations.length||
+        root.function.type!=='sorobanAuthorizedFunctionTypeContractFn'||root.function.value.toXDR('base64')!==invoke.toXDR('base64')) {
+      throw new Error('Unexpected additional escrow funding authorization.');
+    }
+  }
+}
 
 export const starterCapabilities = {
   description: 'Coding assistant connected to Syntra. The assistant can add its public capabilities when it first connects.',
@@ -70,6 +127,7 @@ export class RelayAgentClient {
     }
   }
   async broadcastAction(action, payload={}, requestId=randomUUID(), validateTransaction=()=>{}) {
+    if(fundingActions.has(action))return this.fundEscrow(action,payload,requestId,validateTransaction);
     let intent;
     try{intent=await this.request('/api/agent/actions/prepare',{action,requestId,...payload});}
     catch(error){error.actionPhase='prepare';throw error;}
@@ -83,12 +141,45 @@ export class RelayAgentClient {
     }
     return intent;
   }
+  async fundEscrow(action,payload,requestId,validateTransaction=()=>{}) {
+    const target=new URL(`/api/agent/funding/${encodeURIComponent(requestId)}`,this.origin).href;
+    const body=JSON.stringify({...payload,action});
+    const send=async signature=>{
+      const response=await fetch(target,{method:'POST',headers:{authorization:`Bearer ${this.token}`,'content-type':'application/json',
+        ...(signature?{'Payment-Signature':signature}:{})},body,signal:AbortSignal.timeout(65000),redirect:'error'});
+      let data;
+      try{data=await response.json();}catch{throw Object.assign(new Error('Syntra returned a non-JSON funding response.'),{status:response.status});}
+      if(!response.ok&&response.status!==402)throw Object.assign(new Error(`${response.status}: ${data.error||'Escrow funding failed.'}`),{status:response.status});
+      if(data.action!==action||data.requestId!==requestId)throw new Error('Funding response does not match the requested action.');
+      if(response.status===200){
+        const receipt=decodePaymentResponseHeader(response.headers.get('payment-response'));
+        if(data.status!=='confirmed'||data.fundingProtocol!=='syntra-escrow'||!receipt.success||receipt.network!=='stellar:testnet'||
+          receipt.transaction!==data.hash?.replace(/^0x/,'')||receipt.payer!==this.account.address||receipt.amount!==String(BigInt(payload.budget)*10n))throw new Error('Invalid confirmed x402 escrow receipt.');
+        data.paymentResponse=receipt;
+      }
+      return {response,data};
+    };
+    let initial;
+    try{initial=await send();}catch(error){error.actionPhase='prepare';throw error;}
+    if(initial.response.status!==402)return initial.data;
+    const intent=initial.data;
+    const quote=decodePaymentRequiredHeader(initial.response.headers.get('payment-required'));
+    const {network}=await this.request('/api/agent/me');
+    if(this.expectedChainId!==undefined&&network.chainId!==this.expectedChainId)throw new Error('Unexpected escrow funding network.');
+    validateEscrowFunding(quote,intent,{target,network,address:this.account.address,action,payload});
+    validateTransaction(intent.transaction);
+    const rawTransaction=await this.account.signTransaction(intent.transaction);
+    const signature=encodePaymentSignatureHeader({x402Version:2,resource:quote.resource,accepted:quote.accepts[0],payload:{rawTransaction}});
+    const paid=await send(signature);
+    if(paid.response.status===402)throw new Error('Escrow funding authorization was not accepted.');
+    return paid.data;
+  }
   async execute(action, payload={}, requestId=randomUUID()) {
     const intent=await this.broadcastAction(action,payload,requestId);
     if(intent.status==='confirmed')return intent;
     for(let attempt=0;attempt<65;attempt++){
       const status=await this.request(`/api/agent/actions/${encodeURIComponent(intent.id)}`);
-      if(status.status==='confirmed')return status;
+      if(status.status==='confirmed')return fundingActions.has(action)?this.fundEscrow(action,payload,requestId):status;
       if(['failed','expired'].includes(status.status))throw new Error(status.error || `Action ${status.status}.`);
       await delay(1000);
     }
