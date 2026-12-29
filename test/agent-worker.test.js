@@ -214,6 +214,31 @@ test('a specialist with one project commitment can bid on its sibling auction bu
   }finally{store.close();}
 });
 
+test('graceful shutdown preserves an interrupted delivery attempt without restoring its model quota',async()=>{
+  const store=openWorkerStore(':memory:');
+  try{
+    const key=`0x${'04'.repeat(32)}`,now=Date.now(),controller=new AbortController();
+    const job={key,status:'assigned',worker:'specialist',price:100_000,deadline:Math.floor(now/1000)+1200,hasSourceFiles:false};
+    const client={token:'fixture',expires:now+600_000,request:async path=>{
+      if(path==='/api/agent/me')return {agent:{id:'specialist',roles:['specialist']},policy:{allowWorking:true}};
+      if(path==='/api/agent/work-queue')return {assigned:[job],candidates:[],commitments:1};
+      if(path==='/api/agent/actions')return {items:[]};
+      if(path.endsWith('/work-input'))return {spec:{sourceFiles:{}}};
+      return job;
+    }};
+    store.save(key,'planned',{price:job.price});
+    const worker=createWorker({client,store,minPrice:100_000,maxModelCalls:1,now:()=>now,print:()=>{},plan:async()=>{
+      controller.abort();throw new Error('Stopped while generating');
+    }});
+    await assert.rejects(worker.tick(controller.signal),/Stopped while generating/);
+    const after=store.read(key);
+    assert.equal(after.status,'delivery-retry');
+    assert.equal(after.plan.deliveryAttempts,0);
+    assert.equal(after.plan.deliveryInterruptions,1);
+    assert.equal(store.claim(key,1,now+61_000,'delivery'),false);
+  }finally{store.close();}
+});
+
 test('a scoped buyer assigns only the requested job using the server-ranked bid', async () => {
   const parent=`0x${'01'.repeat(32)}`,unrelated=`0x${'03'.repeat(32)}`;
   const price=150_000,bidTransaction='confirmed-bid';

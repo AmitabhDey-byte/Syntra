@@ -406,6 +406,14 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
     return true;
   }
 
+  function preserveInterruptedDelivery(key,plan,signal){
+    if(!signal?.aborted||(plan.deliveryInterruptions??0)>=1)return false;
+    // No artifact or signature was produced. Keep the call counted against
+    // the rolling quota, while allowing one interrupted delivery to resume.
+    store.save(key,'delivery-retry',{...plan,deliveryAttempts:Math.max(0,(plan.deliveryAttempts??1)-1),deliveryInterruptions:1});
+    return true;
+  }
+
   async function sign(profile,action,payload,requestId,signal) {
     signal?.throwIfAborted();
     return client.broadcastAction(action,payload,requestId,transaction=>{
@@ -442,7 +450,7 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
           if(useFallback)print(`Using the configured fallback planner for ${job.key.slice(0,12)}.`);
           const planner=useFallback?leadFallback:plan;
           projectPlan=createLeadProjectPlan(detail,await planner(detail,signal,'decomposition'),budget,now());
-        }catch(error){if(!retryLeadTransport(job.key,record.plan,error))retryDelivery(job.key,record.plan);throw error;}
+        }catch(error){if(!preserveInterruptedDelivery(job.key,record.plan,signal)&&!retryLeadTransport(job.key,record.plan,error))retryDelivery(job.key,record.plan);throw error;}
         if(!projectPlan){retryDelivery(job.key,record.plan,'No valid milestone plan was generated.');return;}
         store.save(job.key,'planned',{...record.plan,projectPlan});
       }
@@ -553,7 +561,7 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
           const candidate=await (useFallback?deliveryFallback:plan)(deliveryJob,signal,'delivery');
           result=validate?{output:await validate(deliveryJob,candidate)}:await validateDelivery(deliveryJob,candidate);
         } catch(error){
-          retryDelivery(job.key,record.plan);
+          if(!preserveInterruptedDelivery(job.key,record.plan,signal))retryDelivery(job.key,record.plan);
           throw error;
         }
         if(!result.output){
