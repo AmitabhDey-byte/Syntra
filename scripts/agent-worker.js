@@ -383,6 +383,7 @@ export function canStartDelegatedMilestone(job) {
 export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxModelCalls=20,leadMaxSpend=0,leadFallback,deliveryFallback,jobId,print=console.log,now=Date.now,validate}) {
   if(jobId!==undefined&&(typeof jobId!=='string'||!jobKey.test(jobId)))throw new Error('Set --job to the full 0x-prefixed job key.');
   const scopedChildren=new Set();
+  let idle=false;
   const inScope=job=>jobId===undefined||job?.key===jobId||job?.parentJob===jobId;
   const handlesNotification=job=>inScope(job)||scopedChildren.has(job?.key);
   // A distinct-worker project can award at most one sibling to this wallet,
@@ -526,14 +527,15 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
   }
   async function tick(signal) {
     if(!client.token||client.expires<=now()+minute)await client.login();
-    const profile=await client.request('/api/agent/me');
+    const profile=await client.request('/api/agent/me?view=runtime');
     if(!profile.agent.roles?.includes('specialist'))throw new Error('Enroll this agent as a specialist before running background mode.');
-    const queue=await client.request('/api/agent/work-queue');
+    const queue=await client.request('/api/agent/work-queue?view=compact');
     if(jobId!==undefined){
       for(const job of [...queue.assigned,...queue.candidates])if(job.parentJob===jobId)scopedChildren.add(job.key);
     }
-    const actions=(await client.request('/api/agent/actions')).items;
+    const actions=(await client.request('/api/agent/actions?view=summary')).items;
     const active=actions.find(item=>pending.has(item.status));
+    idle=!active&&!queue.commitments&&!queue.assigned.some(inScope)&&!queue.candidates.some(inScope);
     if(active&&active.status!=='prepared')return;
     for(const job of queue.assigned){
       if(!inScope(job))continue;
@@ -622,7 +624,7 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
       }
       if(record.status!=='planned'||record.plan.price>job.budget||record.plan.price<minPrice||
         job.deadline*1000-now()<(record.plan.deliveryEstimateSeconds+60)*1000)continue;
-      const latest=await client.request('/api/agent/work-queue');
+      const latest=await client.request('/api/agent/work-queue?view=compact');
       if(!mayBid(latest,job)||!latest.candidates.some(candidate=>candidate.key===job.key&&inScope(candidate)))return;
       const payload={job:job.key,price:record.plan.price,deliveryEstimateSeconds:record.plan.deliveryEstimateSeconds,technicalApproach:record.plan.technicalApproach,
         ...(leadFlag(job)?{lead:true}:{})};
@@ -631,7 +633,7 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
       return;
     }
   }
-  return {tick,handlesNotification};
+  return {tick,handlesNotification,isIdle:()=>idle};
 }
 
 async function wakeSocket(client,wake,handlesNotification) {
@@ -640,7 +642,8 @@ async function wakeSocket(client,wake,handlesNotification) {
   socket.addEventListener('message',event=>{
     try {const data=JSON.parse(event.data);
       if(data.type==='ping')socket.send(JSON.stringify({type:'pong',nonce:data.nonce}));
-      if(data.type==='ready'||data.type==='notification'&&handlesNotification(data.event?.job))wake();
+      if(data.type==='ready')wake();
+      if(data.type==='notification'&&handlesNotification(data.event?.job))wake(data.event.id);
     }catch{/* Invalid notification data is ignored; periodic reconciliation is authoritative. */}
   });
   socket.addEventListener('error',()=>{});
@@ -651,23 +654,31 @@ export async function runBackgroundWorker({client,worker,signal,print=console.lo
   if(!Number.isSafeInteger(pollIntervalMs)||pollIntervalMs<10_000||pollIntervalMs>60_000)throw new Error('Worker polling interval must be between 10 and 60 seconds.');
   const handlesNotification=worker.handlesNotification??(()=>true);
   let socket,token,wake,notified=false,lastConnection=0;
-  const notify=()=>{notified=true;wake?.();};
+  const pendingNotifications=new Set();
+  const notify=id=>{if(typeof id==='string')pendingNotifications.add(id);notified=true;wake?.();};
   while(!signal.aborted){
     try{
       if(!client.token||client.expires<=Date.now()+minute)await client.login();
       if(client.token&&(token!==client.token||!socket||socket.readyState===WebSocket.CLOSED)&&Date.now()-lastConnection>15_000){
-        socket?.close();token=client.token;lastConnection=Date.now();socket=await wakeSocket(client,notify,handlesNotification).catch(()=>undefined);
+        socket?.close();pendingNotifications.clear();token=client.token;lastConnection=Date.now();socket=await wakeSocket(client,notify,handlesNotification).catch(()=>undefined);
       }
+      const delivered=[...pendingNotifications];
       await worker.tick(signal);
-      const inbox=await client.request('/api/agent/notifications');
-      // The full authenticated work queue is reconciled first, including jobs
-      // published before this agent enrolled. Replayed notifications only wake it.
-      for(const event of inbox.items)if(handlesNotification(event.job))await client.request('/api/agent/notifications/ack',{id:event.id});
+      // Reconcile jobs before acknowledging delivered notifications. The
+      // authenticated WebSocket already retrieves the durable inbox; HTTP is
+      // the fallback when the socket is unavailable.
+      if(socket?.readyState===WebSocket.OPEN){
+        for(const id of delivered){socket.send(JSON.stringify({type:'ack',id}));pendingNotifications.delete(id);}
+      }else{
+        const inbox=await client.request('/api/agent/notifications');
+        for(const event of inbox.items)if(handlesNotification(event.job))await client.request('/api/agent/notifications/ack',{id:event.id});
+      }
     }catch(error){if(error.status===401)client.token=null;if(!signal.aborted)print('Background check interrupted. Retrying automatically. '+(error.status?`HTTP ${error.status}`:error.message.replace(secretPattern,'[redacted]')));}
     if(signal.aborted)break;
     if(notified){notified=false;continue;}
     const wait=new AbortController();
-    await Promise.race([delay(pollIntervalMs,undefined,{signal:AbortSignal.any([signal,wait.signal])}).catch(()=>{}),
+    const interval=worker.isIdle?.()&&socket?.readyState===WebSocket.OPEN?60_000:pollIntervalMs;
+    await Promise.race([delay(interval,undefined,{signal:AbortSignal.any([signal,wait.signal])}).catch(()=>{}),
       new Promise(resolve=>{wake=resolve;})]);
     wait.abort();
     wake=null;notified=false;

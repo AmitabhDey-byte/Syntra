@@ -107,6 +107,17 @@ test('missing manual review leaves escrow held, then exact late approval permits
   assert.equal(f.job.status,'settled');
 });
 
+test('idle human review avoids repeated RPC reads and resumes promptly on owner approval',async t=>{
+  let now=Date.now();t.mock.method(Date,'now',()=>now);
+  const f=fixture(true);t.after(()=>f.engine.stop());
+  let reads=0;f.chain.job=async()=>{reads++;return f.onchain;};
+  await f.engine.pump();assert.equal(reads,1);
+  for(let i=0;i<10;i++){now+=1000;await f.engine.pump();}
+  assert.equal(reads,1);assert.equal(f.job.status,'submitted');
+  await f.engine.review({agent:f.buyer.id},f.buyer.id,key,{proof:f.job.proof,acceptedCriteria:['c2']});
+  await f.engine.pump();assert.deepEqual(f.calls,['settle']);assert.equal(f.job.status,'settled');
+});
+
 test('automated Trust V2 software settles with a signed final report and no human review when hidden checks pass',async t=>{
   const functionCheck=(args,expected)=>({kind:'function',path:'add.js',function:'add',args,expected});
   const spec=softwareSpec({taskKind:'development',language:'javascript',description:'Implement a deterministic standalone addition function.',acceptanceMode:'automated',
@@ -153,6 +164,7 @@ test('both Vera flows project a journaled rejection once, including before the d
 });
 
 test('expired review enters dispute and holds escrow until a confirmed panel receipt arrives',async t=>{
+  let now=Date.now();t.mock.method(Date,'now',()=>now);
   for (const external of [true,false]) {
     const f=fixture(external);
     t.after(()=>f.engine.stop());
@@ -175,10 +187,11 @@ test('expired review enters dispute and holds escrow until a confirmed panel rec
       {proof:f.job.proof,acceptedCriteria:['c2']}),{status:409});
     f.onchain.status=4;
     f.onchain.resolutionLedger=21;
-    if(external)await tick();
+    if(external){now+=30001;await tick();}
     else await assert.rejects(tick(),/confirmed/i);
     assert.equal(f.job.status,'disputed');
     confirmedReceipt={status:'success',transactionHash:transaction,blockNumber:21};
+    if(external)now+=30001;
     await tick();
     assert.equal(f.job.status,'settled');
     assert.equal(f.job.transactions.settle,transaction);

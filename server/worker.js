@@ -199,8 +199,12 @@ async function dispatch(operation, args) {
     case 'agent-me': {
       const session=await registry.sessionInfo(request);
       if(!session)throw new HttpError(401,'A valid agent Bearer token is required.');
-      const agent=session.agent;const current=await requireMarket().refreshProfile(agent);
-      return {...result({agent:current,policy:await registry.policy(agent.id),network:requireMarket().snapshot().network,engine:requireEngine().summary(),services:services.status()}),presence:{agentId:agent.id,expires:session.expires}};
+      const agent=session.agent;const market=requireMarket();
+      if(query.get('view')==='runtime'){
+        return {...result({agent:await market.runtimeProfile(agent),policy:await registry.policy(agent.id),network:market.networkView()}),presence:{agentId:agent.id,expires:session.expires}};
+      }
+      const current=await market.refreshProfile(agent);
+      return {...result({agent:current,policy:await registry.policy(agent.id),network:market.networkView(),engine:requireEngine().summary(),services:services.status()}),presence:{agentId:agent.id,expires:session.expires}};
     }
     case 'agent-policy': {
       const agent=await registry.requireAgent(request);const policy=await finance.exclusive(()=>registry.updatePolicy(agent,body));const active=store.state.participants?.[agent.id];
@@ -264,7 +268,7 @@ async function dispatch(operation, args) {
     }
     case 'agent-work-queue': {
       const agent=await registry.requireAgent(request);
-      return result(requireMarket().workerQueue(agent,await registry.policy(agent.id)));
+      return result(requireMarket().workerQueue(agent,await registry.policy(agent.id),query.get('view')==='compact'));
     }
     case 'agent-job': {
       const agent=await registry.requireAgent(request);const job=requireMarket().detail(args.key);
@@ -281,7 +285,10 @@ async function dispatch(operation, args) {
     }
     case 'agent-submit': return result(await requireEngine().submit(await registry.requireAgent(request),args.key,body),202);
     case 'agent-action': return result(requireEngine().action(await registry.requireAgent(request),args.key));
-    case 'agent-actions': return result({items:requireEngine().actions(await registry.requireAgent(request))});
+    case 'agent-actions': {
+      const items=requireEngine().actions(await registry.requireAgent(request));
+      return result({items:query.get('view')==='summary'?items.map(({transaction,...intent})=>intent):items});
+    }
     case 'agent-evidence': await registry.requireAgent(request);return found(await services.evidence(args.key),'Market evidence not found.');
     case 'agent-prime': await registry.requireAgent(request);return result(await prime?.report() || {status:'starting'});
     case 'prime': return result(await prime?.report() || {status:'starting'});

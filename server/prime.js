@@ -6,6 +6,10 @@ import { reviewExpired } from './review-policy.js';
 export function createRelayPrime(market, engine, store, services, config, payments) {
   let timer, running, reconciliation;
   let evidenceCheck, lastEvidenceCheck = 0, evidenceIncidents = [];
+  // Monitoring reports are regenerated after a restart. Persisting a new
+  // timestamp would rewrite the entire authoritative Neon market journal.
+  let latestReport;
+  delete store.state.prime;
   const monitor = async () => {
     const now=Date.now();
     const snapshot=market.snapshot();
@@ -63,8 +67,7 @@ export function createRelayPrime(market, engine, store, services, config, paymen
       incidents:incidents.slice(0,50),recommendations:recommendations.slice(0,50),
       recovery:recovery?'Authorized action reconciliation requested.':'Monitoring normally.',
       permissions:['observe','recommend','reconcile-authorized-actions']};
-    store.state.prime=report;
-    store.save();
+    latestReport=report;
     return report;
   };
   function tick(){if(!running)running=monitor().catch(error=>console.error(`[prime] ${error.message}`)).finally(()=>{running=null;});return running;}
@@ -72,7 +75,7 @@ export function createRelayPrime(market, engine, store, services, config, paymen
     start(){if(timer)return;void tick();timer=setInterval(tick,10000).unref();},
     async stop(){clearInterval(timer);timer=undefined;await running;await reconciliation;await evidenceCheck;},
     async report(){
-      const previous=store.state.prime;
+      const previous=latestReport;
       if(previous?.revision===store.state.seq && Date.now()-Date.parse(previous.checkedAt)<10000) return previous;
       return await tick() || previous;
     }

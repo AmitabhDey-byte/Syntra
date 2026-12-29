@@ -42,7 +42,8 @@ test('wallet profiles refresh deposits made outside the marketplace and deduplic
   assert.equal(market.profile(neel.id).balance, balance);
 });
 
-test('directory refresh rotates through registered wallets in bounded batches', async () => {
+test('directory refresh shares a bounded balance batch across concurrent spectators', async t => {
+  let now=Date.now();t.mock.method(Date,'now',()=>now);
   const store = openStore(null);
   const registrations = Array.from({length:9}, (_,i)=>({ id:`new-${i}`, registered:true, address:`wallet-${i}` }));
   const reads = [];
@@ -53,6 +54,10 @@ test('directory refresh rotates through registered wallets in bounded batches', 
   assert.equal(reads.length,4);
   assert.equal(initial.filter(agent=>agent.balance===1000).length,4);
   const next = await market.refreshDirectory(registrations);
+  assert.equal(reads.length,4);
+  assert.equal(next.filter(agent=>agent.balance===1000).length,4);
+  now+=15001;
+  const rotated=await market.refreshDirectory(registrations);
   assert.equal(reads.length,8);
-  assert.equal(next.filter(agent=>agent.balance===1000).length,8);
+  assert.equal(rotated.filter(agent=>agent.balance===1000).length,8);
 });

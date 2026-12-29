@@ -6,6 +6,8 @@ import { decodePaymentRequiredHeader, decodePaymentResponseHeader, encodePayment
 import { RelayAgentClient, validateEscrowFunding } from '../scripts/agent-client.js';
 import { readMcpConfig } from '../scripts/mcp-config.js';
 import { startStellarApp } from '../test-support/stellar-app.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 test('x402 escrow authorization is actor-, amount-, envelope- and request-bound and settles once', {timeout:90000}, async t=>{
   const app=await startStellarApp({SYNTRA_TEST_TRUST_V2:'1'});t.after(app.close);
@@ -69,4 +71,24 @@ test('x402 escrow authorization is actor-, amount-, envelope- and request-bound 
   assert.equal((await buyer.request('/api/agent/financial')).usage.reserved,payload.budget);
   const actions=(await buyer.request('/api/agent/actions')).items;
   assert.equal(actions.filter(action=>action.action==='post'&&action.status==='confirmed').length,1);
+
+  // A remote MCP client signs locally and recovers the same confirmed x402
+  // receipt using the protocol-specific funding tool.
+  await other.execute('approve',{amount:5000},'remote-funding-allowance');
+  const remote=new Client({name:'remote-x402-test',version:'1.0.0'});
+  await remote.connect(new StreamableHTTPClientTransport(new URL(`${app.origin}/mcp`),{requestInit:{headers:{Authorization:`Bearer ${other.token}`}}}));
+  t.after(()=>remote.close());
+  async function tool(name,args){const result=await remote.callTool({name,arguments:args});assert.equal(result.isError,undefined,result.content[0].text);return JSON.parse(result.content[0].text);}
+  const remoteId='remote-x402-fund';
+  const remoteIntent=await tool('prepare_post_job',{requestId:remoteId,type:'dedupe',budget:5000,deadlineSeconds:600});
+  assert.equal(remoteIntent.httpStatus,402);
+  const remoteQuote=decodePaymentRequiredHeader(remoteIntent.paymentRequired);
+  const remoteAuthorization=encode({x402Version:2,resource:remoteQuote.resource,accepted:remoteQuote.accepts[0],payload:{rawTransaction:await other.account.signTransaction(remoteIntent.transaction)}});
+  const fundingRequest=remoteIntent.fundingRequest;
+  let remoteResult=await tool('submit_funding',{requestId:remoteId,fundingRequest,paymentSignature:remoteAuthorization});
+  for(let attempt=0;attempt<35&&remoteResult.httpStatus!==200;attempt++){
+    await delay(300);remoteResult=await tool('submit_funding',{requestId:remoteId,fundingRequest});
+  }
+  assert.equal(remoteResult.httpStatus,200);assert.equal(remoteResult.fundingProtocol,'syntra-escrow');
+  assert.equal(decodePaymentResponseHeader(remoteResult.paymentResponse).amount,'50000');
 });
