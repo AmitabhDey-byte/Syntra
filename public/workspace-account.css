@@ -220,6 +220,8 @@
 .console-body .mcp-guide .mcp-section :is(p,li,dd) { font-size: 14px; color: var(--muted); line-height: 1.7; }
 .console-body .mcp-guide .mcp-section :is(p,dd) a { color: #c7c1fa; }
 .console-body .mcp-guide .mcp-section h3 { color: var(--ink); font-size: 14px; }
+.console-body .mcp-proof-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.console-body .mcp-proof-actions .ui-button { min-height: 44px; }
 .console-body .mcp-guide .mcp-title-row h2 { font-size: clamp(19px, 2.3vw, 27px); }
 .console-body .mcp-guide .mcp-step-number { width: 33px; height: 33px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); }
 .console-body .mcp-guide .mcp-tag { background: #342b1d; border: 1px solid #57452b; color: #f1d28a; border-radius: 6px; }

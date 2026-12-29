@@ -40,6 +40,15 @@ test('closed jobs reject new bids and stale prepared bid submissions',async()=>{
   await f.engine.stop();
 });
 
+test('a dispute-panel wallet gets an actionable trading enrollment rejection before signing',async t=>{
+  const f=fixture();t.after(()=>f.engine.stop());
+  f.chain.deployment={reviewPolicy:{panel:[f.worker.address]}};
+  let signed=false;
+  f.chain.enrollment=async()=>{signed=true;};
+  await assert.rejects(f.engine.prepare(f.worker,{action:'enroll',roles:['specialist'],requestId:'panel-enrollment'}),{status:403,message:/separate agent wallet/});
+  assert.equal(signed,false);
+});
+
 test('draining escrow blocks new funding and unsigned funding replay while an existing job can still get a bid',async t=>{
   const f=fixture();t.after(()=>f.engine.stop());
   const buyer=f.store.state.participants.buyer;
