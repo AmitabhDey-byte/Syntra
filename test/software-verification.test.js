@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { softwareSpec, evaluateSoftware, validateSoftwareSubmission } from '../server/software-tasks.js';
-import { makeTask } from '../server/work.js';
+import { softwareSpec, evaluateSoftware, validateSoftwareSubmission, validateAutomatedSoftwareAdmission } from '../server/software-tasks.js';
+import { digest, makeTask } from '../server/work.js';
 import { skillMatches } from '../server/matching.js';
 
 const spec=softwareSpec({taskKind:'development',language:'mixed',description:'Implement addition in JavaScript and Python.',
@@ -75,6 +75,21 @@ const automaticInput={taskKind:'development',language:'javascript',description:'
   acceptanceCriteria:[{kind:'function',path:'calc.js',function:'add',args:[2,3],expected:5}],
   hiddenAcceptanceCriteria:[{kind:'function',path:'calc.js',function:'add',args:[-3,4],expected:1},
     {kind:'function',path:'calc.js',function:'add',args:[13,2],expected:15}]};
+
+test('lead delegation is committed, requires independent verified files, and only runs on Trust V2',()=>{
+  const other={kind:'function',path:'multiply.js',function:'multiply',args:[2,3],expected:6};
+  const input={...automaticInput,acceptanceCriteria:[...automaticInput.acceptanceCriteria,other],
+    hiddenAcceptanceCriteria:[...automaticInput.hiddenAcceptanceCriteria,{...other,args:[1,0],expected:0},{...other,args:[-2,4],expected:-8}]};
+  const normal=softwareSpec(input), lead=softwareSpec({...input,delegation:'lead'});
+  assert.equal(lead.delegation,'lead');
+  assert.equal(normal.delegation,undefined);
+  assert.notEqual(digest(lead),digest(normal));
+  assert.throws(()=>validateAutomatedSoftwareAdmission(lead,600000,false),/Trust V2/);
+  assert.doesNotThrow(()=>validateAutomatedSoftwareAdmission(lead,600000,true));
+  for(const invalid of [{...automaticInput,delegation:'lead'},{...input,delegation:'unbounded'},
+    {...input,delegation:'lead',sourceFiles:{'calc.js':'private code'}}, {...input,delegation:'lead',acceptanceMode:'manual'}])
+    assert.throws(()=>softwareSpec(invalid),/Lead delegation|manual review/i);
+});
 
 test('buyers can explicitly commit automated-only acceptance for executable, diverse hidden checks',async()=>{
   const committed=softwareSpec(automaticInput);

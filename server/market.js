@@ -137,6 +137,7 @@ export function createMarket(chain, store, payments) {
       const {sourceFiles,hiddenAcceptanceCriteria,...publicSpec}=job.spec||{};
       view.spec=includeSoftwareArtifacts?{...publicSpec,sourceFiles}:publicSpec;
       view.hasSourceFiles=Object.keys(sourceFiles||{}).length>0;
+      if(job.spec?.delegation==='lead')view.delegation='lead';
       if(hiddenAcceptanceCriteria?.length)view.hiddenCriteriaCount=hiddenAcceptanceCriteria.length;
       if(includeHiddenCriteria&&hiddenAcceptanceCriteria?.length)view.hiddenAcceptanceCriteria=hiddenAcceptanceCriteria;
       if(detailed){
@@ -149,6 +150,7 @@ export function createMarket(chain, store, payments) {
     return detailed ? {
       ...view, output:job.type==='software'&&!includeSoftwareArtifacts?undefined:output, timeline: state.events.filter(event => job.timeline.includes(event.id)),
       ...(job.projectId?{project:projectView(state,job.projectId,chain.accounts?.vera?.keypair)}:{}),
+      ...(job.leadProjectId?{leadProject:projectView(state,job.leadProjectId,chain.accounts?.vera?.keypair)}:{}),
       ...(job.status === 'open' ? { selection: rankings().rank(job) } : {}),
     } : { ...view, spec: undefined, timeline: undefined };
   }

@@ -7,7 +7,7 @@ import { skillMatches } from './matching.js';
 import { acceptsBids,latestConfirmedBids } from './job-lifecycle.js';
 import { automaticSelection,buyerOptions } from './buyer-selection.js';
 import { holdForDispute, reviewExpired } from './review-policy.js';
-import { createProjectDraft } from './collaboration.js';
+import { createProjectDraft, validateDelegatedDelivery } from './collaboration.js';
 
 const terminal = new Set(['settled', 'refunded', 'skipped']);
 const pending = new Set(['prepared', 'queued', 'broadcast', 'retrying']);
@@ -65,6 +65,23 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
   function status(job, expected) {
     if (job.status !== expected || job.deadline <= Date.now() / 1000) fail(409, 'The job is no longer in the required state.');
   }
+  async function verifyLeadParent(project, agentId, children) {
+    if(!project?.parentJob)return;
+    const parent=getJob(project.parentJob);
+    owns({id:agentId},parent,'worker');
+    status(parent,'assigned');
+    const onchain=await chain.job(parent.key);
+    if(onchain.status!==2||onchain.worker!==state.participants[agentId]?.address||onchain.price!==parent.price||
+       parent.spec?.delegation!=='lead'||parent.leadProjectId&&parent.leadProjectId!==project.key||children.some(child=>child.deadline>=parent.deadline)||project.budget>parent.price)
+      fail(409,'The lead project no longer matches the confirmed parent assignment.');
+  }
+  const leadJob=job=>job.spec?.delegation==='lead';
+  function enforceStrongestLead(job,agentId,selection) {
+    if(!leadJob(job))return;
+    const ranked=selection??market.rankings().rank(job);
+    const winner=ranked.ranking.find(bid=>!bid.deadlineRisk&&bid.deliveryEstimateSeconds+30<=ranked.secondsLeft);
+    if(winner?.agent!==agentId)fail(409,'Assign the strongest currently eligible lead offer.');
+  }
   function ensureBidding(job){
     if(!acceptsBids(state,job))fail(409,'Bidding is closed for this job.');
   }
@@ -93,7 +110,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
   }
   const record = (job, type, actor, message, details) => market.recordExternal(job, type, actor, message, details);
   const spendingRequest=(action,job,payload,requestId,fingerprint)=>action==='post-project'?{
-    id:`project:${payload.projectId}`,job:job.key,action,amount:payload.totalBudget,requestId,fingerprint,title:payload.title,description:'Fund committed milestone allocations in one escrow transfer.'
+    id:`project:${payload.projectId}`,job:payload.parentJob??job.key,action,amount:payload.totalBudget,requestId,fingerprint,title:payload.title,description:'Fund committed milestone allocations in one escrow transfer.'
   }:action==='post'||action==='offer-swarm'?{
     id:`${action==='post'?'post':'swarm'}:${job.key}`,job:job.key,action,
     amount:action==='post'?job.budget:payload.fee,requestId,fingerprint,title:job.title,description:job.description
@@ -187,9 +204,10 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
           if(!chain.supportsTrustV2)fail(409,'Shared milestone funding requires Trust V2 escrow.');
           if(!enrollment.buyer||!policy.allowBuying)fail(403,'Your wallet is not authorized to fund a project.');
           projectDraft=createProjectDraft(input,agent,policy,state,config,market.allocateNumber);
+          await verifyLeadParent(projectDraft.project,agent.id,projectDraft.drafts);
           job=projectDraft.drafts[0];
           fn='postProject';args=[projectDraft.project.key,BigInt(projectDraft.project.budget),projectDraft.chainMilestones];
-          payload={projectId:projectDraft.project.key,totalBudget:projectDraft.project.budget,title:projectDraft.project.title};
+          payload={projectId:projectDraft.project.key,totalBudget:projectDraft.project.budget,title:projectDraft.project.title,...(input.parentJob?{parentJob:input.parentJob}:{})};
         } else if (action === 'post') {
           if (!enrollment.buyer || !policy.allowBuying) fail(403, 'Your wallet is not authorized to publish jobs.');
           if(Number.isSafeInteger(input.budget)&&input.budget>policy.maxBudget)
@@ -233,11 +251,13 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
             case 'bid': {
               await verifyBidding(job);
               const previous = latestConfirmedBids(job).get(agent.id)?.price ?? null;
-              if (!enrollment.specialist || !policy.allowWorking || job.buyer === agent.id) fail(403, 'Your wallet cannot bid on this job.');
+              if (!enrollment.specialist || !policy.allowWorking || job.buyer === agent.id || job.parentBuyer===agent.id) fail(403, 'Your wallet cannot bid on this job.');
+              if(leadJob(job)&&(!enrollment.buyer||!policy.allowBuying||policy.maxOpenJobs<2||policy.maxBudget<2000))fail(403,'A lead must be authorized to buy and fulfill work and have room for at least two funded milestones.');
               if(job.bids.length>=1000||job.bids.filter(bid=>bid.agent===agent.id).length>=20)fail(429,'The job offer limit has been reached.');
               if(Number.isSafeInteger(input.price)&&input.price>job.budget)
                 finance.flag({agent:agent.id,job:job.key,requestId:input.requestId,kind:'bid-over-budget',amount:input.price,limit:job.budget,message:'Bid exceeds the published buyer budget.',violation:true});
               if (!integer(input.price, 1, job.budget) || (previous !== null && input.price >= previous) || (job.paid && input.price <= config.dataPrice)) fail(422, 'Bid must fit the budget, cover required data costs, and lower any previous offer.');
+              if(leadJob(job)&&input.price<2000)fail(422,'A lead bid must cover at least two minimum milestone allocations.');
               const rationale = typeof input.rationale === 'string' ? input.rationale.trim().slice(0, 280) : '';
               fn = 'bid'; args = [job.key, BigInt(input.price)];
               payload = {price:input.price, previous, rationale, leading:job.bids.length ? Math.min(...job.bids.map(bid => bid.price)) : null};
@@ -261,6 +281,8 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
               const role = await chain.participant(candidate.address);
               if (candidatePolicy.paused || !candidatePolicy.allowWorking || !role.specialist || role.suspended) fail(409, 'The selected specialist is unavailable.');
               const selection = market.rankings().rank(job);
+              if(leadJob(job)&&(!role.buyer||!candidatePolicy.allowBuying))fail(409,'The selected lead cannot fund milestones.');
+              if(!automatic)enforceStrongestLead(job,candidate.id,selection);
               const selected = selection.ranking.find(bid => bid.agent === candidate.id && bid.price === offer.price);
               if (!selected) fail(409, 'The selected offer is no longer eligible.');
               const ranking = selection.ranking.slice(0, 10);
@@ -302,6 +324,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
               const proof = digest(input.output);
               let valid = false;
               if(job.type===softwareType){
+                if(leadJob(job))validateDelegatedDelivery(state,job,input.output);
                 try{validateSoftwareSubmission(job.spec,input.output);}catch(error){fail(422,error.message);}
                 job.verificationStatus='RUNNING';store.save();market.notify();
                 let evaluation,envelope;
@@ -375,7 +398,9 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
         if(intent.action==='post-project'&&intent.payload.totalBudget>policy.maxBudget)fail(409,'The prepared project exceeds your current policy.');
         if(intent.action==='post')checkSoftwareAdmission(getJob(intent.job),409);
         if(intent.action==='post-project'){
-          for(const job of state.jobs.filter(job=>job.projectId===intent.payload.projectId))checkSoftwareAdmission(job,409);
+          const children=state.jobs.filter(job=>job.projectId===intent.payload.projectId);
+          await verifyLeadParent(state.projects[intent.payload.projectId],agent.id,children);
+          for(const child of children)checkSoftwareAdmission(child,409);
         }
       }
       if (intent.action === 'assign') {
@@ -390,6 +415,11 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
         const policy = await registry.policy(candidate.id);
         const role = await chain.participant(candidate.address);
         if (policy.paused || !policy.allowWorking || !role.specialist || role.suspended) fail(409, 'The selected specialist is unavailable.');
+        if(leadJob(job)&&(!role.buyer||!policy.allowBuying))fail(409,'The selected lead cannot fund milestones.');
+        if(!intent.payload.automatic){
+          try{enforceStrongestLead(job,candidate.id);}
+          catch(error){if(error.status===409)expire(intent,error.message);throw error;}
+        }
       }
       const financial=intent.financial || spendingRequest(intent.action,intent.job?getJob(intent.job):null,intent.payload,intent.requestId,intent.fingerprint);
       if(financial){await finance.reserve(agent.id,financial);intent.financial=financial;}
@@ -477,7 +507,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       if (!roles.external) throw new Error('Enrollment receipt did not activate the participant.');
       const policy=await registry.policy(intent.agent);
       state.participants[intent.agent] = {...intent.agentProfile,registered:true,role:roles.buyer && roles.specialist ? 'Buyer / Specialist' : roles.buyer ? 'Buyer' : 'Specialist',
-        roles:[...(roles.buyer ? ['buyer'] : []),...(roles.specialist ? ['specialist'] : [])], enrollmentTx:info.tx,paused:policy.paused,allowWorking:policy.allowWorking};
+        roles:[...(roles.buyer ? ['buyer'] : []),...(roles.specialist ? ['specialist'] : [])], enrollmentTx:info.tx,paused:policy.paused,allowWorking:policy.allowWorking,allowBuying:policy.allowBuying};
     }
     intent.status = 'confirmed'; intent.block = info.block; intent.error = null; lastProgress = Date.now();
     intent.bidReceiptPending=false;
@@ -493,6 +523,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
         if(project.status!=='preparing'){store.save();break;}
         const children=project.children.map(getJob);
         project.status='funded';project.fundingTransaction=info.tx;
+        if(project.parentJob)getJob(project.parentJob).leadProjectId=project.key;
         for(const child of children){child.status='blocked';child.transactions.fund=info.tx;}
         finance.release(intent.financial.id);
         for(const child of children)record(child,'milestone-funded',actor,'Parent escrow funded this milestone allocation.',{amount:child.budget,project:project.key,...info});
@@ -655,6 +686,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       return;
     }
     if(job.type===softwareType){
+      if(leadJob(job))validateDelegatedDelivery(state,job,job.output);
       if(job.reviewDecision?.decision==='reject'){
         const tx=await chain.escrow(`${job.key}:external:dispute`,'vera','openDispute',[job.key,job.proof]);
         job.status='disputed';job.transactions.dispute=tx.tx;
@@ -744,7 +776,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     if(job.paid&&!job.payment)fail(402,'The assigned specialist must purchase the dataset through x402 first.');
     if(partner)return {job:key,role:'partner',...swarmInputs(job,'partner')};
     const {hiddenAcceptanceCriteria,...spec}=job.spec||{};
-    return {job:key,role:'lead',spec,premium:job.premium};
+    return {job:key,role:'lead',spec,premium:job.premium,...(job.leadProjectId?{leadProjectId:job.leadProjectId}:{})};
   }
   async function review(user,agentId,key,input) {
     return exclusive(async()=>{

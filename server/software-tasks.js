@@ -77,6 +77,7 @@ function validateAutomatedCriteria(input,visible,hidden,sourceFiles) {
 }
 
 export function validateAutomatedSoftwareAdmission(spec,budget,supportsTrustV2,maxBudget=automatedSoftwareDefaultMaxBudget) {
+  if(spec.delegation==='lead'&&!supportsTrustV2)throw new Error('Lead-managed software projects require Trust V2 escrow.');
   if(spec.acceptanceMode!=='automated')return;
   if(!supportsTrustV2)throw new Error('Automated software acceptance requires Trust V2 escrow.');
   if(budget>maxBudget)throw new Error(`Automated software acceptance has a maximum budget of ${maxBudget} atomic units.`);
@@ -102,10 +103,14 @@ export function softwareSpec(input) {
   if(acceptanceMode==='manual'&&!acceptanceCriteria.some(item=>item.kind==='manual'))
     throw new Error('Software jobs require at least one visible manual review criterion before escrow can be released.');
   const sourceFiles=files(input.sourceFiles ?? {},true);
+  if(input.delegation!==undefined&&(input.delegation!=='lead'||Object.keys(sourceFiles).length||!['development','testing'].includes(input.taskKind)||
+      acceptanceMode!=='automated'||new Set(acceptanceCriteria.filter(criterion=>criterion.kind==='function').map(criterion=>criterion.path)).size<2))
+    throw new Error('Lead delegation requires automated standalone development or testing with at least two independently tested files and no attached source files.');
   if(acceptanceMode==='automated')validateAutomatedCriteria(input,acceptanceCriteria,hiddenAcceptanceCriteria,sourceFiles);
   const spec={version:1,taskKind:input.taskKind,language:input.language,description:input.description.trim(),
     requiredSkills:[...new Set(requiredSkills.map(skill=>skill.trim()))],sourceFiles,acceptanceCriteria};
   if(acceptanceMode==='automated')spec.acceptanceMode=acceptanceMode;
+  if(input.delegation==='lead')spec.delegation='lead';
   if(hiddenAcceptanceCriteria.some(item=>item.kind==='manual'))throw new Error('Hidden acceptance criteria must be automated checks; manual review belongs in visible criteria.');
   if(hiddenAcceptanceCriteria.length)spec.hiddenAcceptanceCriteria=hiddenAcceptanceCriteria;
   if(githubIssueBinding(spec.description)){

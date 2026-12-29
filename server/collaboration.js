@@ -9,6 +9,41 @@ const validMoney=value=>Number.isSafeInteger(value)&&value>=1000;
 const terminal=new Set(['settled','refunded','skipped']);
 const invalid=message=>{throw new HttpError(422,message);};
 
+function validateDelegatedScope(parent,specs) {
+  const parentCriteria=parent.spec.acceptanceCriteria;
+  const covered=new Set();
+  const criterionHash=({id,...criterion})=>digest(criterion);
+  for(const spec of specs){
+    const paths=new Set(spec.acceptanceCriteria.map(criterion=>criterion.path));
+    if([...paths].some(path=>covered.has(path)))invalid('Each parent file must be delegated to exactly one milestone.');
+    const required=parentCriteria.filter(criterion=>paths.has(criterion.path));
+    if(digest(required.map(criterionHash).sort())!==digest(spec.acceptanceCriteria.map(criterionHash).sort()))
+      invalid('Milestones must preserve every original public check for their assigned paths.');
+    const sourceFiles=Object.fromEntries(Object.entries(parent.spec.sourceFiles||{}).filter(([path])=>paths.has(path)));
+    if(digest(sourceFiles)!==digest(spec.sourceFiles))invalid('A milestone may only receive the original source for its assigned files.');
+    for(const path of paths)covered.add(path);
+  }
+  if(parentCriteria.some(criterion=>!covered.has(criterion.path)))invalid('Milestones must cover every publicly tested parent file.');
+}
+
+/** Require the exact independently verified milestone artifacts to form the final delivery. */
+export function validateDelegatedDelivery(state,parent,output) {
+  const project=state.projects?.[parent.leadProjectId];
+  if(!project||project.status!=='funded'||project.parentJob!==parent.key||project.buyer!==parent.worker||project.budget>parent.price)
+    throw new HttpError(409,'The lead must confirm one milestone project before submitting the parent delivery.');
+  const files={};
+  for(const id of project.children){
+    const child=state.jobs.find(job=>job.key===id);
+    if(!child||child.parentJob!==parent.key||child.projectId!==project.key||child.buyer!==parent.worker||child.status!=='settled'||child.arbitrated||!child.anchoredReportHash||!child.transactions?.settle||!child.output?.files||digest(child.output)!==child.proof)
+      throw new HttpError(409,'Every delegated milestone must be independently verified and normally settled before parent submission.');
+    for(const [path,source] of Object.entries(child.output.files)){
+      if(Object.hasOwn(files,path))throw new HttpError(409,'Milestone artifacts overlap.');
+      Object.defineProperty(files,path,{value:source,enumerable:true});
+    }
+  }
+  if(!output?.files||digest(files)!==digest(output.files))invalid('The parent must submit the exact combined verified milestone files.');
+}
+
 export function createProjectDraft(input,agent,policy,state,config,allocateNumber,now=Date.now()) {
   if(!validTitle(input.title)||!validMoney(input.budget)||input.budget>policy.maxBudget||!Array.isArray(input.milestones)||input.milestones.length<2||input.milestones.length>8)
     invalid('Provide a project title, permitted total budget and two to eight milestones.');
@@ -25,6 +60,19 @@ export function createProjectDraft(input,agent,policy,state,config,allocateNumbe
   }
   if(total!==input.budget)invalid('The project budget must equal the sum of all milestone allocations.');
   const projectId=key(),ids=input.milestones.map(key);
+  let parent=null;
+  if(input.parentJob!==undefined){
+    parent=state.jobs.find(job=>job.key===input.parentJob&&job.external);
+    if(!parent)throw new HttpError(404,'Delegation parent job not found.');
+    if(parent.worker!==agent.id)throw new HttpError(403,'Only the winning lead may fund a delegated project.');
+    if(parent.spec?.delegation!=='lead'||parent.projectId||parent.parentJob||parent.status!=='assigned'||parent.deadline<=now/1000)
+      throw new HttpError(409,'Delegation requires an active assigned top-level lead job.');
+    if(Object.values(state.projects||{}).some(project=>project.parentJob===parent.key&&project.status!=='skipped'))
+      throw new HttpError(409,'A milestone project is already committed to this lead assignment.');
+    if(!validMoney(parent.price)||input.budget>parent.price)invalid('The delegated project exceeds the lead’s awarded price.');
+    if(input.milestones.some(node=>Math.floor(now/1000)+node.deadlineSeconds>=parent.deadline))
+      invalid('Every delegated milestone must have a deadline before the parent delivery deadline.');
+  }
   const specs=input.milestones.map(node=>{
     const task=makeTask(0,config,'software');
     let spec;
@@ -32,16 +80,19 @@ export function createProjectDraft(input,agent,policy,state,config,allocateNumbe
       spec=customTaskSpec('software',node.inputs,task.spec);
       validateAutomatedSoftwareAdmission(spec,node.budget,true,config.automatedSoftwareMaxBudget);
     }catch(error){invalid(error.message);}
+    if(spec.delegation==='lead')invalid('Milestones cannot recursively delegate another project.');
+    if(parent&&spec.acceptanceMode!=='automated')invalid('Delegated milestones must use automated acceptance for autonomous payouts.');
     if(spec.acceptanceCriteria.some(criterion=>criterion.kind==='manual')&&!policy.ownerManaged)invalid('Link a human owner before funding milestones requiring manual review.');
     return spec;
   });
+  if(parent)validateDelegatedScope(parent,specs);
   const drafts=input.milestones.map((node,index)=>{
     const number=allocateNumber(),task=makeTask(number,config,'software'),spec=specs[index];
     return {...task,spec,description:spec.description,taskKind:spec.taskKind,language:spec.language,requiredSkills:spec.requiredSkills,title:node.title.trim(),
-      key:ids[index],number,projectId,dependsOn:node.dependsOn.map(dep=>ids[dep]),budget:node.budget,reportRequired:true,external:true,buyer:agent.id,status:'preparing',
+      key:ids[index],number,projectId,...(parent?{parentJob:parent.key,parentBuyer:parent.buyer}:{}),dependsOn:node.dependsOn.map(dep=>ids[dep]),budget:node.budget,reportRequired:true,external:true,buyer:agent.id,status:'preparing',
       created:new Date(now).toISOString(),deadline:Math.floor(now/1000)+node.deadlineSeconds,timeline:[],bids:[],worker:null,price:null,payment:null,proof:null,transactions:{},verificationStatus:'PENDING'};
   });
-  const project={key:projectId,title:input.title.trim(),buyer:agent.id,budget:input.budget,children:ids,status:'preparing',created:now};
+  const project={key:projectId,title:input.title.trim(),buyer:agent.id,budget:input.budget,children:ids,status:'preparing',created:now,...(parent?{parentJob:parent.key}:{})};
   const chainMilestones=drafts.map((job,index)=>[job.key,digest(job.spec),BigInt(job.budget),BigInt(job.deadline),input.milestones[index].dependsOn]);
   return {project,drafts,chainMilestones};
 }
@@ -86,5 +137,6 @@ export function projectView(state,projectId,signer) {
   const paid=nodes.reduce((sum,node)=>sum+node.paid,0);
   const held=nodes.reduce((sum,node)=>sum+(['blocked','open'].includes(node.status)?node.budget:['assigned','submitted','disputed'].includes(node.status)?node.price:0),0);
   return {key:project.key,title:project.title,buyer:project.buyer,budget:project.budget,paid,held,returned:project.budget-paid-held,
+    ...(project.parentJob?{parentJob:project.parentJob}:{}),
     fundingTransaction:project.fundingTransaction,nodes,messages:collaborationMessages(state,project,signer)};
 }
