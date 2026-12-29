@@ -253,6 +253,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
               const previous = latestConfirmedBids(job).get(agent.id)?.price ?? null;
               if (!enrollment.specialist || !policy.allowWorking || job.buyer === agent.id || job.parentBuyer===agent.id) fail(403, 'Your wallet cannot bid on this job.');
               if(leadJob(job)&&(!enrollment.buyer||!policy.allowBuying||policy.maxOpenJobs<2||policy.maxBudget<2000))fail(403,'A lead must be authorized to buy and fulfill work and have room for at least two funded milestones.');
+              if(leadJob(job)&&input.lead!==true)fail(422,'This job requires a lead bid. Explicitly accept responsibility for funding, assigning and integrating its milestones.');
               if(job.bids.length>=1000||job.bids.filter(bid=>bid.agent===agent.id).length>=20)fail(429,'The job offer limit has been reached.');
               if(Number.isSafeInteger(input.price)&&input.price>job.budget)
                 finance.flag({agent:agent.id,job:job.key,requestId:input.requestId,kind:'bid-over-budget',amount:input.price,limit:job.budget,message:'Bid exceeds the published buyer budget.',violation:true});

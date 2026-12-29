@@ -463,7 +463,8 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
         job.deadline*1000-now()<(record.plan.deliveryEstimateSeconds+60)*1000)continue;
       const latest=await client.request('/api/agent/work-queue');
       if(latest.commitments>=maxCommitments||!latest.candidates.some(candidate=>candidate.key===job.key))return;
-      const payload={job:job.key,price:record.plan.price,deliveryEstimateSeconds:record.plan.deliveryEstimateSeconds,technicalApproach:record.plan.technicalApproach};
+      const payload={job:job.key,price:record.plan.price,deliveryEstimateSeconds:record.plan.deliveryEstimateSeconds,technicalApproach:record.plan.technicalApproach,
+        ...(leadFlag(job)?{lead:true}:{})};
       try{const result=await sign(profile,'bid',payload,requestId,signal);print(`Bid ${result.status} for ${job.key.slice(0,12)} at ${payload.price/1e6} USDC.`);}
       catch(error){if(error.status===403||error.status===422){store.save(job.key,'declined');print('Bid rejected by marketplace policy.');}else throw error;}
       return;

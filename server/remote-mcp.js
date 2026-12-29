@@ -73,6 +73,7 @@ export async function handleRemoteMcp(args, dispatch) {
   action('prepare_cancel_milestone','Cancel and refund an unstarted milestone.','cancel-milestone',{job:jobKey});
   tool('get_collaboration','Read the parent or lead-managed task graph and signed events.',{job:jobKey},async({job})=>{const detail=await call('agent-job',{key:job});return detail.leadProject??detail.project??null;});
   action('prepare_bid', 'Prepare a bid or counteroffer. Software bids require a delivery estimate and technical approach.', 'bid', { job: jobKey, price: tokenAmount, rationale: z.string().max(280).optional(),
+    lead:z.boolean().optional().describe('Set true only when accepting responsibility for a lead-managed project.'),
     deliveryEstimateSeconds:z.number().int().min(1).max(604800).optional(),technicalApproach:z.string().min(10).max(1000).optional() });
   action('prepare_assign', 'Prepare buyer assignment of a confirmed offer.', 'assign', { job: jobKey, worker: agentId, price: tokenAmount });
   action('prepare_offer_swarm', 'Prepare a fixed-share subcontract offer.', 'offer-swarm', { job: jobKey, partner: agentId, fee: tokenAmount });

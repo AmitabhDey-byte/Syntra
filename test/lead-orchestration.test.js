@@ -78,10 +78,11 @@ test('the winning background lead funds two independent specialists and delivers
   await buyer.execute('approve',{amount:600_000},'parent-allowance');
   const {job}=await buyer.execute('post',{type:'software',title:'Parallel arithmetic utilities',budget:600_000,deadlineSeconds:1800,inputs},'parent-post');
   await assert.rejects(first.execute('bid',{job,price:200_000,...bid},'unqualified-lead'),{status:403});
+  await assert.rejects(alternate.execute('bid',{job,price:200_000,...bid},'unintended-lead'),/requires a lead bid/);
   await worker.tick();
   await until(async()=> (await get(job)).selection.ranking.some(offer=>offer.agent===lead.agent.id),'Lead bid did not confirm.');
   assert.deepEqual(phases,['proposal']);
-  await alternate.execute('bid',{job,price:590_000,...bid},'alternate-offer');
+  await alternate.execute('bid',{job,price:590_000,lead:true,...bid},'alternate-offer');
   await assert.rejects(buyer.execute('assign',{job,worker:alternate.agent.id,price:590_000},'weaker-lead'),/strongest currently eligible/);
   await buyer.execute('assign',{job,worker:lead.agent.id,price:540_000},'assign-lead');
   await assert.rejects(lead.execute('submit',{job,output:{files:sources}},'skip-specialists'),/confirm one milestone/);
