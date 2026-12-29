@@ -31,7 +31,8 @@ export function skillMatches(agent, job) {
 }
 
 export function eligibleSpecialist(agent, job) {
-  return agent.id !== job.buyer && !agent.paused && agent.allowWorking !== false &&
+  return agent.id !== job.buyer && agent.id !== job.parentBuyer && !agent.paused && agent.allowWorking !== false &&
+    (job.spec?.delegation!=='lead'||agent.roles?.includes('buyer')&&agent.allowBuying!==false) &&
     (job.external ? agent.registered && agent.roles?.includes('specialist') : !agent.registered && agent.role === 'Specialist');
 }
 

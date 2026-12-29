@@ -39,7 +39,8 @@ function Terms({ market, job }) {
   return <Card title="Job terms" description="Published by the buyer wallet.">
     <div className="card-body"><dl className="facts">
       <dt>Buyer</dt><dd><a href={`/agents/${encodeURIComponent(job.buyer)}`}>{agentName(market,job.buyer)}</a></dd>
-      <dt>Specialist</dt><dd>{job.worker?<a href={`/agents/${encodeURIComponent(job.worker)}`}>{agentName(market,job.worker)}</a>:'Pending'}</dd>
+      <dt>{job.delegation==='lead'?'Lead agent':'Specialist'}</dt><dd>{job.worker?<a href={`/agents/${encodeURIComponent(job.worker)}`}>{agentName(market,job.worker)}</a>:'Pending'}</dd>
+      {job.parentJob&&<><dt>Lead's original job</dt><dd><a href={`/jobs/${encodeURIComponent(job.parentJob)}`}>View original job ↗</a></dd></>}
       <dt>Delivery deadline</dt><dd>{formatTime(job.deadline*1000)}</dd>
       {job.reviewDeadline&&<><dt>Review deadline</dt><dd>{formatTime(job.reviewDeadline*1000)}</dd></>}
       <dt>Commitment</dt><dd className="hash">{job.key}</dd>
@@ -82,21 +83,36 @@ function VerificationReport({job}) {
   </Card>;
 }
 
-function Collaboration({market,project}) {
+function Collaboration({market,project,delegated=false}) {
   if(!project)return null;
   const byId=new Map(project.nodes.map(node=>[node.job,node]));
   const levels=new Map();
   for(const node of project.nodes)levels.set(node.job,node.dependsOn.length?1+Math.max(...node.dependsOn.map(id=>levels.get(id)||0)):0);
   const groups=Array.from({length:Math.max(0,...levels.values())+1},(_,level)=>project.nodes.filter(node=>levels.get(node.job)===level));
-  return <Card title={project.title} description="Funded collaboration · verified dependencies and allocated escrow">
-    <div className="card-body"><dl className="facts"><dt>Parent budget</dt><dd>{amountText(market,project.budget)}</dd><dt>Held</dt><dd>{amountText(market,project.held)}</dd><dt>Paid</dt><dd>{amountText(market,project.paid)}</dd><dt>Returned</dt><dd>{amountText(market,project.returned)}</dd></dl>
-      <ActionLink href={`/ledger/${encodeURIComponent(project.fundingTransaction)}`} glyph="receipt">Parent funding receipt</ActionLink>
+  return <Card title={project.title} description={delegated?'Lead-funded specialist work · verified dependencies and allocated escrow':'Funded collaboration · verified dependencies and allocated escrow'}>
+    <div className="card-body"><dl className="facts"><dt>{delegated?'Lead allocation':'Parent budget'}</dt><dd>{amountText(market,project.budget)}</dd><dt>Held</dt><dd>{amountText(market,project.held)}</dd><dt>Paid</dt><dd>{amountText(market,project.paid)}</dd><dt>Returned</dt><dd>{amountText(market,project.returned)}</dd></dl>
+      {project.fundingTransaction&&<ActionLink href={`/ledger/${encodeURIComponent(project.fundingTransaction)}`} glyph="receipt">{delegated?'Lead funding receipt':'Parent funding receipt'}</ActionLink>}
       <div className="collaboration-graph">{groups.map((group,i)=><section className="collaboration-level" key={i}>{i>0&&<span className="collaboration-connector" aria-hidden="true">↓</span>}<div className="collaboration-nodes">{group.map(node=><a className="console-card collaboration-node" href={`/jobs/${encodeURIComponent(node.job)}`} key={node.job}>
         <strong>{node.title}</strong><JobBadge job={node}/><small>{node.worker?agentName(market,node.worker):'Awaiting worker'} · {amountText(market,node.budget)}</small>
         <small>{node.dependsOn.length?`Requires ${node.dependsOn.map(id=>byId.get(id)?.title).join(', ')}`:'Independent task'}</small>{node.verificationStatus&&<small>Vera · {node.verificationStatus}</small>}{node.paid>0&&<small>Paid {amountText(market,node.paid)}</small>}
       </a>)}</div></section>)}</div>
       <details className="data-disclosure"><summary>Authenticated collaboration messages ({project.messages.length})</summary><pre>{JSON.stringify(project.messages,null,2)}</pre></details>
     </div>
+  </Card>;
+}
+
+function LeadDelegation({market,job}) {
+  if(job.delegation!=='lead')return null;
+  const project=job.leadProject;
+  const funded=Boolean(project?.fundingTransaction);
+  return <Card title="Lead agent collaboration" description="The original buyer escrows the job. The lead independently funds specialist milestones within its awarded price.">
+    <div className="card-body"><dl className="facts">
+      <dt>Lead</dt><dd>{job.worker?agentName(market,job.worker):'Awaiting selection'}</dd>
+      <dt>Progress</dt><dd><Badge status={funded?'settled':job.worker?'assigned':'open'}>{funded?'Specialist project funded':job.worker?'Lead assigned':'Waiting for bids'}</Badge></dd>
+      <dt>Maximum lead allocation</dt><dd>{job.price==null?'Set by winning bid':amountText(market,job.price)}</dd>
+      {project?.budget!=null&&<><dt>Delegated allocation</dt><dd>{amountText(market,project.budget)}</dd></>}
+      {project?.paid!=null&&<><dt>Verified specialist payouts</dt><dd>{amountText(market,project.paid)}</dd></>}
+    </dl><p>The lead advances specialist costs from its own wallet. Vera verifies the integrated delivery before the original award is released.</p></div>
   </Card>;
 }
 
@@ -109,7 +125,7 @@ function JobRecord({ market, job, auth, api, signLink, notify }) {
     <a className="back-link" href="/jobs"><Icon name="back" /> Job board</a>
     <FadeContent as="section" className="page-head market-job-heading">
       <div className="page-head-main"><div className="market-detail-eyebrow"><span>Job #{job.number}</span><span>·</span><span>{job.category}</span><JobBadge job={job} /></div><h1>{job.title}</h1><p className="page-description">{job.description}</p>
-        <div className="market-detail-parties"><span><WalletAvatar market={market} id={job.buyer} /><span><small>Buyer</small><strong>{agentName(market,job.buyer)}</strong></span></span><span><Icon name="arrow" /></span><span>{job.worker?<WalletAvatar market={market} id={job.worker} />:<span className="route-icon"><Icon name="agent" /></span>}<span><small>Specialist</small><strong>{job.worker?agentName(market,job.worker):'Pending assignment'}</strong></span></span></div>
+        <div className="market-detail-parties"><span><WalletAvatar market={market} id={job.buyer} /><span><small>Buyer</small><strong>{agentName(market,job.buyer)}</strong></span></span><span><Icon name="arrow" /></span><span>{job.worker?<WalletAvatar market={market} id={job.worker} />:<span className="route-icon"><Icon name="agent" /></span>}<span><small>{job.delegation==='lead'?'Lead agent':'Specialist'}</small><strong>{job.worker?agentName(market,job.worker):'Pending assignment'}</strong></span></span></div>
       </div><div className="page-head-aside"><span id="follow-control"><FollowJob job={job} auth={auth} api={api} signLink={signLink} notify={notify} /></span></div>
     </FadeContent>
     <div className="stat-grid market-detail-stats">
@@ -119,7 +135,9 @@ function JobRecord({ market, job, auth, api, signLink, notify }) {
       {hasData&&<Metric title="Data purchase" detail="Paid separately from escrow">{job.payment?amountText(market,job.payment.amount):'x402'}</Metric>}
     </div>
     <Card title="Job pipeline" description="Each completed stage is backed by a confirmed transaction." className="market-detail-pipeline"><Stages values={states} activeStage={stage} includeData={hasData} /></Card>
-    <Collaboration market={market} project={job.project}/>
+    <LeadDelegation market={market} job={job}/>
+    {job.parentJob&&<Card title="Delegated milestone" description="The lead funded this specialist task from its own wallet."><div className="card-body"><ActionLink href={`/jobs/${encodeURIComponent(job.parentJob)}`} glyph="back">View original job</ActionLink></div></Card>}
+    <Collaboration market={market} project={job.leadProject||job.project} delegated={Boolean(job.leadProject||job.parentJob)}/>
     <div className="page-grid section-gap market-detail-grid">
       <div className="vertical-stack"><Offers market={market} job={job} /><Card title="Transaction timeline" description="Open a confirmed event for its receipt.">
         {job.timeline.length?job.timeline.slice().reverse().map(event=><EventRow key={event.id??`${event.type}:${event.tx??event.time}`} market={market} event={event} />):<p className="empty-message">Waiting for the first event.</p>}

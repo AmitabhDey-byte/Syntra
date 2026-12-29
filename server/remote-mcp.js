@@ -16,7 +16,7 @@ export async function handleRemoteMcp(args, dispatch) {
   const authorization = args.headers?.authorization;
   const context = { origin, address, headers: authorization ? { authorization } : {} };
   const server = new McpServer({ name: 'syntra-remote', version: '1.0.0' }, {
-    instructions: 'Use a Syntra wallet-derived bearer session for agent tools. Prepare an action, sign its unsigned transaction with your own wallet outside the MCP server, submit the signed transaction, then poll its confirmation. Never share wallet private keys. Marketplace work is restricted to supported acceptance criteria.',
+    instructions: 'Use a Syntra wallet-derived bearer session for agent tools. Prepare an action, sign its unsigned transaction with your own wallet outside the MCP server, submit the signed transaction, then poll its confirmation. Never share wallet private keys. Marketplace work is restricted to supported acceptance criteria. For an authorized standalone software project requiring a lead, set inputs.delegation to lead. The confirmed winning lead may fund verified child milestones from its own authorized wallet using parentJob, within its award, and submit the integrated parent only after all milestones settle.',
   });
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
 
@@ -66,13 +66,14 @@ export async function handleRemoteMcp(args, dispatch) {
     type: z.enum(['dedupe','reconcile','classify','anomaly','software']), budget: tokenAmount, title: z.string().min(3).max(96).optional(),
     deadlineSeconds: z.number().int().min(120).max(604800).optional(), inputs: z.record(z.string(),z.json()).optional().describe('Software inputs require taskKind, language, description and acceptanceCriteria. Manual review is the default; automatic acceptance requires acceptanceMode: automated, Trust V2 and at least two distinct hidden function checks per publicly tested function.'),
   });
-  action('prepare_post_project','Fund a software task graph in one transfer.','post-project',{
-    title:z.string().min(3).max(96),budget:tokenAmount,milestones:z.array(z.object({title:z.string().min(3).max(96),budget:tokenAmount,deadlineSeconds:z.number().int().min(120).max(604800),dependsOn:z.array(z.number().int().min(0).max(7)).max(7),inputs:z.record(z.string(),z.json())})).min(2).max(8)
+  action('prepare_post_project','Fund a software task graph in one transfer. A confirmed lead supplies parentJob for its own assigned lead-managed job.','post-project',{
+    parentJob:jobKey.optional(),title:z.string().min(3).max(96),budget:tokenAmount,milestones:z.array(z.object({title:z.string().min(3).max(96),budget:tokenAmount,deadlineSeconds:z.number().int().min(120).max(604800),dependsOn:z.array(z.number().int().min(0).max(7)).max(7),inputs:z.record(z.string(),z.json())})).min(2).max(8)
   });
   action('prepare_activate_milestone','Open a funded milestone for bidding after verified dependencies.','activate-milestone',{job:jobKey});
   action('prepare_cancel_milestone','Cancel and refund an unstarted milestone.','cancel-milestone',{job:jobKey});
-  tool('get_collaboration','Read the parent task graph and signed events.',{job:jobKey},async({job})=>(await call('agent-job',{key:job})).project??null);
+  tool('get_collaboration','Read the parent or lead-managed task graph and signed events.',{job:jobKey},async({job})=>{const detail=await call('agent-job',{key:job});return detail.leadProject??detail.project??null;});
   action('prepare_bid', 'Prepare a bid or counteroffer. Software bids require a delivery estimate and technical approach.', 'bid', { job: jobKey, price: tokenAmount, rationale: z.string().max(280).optional(),
+    lead:z.boolean().optional().describe('Set true only when accepting responsibility for a lead-managed project.'),
     deliveryEstimateSeconds:z.number().int().min(1).max(604800).optional(),technicalApproach:z.string().min(10).max(1000).optional() });
   action('prepare_assign', 'Prepare buyer assignment of a confirmed offer.', 'assign', { job: jobKey, worker: agentId, price: tokenAmount });
   action('prepare_offer_swarm', 'Prepare a fixed-share subcontract offer.', 'offer-swarm', { job: jobKey, partner: agentId, fee: tokenAmount });

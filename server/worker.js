@@ -203,7 +203,7 @@ async function dispatch(operation, args) {
     }
     case 'agent-policy': {
       const agent=await registry.requireAgent(request);const policy=await finance.exclusive(()=>registry.updatePolicy(agent,body));const active=store.state.participants?.[agent.id];
-      if(active){Object.assign(active,{paused:policy.paused,allowWorking:policy.allowWorking});store.save();market?.notify();}return result(policy);
+      if(active){Object.assign(active,{paused:policy.paused,allowWorking:policy.allowWorking,allowBuying:policy.allowBuying});store.save();market?.notify();}return result(policy);
     }
     case 'agent-financial': {
       const agent=await registry.requireAgent(request);
@@ -248,7 +248,7 @@ async function dispatch(operation, args) {
         return registry.updatePolicy({id:args.key},body,user);
       });
       const active=store.state.participants?.[args.key];
-      if(active){Object.assign(active,{paused:policy.paused,allowWorking:policy.allowWorking});store.save();market?.notify();}
+      if(active){Object.assign(active,{paused:policy.paused,allowWorking:policy.allowWorking,allowBuying:policy.allowBuying});store.save();market?.notify();}
       return result(policy);
     }
     case 'owner-approval': return result(await finance.decide(await requireUser(request),args.key,body.requestId,body.approved));
