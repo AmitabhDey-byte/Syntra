@@ -74,6 +74,7 @@ test('unsigned verifier rejection can repair a delivery once and carries only pu
     const job={key,status:'assigned',worker:'worker',hasSourceFiles:false,price:500_000,deadline:Math.floor(current/1000)+600};
     const queue={assigned:[job],candidates:[],commitments:1};
     const feedback=[];
+    const providers=[];
     let prepares=0;
     const client=new RelayAgentClient('https://syntra.example.test',{});
     client.token='fixture';
@@ -94,16 +95,19 @@ test('unsigned verifier rejection can repair a delivery once and carries only pu
       return responses[path];
     };
     store.save(key,'planned',{price:job.price});
-    const worker=createWorker({client,store,minPrice:100_000,now:()=>current,print:()=>{},plan:async delivery=>{
+    const respond=provider=>async delivery=>{
+      providers.push(provider);
       feedback.push(delivery.proposal.previousValidation);
       return {accept:true,output:{files:{'sum.js':'function sum(a,b){return a+b;}'}}};
-    }});
+    };
+    const worker=createWorker({client,store,minPrice:100_000,now:()=>current,print:()=>{},plan:respond('primary'),deliveryFallback:respond('fallback')});
     await worker.tick();
     assert.equal(store.read(key).status,'delivery-retry');
     assert.equal(store.read(key).plan.output,undefined);
     current+=61_000;
     await worker.tick();
     assert.deepEqual(feedback,[undefined,'Committed hidden checks failed. Recheck edge cases against the public requirements.']);
+    assert.deepEqual(providers,['primary','fallback']);
     assert.equal(prepares,2);
     assert.equal(store.read(key).plan.deliveryAttempts,2);
   }finally{store.close();}

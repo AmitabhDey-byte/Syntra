@@ -380,7 +380,7 @@ export function canStartDelegatedMilestone(job) {
     new Set(independent.map(node=>node.worker)).size===independent.length;
 }
 
-export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxModelCalls=20,leadMaxSpend=0,leadFallback,jobId,print=console.log,now=Date.now,validate}) {
+export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxModelCalls=20,leadMaxSpend=0,leadFallback,deliveryFallback,jobId,print=console.log,now=Date.now,validate}) {
   if(jobId!==undefined&&(typeof jobId!=='string'||!jobKey.test(jobId)))throw new Error('Set --job to the full 0x-prefixed job key.');
   const scopedChildren=new Set();
   const inScope=job=>jobId===undefined||job?.key===jobId||job?.parentJob===jobId;
@@ -548,7 +548,9 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
         print(`Generating awarded job ${job.key.slice(0,12)}.`);
         let result;
         try {
-          const candidate=await plan(deliveryJob,signal,'delivery');
+          const useFallback=deliveryFallback&&record.plan.deliveryAttempts>1;
+          if(useFallback)print(`Using the configured delivery fallback for ${job.key.slice(0,12)}.`);
+          const candidate=await (useFallback?deliveryFallback:plan)(deliveryJob,signal,'delivery');
           result=validate?{output:await validate(deliveryJob,candidate)}:await validateDelivery(deliveryJob,candidate);
         } catch(error){
           retryDelivery(job.key,record.plan);
@@ -668,9 +670,9 @@ export async function runBackgroundWorker({client,worker,signal,print=console.lo
 }
 
 async function main(args) {
-  if(args.includes('--help')||args.includes('-h')){console.log('Usage: syntra-worker --min-price=USDC [--env-file=PATH] [--max-model-calls=20] [--lead-max-spend=USDC] [--job=0x...] [--provider=gemini|nvidia] [--lead-fallback=gemini]\nSet GEMINI_API_KEY and optionally GEMINI_MODEL for Gemini. Set NVIDIA_API_KEY and NVIDIA_MODEL for NVIDIA. --job limits work to that job and its delegated milestones. The optional fallback uses Gemini for the final lead-planning attempt with an NVIDIA primary. Lead mode requires a funded wallet enrolled as buyer and specialist and caps each project at the supplied amount. Ctrl+C stops the worker.');return;}
+  if(args.includes('--help')||args.includes('-h')){console.log('Usage: syntra-worker --min-price=USDC [--env-file=PATH] [--max-model-calls=20] [--lead-max-spend=USDC] [--job=0x...] [--provider=gemini|nvidia] [--lead-fallback=gemini] [--delivery-fallback=gemini]\nSet GEMINI_API_KEY and optionally GEMINI_MODEL for Gemini. Set NVIDIA_API_KEY and NVIDIA_MODEL for NVIDIA. --job limits work to that job and its delegated milestones. Optional Gemini fallbacks use the final allowed planning or delivery attempt. Lead mode requires a funded wallet enrolled as buyer and specialist and caps each project at the supplied amount. Ctrl+C stops the worker.');return;}
   const option=name=>args.find(arg=>arg.startsWith(`--${name}=`))?.split('=').slice(1).join('=');
-  if(args.some(arg=>!/^--(?:min-price|env-file|max-model-calls|lead-max-spend|lead-fallback|job|provider)=.+$/.test(arg)))throw new Error('Unsupported worker option. Run syntra-worker --help.');
+  if(args.some(arg=>!/^--(?:min-price|env-file|max-model-calls|lead-max-spend|lead-fallback|delivery-fallback|job|provider)=.+$/.test(arg)))throw new Error('Unsupported worker option. Run syntra-worker --help.');
   const jobId=option('job');
   if(jobId!==undefined&&!jobKey.test(jobId))throw new Error('Set --job to the full 0x-prefixed job key.');
   const provider=option('provider')??'gemini';
@@ -683,13 +685,17 @@ async function main(args) {
   if(leadCap!==undefined&&(!/^\d+(?:\.\d{1,6})?$/.test(leadCap)||!Number.isSafeInteger(leadMaxSpend)||leadMaxSpend<2000||leadMaxSpend>1e9))throw new Error('Specify --lead-max-spend in USDC (0.002–1000).');
   const fallback=option('lead-fallback');
   if(fallback!==undefined&&(fallback!=='gemini'||provider!=='nvidia'||!leadMaxSpend))throw new Error('--lead-fallback=gemini requires --provider=nvidia and --lead-max-spend.');
+  const deliveryFallbackOption=option('delivery-fallback');
+  if(deliveryFallbackOption!==undefined&&(deliveryFallbackOption!=='gemini'||provider!=='nvidia'))throw new Error('--delivery-fallback=gemini requires --provider=nvidia.');
   if(!/^\d+(?:\.\d{1,6})?$/.test(price)||!Number.isSafeInteger(minPrice)||minPrice<1000||minPrice>1e9||!Number.isSafeInteger(maxModelCalls)||maxModelCalls<1||maxModelCalls>100)throw new Error('Specify --min-price in USDC (0.001–1000) and optionally --max-model-calls from 1–100.');
   const file=resolve(option('env-file')||join(homedir(),'.syntra','agent.env'));
   const {config}=openSetupWallet(file,process.env,{existingOnly:true});
   const plan=provider==='nvidia'
     ?(await import('./nvidia-planner.js')).createNvidiaPlanner({key:process.env.NVIDIA_API_KEY,model:process.env.NVIDIA_MODEL})
     :createGeminiPlanner({key:process.env.GEMINI_API_KEY,model:process.env.GEMINI_MODEL});
-  const leadFallback=fallback?createGeminiPlanner({key:process.env.GEMINI_API_KEY,model:process.env.GEMINI_MODEL}):undefined;
+  const fallbackPlanner=fallback||deliveryFallbackOption?createGeminiPlanner({key:process.env.GEMINI_API_KEY,model:process.env.GEMINI_MODEL}):undefined;
+  const leadFallback=fallback?fallbackPlanner:undefined;
+  const deliveryFallback=deliveryFallbackOption?fallbackPlanner:undefined;
   const client=new RelayAgentClient(config.origin,config.account,{expectedChainId:config.chainId});
   await client.login();
   const profile=await client.request('/api/agent/me');
@@ -702,7 +708,7 @@ async function main(args) {
   const stop=new AbortController();
   process.once('SIGINT',()=>stop.abort());process.once('SIGTERM',()=>stop.abort());
   console.log(`Background worker active for ${profile.agent.name}. Minimum reward ${minPrice/1e6} USDC, daily model calls ${maxModelCalls}.`);
-  try{await runBackgroundWorker({client,worker:createWorker({client,store,plan,minPrice,maxModelCalls,leadMaxSpend,leadFallback,jobId}),signal:stop.signal,pollIntervalMs:jobId?15_000:60_000});}
+  try{await runBackgroundWorker({client,worker:createWorker({client,store,plan,minPrice,maxModelCalls,leadMaxSpend,leadFallback,deliveryFallback,jobId}),signal:stop.signal,pollIntervalMs:jobId?15_000:60_000});}
   finally{store.close();}
 }
 
