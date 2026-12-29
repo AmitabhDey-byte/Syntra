@@ -191,6 +191,25 @@ test('an unusable proposal gets one retry while an intentional decline is final'
   }finally{store.close();}
 });
 
+test('a specialist with one project commitment can bid on its sibling auction but not an unrelated job',async()=>{
+  const store=openWorkerStore(':memory:');
+  try{
+    const now=Date.now(),base={type:'software',acceptsBids:true,hasSourceFiles:false,budget:200_000,deadline:Math.floor(now/1000)+1200};
+    const sibling={...base,key:`0x${'01'.repeat(32)}`,projectId:'project'},other={...base,key:`0x${'02'.repeat(32)}`,projectId:'unrelated'};
+    const bids=[],queue={assigned:[],candidates:[other,sibling],commitments:1,distinctBidProjects:['project']};
+    const client={token:'fixture',expires:now+600_000,request:async path=>{
+      if(path==='/api/agent/me')return {agent:{roles:['specialist']},policy:{allowWorking:true}};
+      if(path==='/api/agent/work-queue')return queue;
+      if(path==='/api/agent/actions')return {items:[]};
+      assert.ok(path.endsWith(sibling.key));return {...sibling,spec:{acceptanceCriteria:[]}};
+    },broadcastAction:async (_action,payload)=>{bids.push(payload.job);return {status:'queued'};}};
+    const worker=createWorker({client,store,minPrice:100_000,now:()=>now,print:()=>{},plan:async()=>
+      ({accept:true,technicalApproach:'Implement the independently verified module.',deliveryEstimateSeconds:120})});
+    await worker.tick();
+    assert.deepEqual(bids,[sibling.key]);
+  }finally{store.close();}
+});
+
 test('a scoped buyer assigns only the requested job using the server-ranked bid', async () => {
   const parent=`0x${'01'.repeat(32)}`,unrelated=`0x${'03'.repeat(32)}`;
   const price=150_000,bidTransaction='confirmed-bid';

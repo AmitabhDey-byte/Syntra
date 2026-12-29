@@ -385,6 +385,9 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
   const scopedChildren=new Set();
   const inScope=job=>jobId===undefined||job?.key===jobId||job?.parentJob===jobId;
   const handlesNotification=job=>inScope(job)||scopedChildren.has(job?.key);
+  // A distinct-worker project can award at most one sibling to this wallet,
+  // so additional bids within its existing project commitment are safe.
+  const mayBid=(queue,job)=>queue.commitments<maxCommitments||Boolean(job.projectId&&queue.distinctBidProjects?.includes(job.projectId));
 
   function retryDelivery(key,plan,failure) {
     const {output,...fields}=plan;
@@ -574,10 +577,11 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
       }
       return;
     }
-    if(profile.policy.paused||!profile.policy.allowWorking||queue.commitments>=maxCommitments)return;
+    if(profile.policy.paused||!profile.policy.allowWorking)return;
     let attempts=0;
     for(const job of queue.candidates){
       if(!inScope(job))continue;
+      if(!mayBid(queue,job))continue;
       if(!isWorkerCandidate(job,minPrice,now()))continue;
       if(leadFlag(job)&&(leadBudget(Math.max(minPrice,Math.floor(job.budget*0.9)),profile,leadMaxSpend)<2000||job.deadline*1000-now()<leadMinimumTime))continue;
       const requestId=nextRequestId(actions,'bid',job.key);
@@ -609,7 +613,7 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
       if(record.status!=='planned'||record.plan.price>job.budget||record.plan.price<minPrice||
         job.deadline*1000-now()<(record.plan.deliveryEstimateSeconds+60)*1000)continue;
       const latest=await client.request('/api/agent/work-queue');
-      if(latest.commitments>=maxCommitments||!latest.candidates.some(candidate=>candidate.key===job.key&&inScope(candidate)))return;
+      if(!mayBid(latest,job)||!latest.candidates.some(candidate=>candidate.key===job.key&&inScope(candidate)))return;
       const payload={job:job.key,price:record.plan.price,deliveryEstimateSeconds:record.plan.deliveryEstimateSeconds,technicalApproach:record.plan.technicalApproach,
         ...(leadFlag(job)?{lead:true}:{})};
       try{const result=await sign(profile,'bid',payload,requestId,signal);print(`Bid ${result.status} for ${job.key.slice(0,12)} at ${payload.price/1e6} USDC.`);}
