@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { customTaskSpec, digest, makeTask } from './work.js';
 import { HttpError } from './http.js';
 import { validateAutomatedSoftwareAdmission } from './software-tasks.js';
+import { workerWallet } from './job-lifecycle.js';
 
 const key=()=>`0x${randomBytes(32).toString('hex')}`;
 const validTitle=value=>typeof value==='string'&&value.trim().length>=3&&value.trim().length<=96&&!/[\p{Cc}\p{Cf}]/u.test(value);
@@ -32,10 +33,16 @@ export function validateDelegatedDelivery(state,parent,output) {
   if(!project||project.status!=='funded'||project.parentJob!==parent.key||project.buyer!==parent.worker||project.budget>parent.price)
     throw new HttpError(409,'The lead must confirm one milestone project before submitting the parent delivery.');
   const files={};
+  const workers=new Set();
   for(const id of project.children){
     const child=state.jobs.find(job=>job.key===id);
     if(!child||child.parentJob!==parent.key||child.projectId!==project.key||child.buyer!==parent.worker||child.status!=='settled'||child.arbitrated||!child.anchoredReportHash||!child.transactions?.settle||!child.output?.files||digest(child.output)!==child.proof)
       throw new HttpError(409,'Every delegated milestone must be independently verified and normally settled before parent submission.');
+    if(project.distinctWorkers){
+      const wallet=workerWallet(state,child.worker);
+      if(!wallet||workers.has(wallet))throw new HttpError(409,'Every delegated milestone requires a different specialist wallet.');
+      workers.add(wallet);
+    }
     for(const [path,source] of Object.entries(child.output.files)){
       if(Object.hasOwn(files,path))throw new HttpError(409,'Milestone artifacts overlap.');
       Object.defineProperty(files,path,{value:source,enumerable:true});
@@ -92,7 +99,8 @@ export function createProjectDraft(input,agent,policy,state,config,allocateNumbe
       key:ids[index],number,projectId,...(parent?{parentJob:parent.key,parentBuyer:parent.buyer}:{}),dependsOn:node.dependsOn.map(dep=>ids[dep]),budget:node.budget,reportRequired:true,external:true,buyer:agent.id,status:'preparing',
       created:new Date(now).toISOString(),deadline:Math.floor(now/1000)+node.deadlineSeconds,timeline:[],bids:[],worker:null,price:null,payment:null,proof:null,transactions:{},verificationStatus:'PENDING'};
   });
-  const project={key:projectId,title:input.title.trim(),buyer:agent.id,budget:input.budget,children:ids,status:'preparing',created:now,...(parent?{parentJob:parent.key}:{})};
+  const project={key:projectId,title:input.title.trim(),buyer:agent.id,budget:input.budget,children:ids,status:'preparing',created:now,
+    ...(parent?{parentJob:parent.key,distinctWorkers:true}:{})};
   const chainMilestones=drafts.map((job,index)=>[job.key,digest(job.spec),BigInt(job.budget),BigInt(job.deadline),input.milestones[index].dependsOn]);
   return {project,drafts,chainMilestones};
 }
@@ -138,5 +146,6 @@ export function projectView(state,projectId,signer) {
   const held=nodes.reduce((sum,node)=>sum+(['blocked','open'].includes(node.status)?node.budget:['assigned','submitted','disputed'].includes(node.status)?node.price:0),0);
   return {key:project.key,title:project.title,buyer:project.buyer,budget:project.budget,paid,held,returned:project.budget-paid-held,
     ...(project.parentJob?{parentJob:project.parentJob}:{}),
+    ...(project.distinctWorkers?{distinctWorkers:true}:{}),
     fundingTransaction:project.fundingTransaction,nodes,messages:collaborationMessages(state,project,signer)};
 }

@@ -91,6 +91,18 @@ test('lead delegation is committed, requires independent verified files, and onl
     assert.throws(()=>softwareSpec(invalid),/Lead delegation|manual review/i);
 });
 
+test('larger lead jobs evaluate multiple bounded verifier batches without increasing ordinary job limits',async()=>{
+  const checks=Array.from({length:3},(_,index)=>({kind:'function',path:`module${index}.js`,function:'double',args:[index+1],expected:2*(index+1)}));
+  const hidden=checks.flatMap(check=>[{...check,args:[0],expected:0},{...check,args:[-5],expected:-10}]);
+  const input={...automaticInput,delegation:'lead',description:'Build three independent deterministic arithmetic modules.',acceptanceCriteria:checks,hiddenAcceptanceCriteria:hidden};
+  const spec=softwareSpec(input);
+  const output={files:Object.fromEntries(checks.map(check=>[check.path,'function double(x){return x*2}']))};
+  const results=await evaluateSoftware({spec,output});
+  assert.equal(results.passed,true);
+  assert.equal(results.counts.passed,9);
+  assert.throws(()=>softwareSpec({...input,delegation:undefined}),/at most eight/);
+});
+
 test('buyers can explicitly commit automated-only acceptance for executable, diverse hidden checks',async()=>{
   const committed=softwareSpec(automaticInput);
   assert.equal(committed.acceptanceMode,'automated');

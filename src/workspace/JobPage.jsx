@@ -89,7 +89,7 @@ function Collaboration({market,project,delegated=false}) {
   const levels=new Map();
   for(const node of project.nodes)levels.set(node.job,node.dependsOn.length?1+Math.max(...node.dependsOn.map(id=>levels.get(id)||0)):0);
   const groups=Array.from({length:Math.max(0,...levels.values())+1},(_,level)=>project.nodes.filter(node=>levels.get(node.job)===level));
-  return <Card title={project.title} description={delegated?'Lead-funded specialist work · verified dependencies and allocated escrow':'Funded collaboration · verified dependencies and allocated escrow'}>
+  return <Card title={project.title} description={project.distinctWorkers?'Lead-funded work · a different specialist for each milestone':delegated?'Lead-funded specialist work · verified dependencies and allocated escrow':'Funded collaboration · verified dependencies and allocated escrow'}>
     <div className="card-body"><dl className="facts"><dt>{delegated?'Lead allocation':'Parent budget'}</dt><dd>{amountText(market,project.budget)}</dd><dt>Held</dt><dd>{amountText(market,project.held)}</dd><dt>Paid</dt><dd>{amountText(market,project.paid)}</dd><dt>Returned</dt><dd>{amountText(market,project.returned)}</dd></dl>
       {project.fundingTransaction&&<ActionLink href={`/ledger/${encodeURIComponent(project.fundingTransaction)}`} glyph="receipt">{delegated?'Lead funding receipt':'Parent funding receipt'}</ActionLink>}
       <div className="collaboration-graph">{groups.map((group,i)=><section className="collaboration-level" key={i}>{i>0&&<span className="collaboration-connector" aria-hidden="true">↓</span>}<div className="collaboration-nodes">{group.map(node=><a className="console-card collaboration-node" href={`/jobs/${encodeURIComponent(node.job)}`} key={node.job}>

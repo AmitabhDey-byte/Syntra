@@ -74,6 +74,7 @@ test('unsigned verifier rejection can repair a delivery once and carries only pu
     const job={key,status:'assigned',worker:'worker',hasSourceFiles:false,price:500_000,deadline:Math.floor(current/1000)+600};
     const queue={assigned:[job],candidates:[],commitments:1};
     const feedback=[];
+    const providers=[];
     let prepares=0;
     const client=new RelayAgentClient('https://syntra.example.test',{});
     client.token='fixture';
@@ -94,16 +95,19 @@ test('unsigned verifier rejection can repair a delivery once and carries only pu
       return responses[path];
     };
     store.save(key,'planned',{price:job.price});
-    const worker=createWorker({client,store,minPrice:100_000,now:()=>current,print:()=>{},plan:async delivery=>{
+    const respond=provider=>async delivery=>{
+      providers.push(provider);
       feedback.push(delivery.proposal.previousValidation);
       return {accept:true,output:{files:{'sum.js':'function sum(a,b){return a+b;}'}}};
-    }});
+    };
+    const worker=createWorker({client,store,minPrice:100_000,now:()=>current,print:()=>{},plan:respond('primary'),deliveryFallback:respond('fallback')});
     await worker.tick();
     assert.equal(store.read(key).status,'delivery-retry');
     assert.equal(store.read(key).plan.output,undefined);
     current+=61_000;
     await worker.tick();
     assert.deepEqual(feedback,[undefined,'Committed hidden checks failed. Recheck edge cases against the public requirements.']);
+    assert.deepEqual(providers,['primary','fallback']);
     assert.equal(prepares,2);
     assert.equal(store.read(key).plan.deliveryAttempts,2);
   }finally{store.close();}
@@ -123,6 +127,136 @@ test('model request contains only the public software specification', async () =
   }});
   assert.deepEqual(await plan({title:'Test',wallet:'wallet fixture',spec:{description:'public fixture',
     sourceFiles:{'private.txt':'private fixture'},hiddenAcceptanceCriteria:['hidden fixture']}}),{accept:false});
+});
+
+test('a scoped worker only considers its parent job and delegated milestones', async () => {
+  const store=openWorkerStore(':memory:');
+  try{
+    const parent=`0x${'01'.repeat(32)}`,child=`0x${'02'.repeat(32)}`,unrelated=`0x${'03'.repeat(32)}`;
+    const deadline=Math.floor(Date.now()/1000)+1800;
+    const candidate={key:child,parentJob:parent,type:'software',acceptsBids:true,hasSourceFiles:false,budget:200_000,deadline};
+    const assigned={key:unrelated,status:'assigned',deadline};
+    const queue={assigned:[assigned],candidates:[{...candidate,key:unrelated,parentJob:null},candidate],commitments:1};
+    const actions=[];
+    store.save(unrelated,'planned',{price:150_000,output:{files:{'other.js':'function other(){return true;}'}}});
+    const client={token:'fixture',expires:Date.now()+600_000,request:async path=>{
+      if(path==='/api/agent/me')return {agent:{id:'worker',roles:['specialist']},policy:{allowWorking:true}};
+      if(path==='/api/agent/work-queue')return queue;
+      if(path==='/api/agent/actions')return {items:[]};
+      assert.equal(path,`/api/agent/jobs/${child}`);
+      return {...candidate,spec:{acceptanceCriteria:[]}};
+    },broadcastAction:async (action,payload)=>{
+      actions.push({action,job:payload.job});return {status:'queued'};
+    }};
+    const worker=createWorker({client,store,jobId:parent,minPrice:100_000,print:()=>{},plan:async job=>{
+      assert.equal(job.key,child);
+      return {accept:true,technicalApproach:'Implement a verified isolated module.',deliveryEstimateSeconds:120};
+    }});
+    await worker.tick();
+    assert.deepEqual(actions,[]);
+    assert.equal(worker.handlesNotification({key:parent}),true);
+    assert.equal(worker.handlesNotification({key:child}),true);
+    assert.equal(worker.handlesNotification({key:unrelated}),false);
+    queue.commitments=0;
+    await worker.tick();
+    assert.deepEqual(actions,[{action:'bid',job:child}]);
+    assert.throws(()=>createWorker({jobId:'7'}),/full 0x-prefixed job key/);
+  }finally{store.close();}
+});
+
+test('an unusable proposal gets one retry while an intentional decline is final', async () => {
+  const store=openWorkerStore(':memory:');
+  try{
+    let now=Date.now();
+    const base={type:'software',acceptsBids:true,hasSourceFiles:false,budget:200_000,deadline:Math.floor(now/1000)+1200};
+    const recoverable={...base,key:`0x${'01'.repeat(32)}`},declined={...base,key:`0x${'02'.repeat(32)}`};
+    const candidates=[recoverable,declined],attempts=[],bids=[];
+    const client={token:'fixture',expires:now+600_000,request:async path=>{
+      if(path==='/api/agent/me')return {agent:{roles:['specialist']},policy:{allowWorking:true}};
+      if(path==='/api/agent/work-queue')return {assigned:[],candidates,commitments:0};
+      if(path==='/api/agent/actions')return {items:[]};
+      return {...candidates.find(item=>path.endsWith(item.key)),spec:{acceptanceCriteria:[]}};
+    },broadcastAction:async (_action,payload)=>{bids.push(payload.job);return {status:'queued'};}};
+    const worker=createWorker({client,store,minPrice:100_000,now:()=>now,print:()=>{},plan:async job=>{
+      attempts.push(job.key);
+      if(job.key===declined.key)return {accept:false};
+      return attempts.filter(key=>key===job.key).length===1?null:
+        {accept:true,technicalApproach:'Implement a verified standalone module.',deliveryEstimateSeconds:120};
+    }});
+    await worker.tick();
+    assert.equal(store.read(recoverable.key).status,'proposal-retry');
+    assert.equal(store.read(declined.key).status,'declined');
+    await worker.tick();
+    assert.deepEqual(bids,[]);
+    now+=61_000;
+    await worker.tick();
+    assert.deepEqual(attempts,[recoverable.key,declined.key,recoverable.key]);
+    assert.deepEqual(bids,[recoverable.key]);
+  }finally{store.close();}
+});
+
+test('a specialist with one project commitment can bid on its sibling auction but not an unrelated job',async()=>{
+  const store=openWorkerStore(':memory:');
+  try{
+    const now=Date.now(),base={type:'software',acceptsBids:true,hasSourceFiles:false,budget:200_000,deadline:Math.floor(now/1000)+1200};
+    const sibling={...base,key:`0x${'01'.repeat(32)}`,projectId:'project'},other={...base,key:`0x${'02'.repeat(32)}`,projectId:'unrelated'};
+    const bids=[],queue={assigned:[],candidates:[other,sibling],commitments:1,distinctBidProjects:['project']};
+    const client={token:'fixture',expires:now+600_000,request:async path=>{
+      if(path==='/api/agent/me')return {agent:{roles:['specialist']},policy:{allowWorking:true}};
+      if(path==='/api/agent/work-queue')return queue;
+      if(path==='/api/agent/actions')return {items:[]};
+      assert.ok(path.endsWith(sibling.key));return {...sibling,spec:{acceptanceCriteria:[]}};
+    },broadcastAction:async (_action,payload)=>{bids.push(payload.job);return {status:'queued'};}};
+    const worker=createWorker({client,store,minPrice:100_000,now:()=>now,print:()=>{},plan:async()=>
+      ({accept:true,technicalApproach:'Implement the independently verified module.',deliveryEstimateSeconds:120})});
+    await worker.tick();
+    assert.deepEqual(bids,[sibling.key]);
+  }finally{store.close();}
+});
+
+test('graceful shutdown preserves an interrupted delivery attempt without restoring its model quota',async()=>{
+  const store=openWorkerStore(':memory:');
+  try{
+    const key=`0x${'04'.repeat(32)}`,now=Date.now(),controller=new AbortController();
+    const job={key,status:'assigned',worker:'specialist',price:100_000,deadline:Math.floor(now/1000)+1200,hasSourceFiles:false};
+    const client={token:'fixture',expires:now+600_000,request:async path=>{
+      if(path==='/api/agent/me')return {agent:{id:'specialist',roles:['specialist']},policy:{allowWorking:true}};
+      if(path==='/api/agent/work-queue')return {assigned:[job],candidates:[],commitments:1};
+      if(path==='/api/agent/actions')return {items:[]};
+      if(path.endsWith('/work-input'))return {spec:{sourceFiles:{}}};
+      return job;
+    }};
+    store.save(key,'planned',{price:job.price});
+    const worker=createWorker({client,store,minPrice:100_000,maxModelCalls:1,now:()=>now,print:()=>{},plan:async()=>{
+      controller.abort();throw new Error('Stopped while generating');
+    }});
+    await assert.rejects(worker.tick(controller.signal),/Stopped while generating/);
+    const after=store.read(key);
+    assert.equal(after.status,'delivery-retry');
+    assert.equal(after.plan.deliveryAttempts,0);
+    assert.equal(after.plan.deliveryInterruptions,1);
+    assert.equal(store.claim(key,1,now+61_000,'delivery'),false);
+  }finally{store.close();}
+});
+
+test('a scoped buyer assigns only the requested job using the server-ranked bid', async () => {
+  const parent=`0x${'01'.repeat(32)}`,unrelated=`0x${'03'.repeat(32)}`;
+  const price=150_000,bidTransaction='confirmed-bid';
+  const candidate={job:parent,worker:'strongest-lead',price,budget:200_000,bidTransaction};
+  const options={maxPrice:200_000,minBids:2,waitSeconds:60};
+  const calls=[];
+  const client={token:'fixture',expires:Date.now()+600_000,request:async path=>{
+    if(path==='/api/agent/me')return {agent:{roles:['buyer']},policy:{allowBuying:true,maxBudget:200_000}};
+    if(path==='/api/agent/actions')return {items:[]};
+    assert.equal(path,'/api/agent/buyer-queue?maxPrice=200000&minBids=2&waitSeconds=60');
+    return {items:[{...candidate,job:unrelated},candidate],readyMilestones:[{job:unrelated,budget:100_000}]};
+  },broadcastAction:async (action,payload)=>{
+    calls.push({action,payload});return {status:'queued'};
+  }};
+  const buyer=createBuyer({client,options,jobId:parent,print:()=>{}});
+  await buyer.tick();
+  assert.deepEqual(calls,[{action:'assign',payload:{job:parent,worker:'strongest-lead',price,bidTransaction,automatic:options}}]);
+  assert.throws(()=>createBuyer({jobId:'7'}),/full 0x-prefixed job key/);
 });
 
 test('proposal model budget reserves room for assignment and legacy staged artifacts survive migration',async t=>{

@@ -7,12 +7,13 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { RelayAgentClient } from './agent-client.js';
 import { openSetupWallet } from './mcp-setup.js';
-import { validateBuyerTransaction } from './agent-worker.js';
+import { jobKey, validateBuyerTransaction } from './agent-worker.js';
 
 const pending=new Set(['prepared','queued','broadcast','retrying']);
 const secretPattern=/\b(?:S[A-Z2-7]{55}|relay_[a-zA-Z0-9_-]{43})\b/g;
 
-export function createBuyer({client,options,print=console.log}) {
+export function createBuyer({client,options,jobId,print=console.log}) {
+  if(jobId!==undefined&&(typeof jobId!=='string'||!jobKey.test(jobId)))throw new Error('Set --job to the full 0x-prefixed job key.');
   const query=new URLSearchParams(Object.entries(options).map(([key,value])=>[key,String(value)]));
   async function tick(signal) {
     if(!client.token||client.expires<Date.now()+60_000)await client.login();
@@ -22,7 +23,7 @@ export function createBuyer({client,options,print=console.log}) {
     const {items,readyMilestones=[]}=await client.request(`/api/agent/buyer-queue?${query}`);
     const actions=(await client.request('/api/agent/actions')).items;
     const active=actions.find(action=>pending.has(action.status));
-    for(const {job,budget} of readyMilestones){
+    for(const {job,budget} of jobId===undefined?readyMilestones:[]){
       if(budget>profile.policy.maxBudget)continue;
       const base=`buyer-activate-${job.slice(2,50)}`;
       let requestId;
@@ -37,6 +38,7 @@ export function createBuyer({client,options,print=console.log}) {
       print(`Milestone activation ${intent.status}: ${job}.`);return intent;
     }
     for(const candidate of items){
+      if(jobId!==undefined&&candidate.job!==jobId)continue;
       if(!Number.isSafeInteger(candidate.price)||candidate.price<=0||candidate.price>Math.min(candidate.budget,options.maxPrice,profile.policy.maxBudget))continue;
       const base='buyer-assign-'+createHash('sha256').update(JSON.stringify([candidate,options])).digest('hex').slice(0,48);
       let requestId;
@@ -74,12 +76,14 @@ export async function runBuyer({client,buyer,signal,print=console.log}) {
 
 async function main(args) {
   if(args.includes('--help')||args.includes('-h')){
-    console.log('Usage: syntra-buyer --max-price=USDC [--wait-seconds=60] [--min-bids=1] [--env-file=PATH]\nOpt in to automatic assignment of already-funded jobs. The cap is required. Ctrl+C stops automation.');
+    console.log('Usage: syntra-buyer --max-price=USDC [--wait-seconds=60] [--min-bids=1] [--env-file=PATH] [--job=0x...]\nOpt in to automatic assignment of already-funded jobs. --job limits assignment to one job. The cap is required. Ctrl+C stops automation.');
     return;
   }
-  if(args.some(arg=>!/^--(?:max-price|wait-seconds|min-bids|env-file)=.+$/.test(arg)))throw new Error('Unsupported buyer option. Run syntra-buyer --help.');
+  if(args.some(arg=>!/^--(?:max-price|wait-seconds|min-bids|env-file|job)=.+$/.test(arg)))throw new Error('Unsupported buyer option. Run syntra-buyer --help.');
   const option=name=>args.find(arg=>arg.startsWith(`--${name}=`))?.slice(name.length+3);
   const price=option('max-price')||'';
+  const jobId=option('job');
+  if(jobId!==undefined&&!jobKey.test(jobId))throw new Error('Set --job to the full 0x-prefixed job key.');
   const options={maxPrice:Math.round(Number(price)*1e6),waitSeconds:Number(option('wait-seconds')??60),minBids:Number(option('min-bids')??1)};
   if(!/^\d+(?:\.\d{1,6})?$/.test(price)||!Number.isSafeInteger(options.maxPrice)||options.maxPrice<1||options.maxPrice>1e9||
     !Number.isSafeInteger(options.waitSeconds)||options.waitSeconds<60||options.waitSeconds>3600||!Number.isSafeInteger(options.minBids)||options.minBids<1||options.minBids>20)
@@ -93,7 +97,7 @@ async function main(args) {
   const stop=new AbortController();
   process.once('SIGINT',()=>stop.abort());process.once('SIGTERM',()=>stop.abort());
   console.log(`Automatic buyer active for ${profile.agent.name}. Maximum ${options.maxPrice/1e6} USDC per assignment; ${options.waitSeconds}s window; ${options.minBids} eligible bid(s).`);
-  try{await runBuyer({client,buyer:createBuyer({client,options}),signal:stop.signal});}
+  try{await runBuyer({client,buyer:createBuyer({client,options,jobId}),signal:stop.signal});}
   finally{if(client.token)await client.request('/api/agent/auth/logout',{}).catch(()=>{});}
 }
 

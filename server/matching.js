@@ -1,4 +1,4 @@
-import { acceptsBids,latestConfirmedBids } from './job-lifecycle.js';
+import { acceptsBids,distinctWorkerProject,latestConfirmedBids,reservedSiblingWallets,workerWallet } from './job-lifecycle.js';
 const terminal = new Set(['settled', 'refunded', 'skipped', 'preparing']);
 const skillsByTask = {
   dedupe: ['deduplication', 'duplicates', 'record cleanup', 'records', 'data quality', 'data cleaning', 'data transformation'],
@@ -76,7 +76,10 @@ export function createMarketRanker(state, agents, { dataPrice = 0, now = Date.no
   function rank(job) {
     const secondsLeft = Math.max(0, Math.floor(job.deadline - now / 1000));
     const open=acceptsBids(state,job,now);
-    const candidates = agents.filter(agent => eligibleSpecialist(agent,job)&&(job.type!=='software'||skillMatches(agent,job)>0));
+    const distinct=Boolean(distinctWorkerProject(state,job));
+    const reserved=reservedSiblingWallets(state,job,now);
+    const candidates = agents.filter(agent => eligibleSpecialist(agent,job)&&!reserved.has(workerWallet(state,agent.id,agent.address))&&
+      (job.type!=='software'||skillMatches(agent,job)>0));
     const latest = latestConfirmedBids(job);
     const metrics = candidates.map(agent => {
       const records = (history.get(`${agent.id}:${job.type}`) || []).slice(-20);
@@ -87,6 +90,7 @@ export function createMarketRanker(state, agents, { dataPrice = 0, now = Date.no
       const duration = median(records.map(record => record.duration).filter(Number.isFinite));
       return {
         id: agent.id, agent: agent.id, skillMatches: skillMatches(agent, job),
+        ...(distinct?{workerAddress:agent.address}:{}),
         workload: workloads.get(agent.id) || 0, verifiedJobs: completed,
         outcomeSamples: records.length, completionEstimate: Math.round(successEstimate * 1000) / 1000,
         medianCompletionSeconds: duration, deadlineRisk: duration !== null && duration > secondsLeft,

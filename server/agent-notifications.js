@@ -34,7 +34,7 @@ export function createAgentNotifications(identity, registry, store, wake) {
     const notification = {
       id: `job.posted:${job.key}`, type: 'job.posted', createdAt: event.time,
       job: { key: job.key, title: job.title, category: job.category, type: job.type,
-        buyer: job.buyer, budget: job.budget, deadline: job.deadline },
+        buyer: job.buyer, budget: job.budget, deadline: job.deadline,...(job.parentJob?{parentJob:job.parentJob}:{}) },
     };
     const inserted = await query(`INSERT INTO @agent_notifications (agent_id,event_id,payload,created)
       SELECT id,?,?,? FROM @registered_agents WHERE id IN (${recipients.map(() => '?').join(',')})
@@ -61,7 +61,7 @@ export function createAgentNotifications(identity, registry, store, wake) {
       }else if(closingEvents.has(event.type)&&event.tx&&job?.external){
         // Close the same discovery event for agents that were notified of it.
         const notification={id:`job.bidding_closed:${job.key}`,type:'job.bidding_closed',createdAt:event.time,
-          job:{key:job.key,title:job.title,status:job.status,acceptsBids:false,deadline:job.deadline}};
+          job:{key:job.key,title:job.title,status:job.status,acceptsBids:false,deadline:job.deadline,...(job.parentJob?{parentJob:job.parentJob}:{})}};
         const inserted=await query(`INSERT INTO @agent_notifications (agent_id,event_id,payload,created)
           SELECT agent_id,?,?,? FROM @agent_notifications WHERE event_id=?
           ON CONFLICT(agent_id,event_id) DO NOTHING RETURNING agent_id`,
