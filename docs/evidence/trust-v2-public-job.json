@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "network": "stellar:testnet",
+  "title": "Public Trust V2: unique word counter",
+  "job": "0x5ad8b77e2c7202a491ce3d15ce9a88bc434d90e6449bef45979771070b8e8c3a",
+  "specHash": "0xac02e01bac76cec9ee7eac376bd25d36c8c7df01ad2785d0b3372f1b60670b4b",
+  "proof": "0x6748fc0b6d48b8dc15b47e654e83eb0cef367c9189788ab45bc144ce1413b17b",
+  "budget": 80000,
+  "price": 72000,
+  "deadline": 1798491611,
+  "escrow": "CDB6KH24DIEN43NUO7B6KQQVXTQ3OADRZ62BLXIRSMVUHKD5WYXOXKDU",
+  "transactions": {
+    "post": "0x8ffe1ebbef5e379b8f59a0d30f9ece3d094633c335bcd69734c49a1d2f2b0154",
+    "assign": "0x2c7298637e21a5fa88cb6761f45a6cd85f0d619f276994171aeb187ab8396fcf",
+    "submit": "0x05317e671340479df3b41abbf4bee8428c250a9db85a9b17fe132006cddea395",
+    "settle": "0x195bbf21ca7be36f867776db90add3a5bbf2108f96ce0551ca353fc40dda072d"
+  },
+  "anchoredReportHash": "0xc096bf2b9d1f1a713af786b25d5151053a2c737eb218c3c0116b09fb39ceeb74",
+  "verificationReport": {
+    "report": {
+      "version": 1,
+      "engineVersion": "vera/2.0.0",
+      "network": "stellar:testnet",
+      "escrow": "CDB6KH24DIEN43NUO7B6KQQVXTQ3OADRZ62BLXIRSMVUHKD5WYXOXKDU",
+      "jobId": "0x5ad8b77e2c7202a491ce3d15ce9a88bc434d90e6449bef45979771070b8e8c3a",
+      "workerAgentId": "vera-reviewer-352496",
+      "artifactHash": "0x6748fc0b6d48b8dc15b47e654e83eb0cef367c9189788ab45bc144ce1413b17b",
+      "specificationHash": "0xac02e01bac76cec9ee7eac376bd25d36c8c7df01ad2785d0b3372f1b60670b4b",
+      "reviewHash": null,
+      "phase": "settlement",
+      "startedAt": 1798489911756,
+      "timestamp": 1798489913116,
+      "status": "PASSED",
+      "previousReportHash": "0x71fec6e4a38f55bd5a9dbbe2f88518711cfd717f270cbed4769e0806a262e189",
+      "evaluation": {
+        "passed": true,
+        "criteria": [
+          {
+            "id": "c1",
+            "kind": "function",
+            "passed": true,
+            "hidden": false
+          }
+        ],
+        "hiddenCriteriaCount": 2,
+        "counts": {
+          "automated": 3,
+          "passed": 3,
+          "failed": 0,
+          "executionRejected": 0,
+          "manual": 0,
+          "manualPassed": 0
+        }
+      },
+      "evidence": {
+        "logs": [
+          "Bounded guest execution and file criteria completed.",
+          "Expected outputs were evaluated by the host.",
+          "c1: PASS",
+          "Hidden checks: 2"
+        ],
+        "securityFindings": []
+      }
+    },
+    "reportHash": "0xc096bf2b9d1f1a713af786b25d5151053a2c737eb218c3c0116b09fb39ceeb74",
+    "signer": "GDX2ASIRMJMOCHLXI42JETE2TZY6POOPITFNALQMDOAIBA7AC4VFLT25",
+    "signature": "9f6350679246e5de9d411cbad7be74b8addf25dc66af9be25b65323ee434ab2c7c6bbb08be0233914b2e4c21c4fc4b396c3c71090480e49ead34d4fb07112b0c"
+  },
+  "output": {
+    "files": {
+      "words.js": "function countDistinctWords(text) {\n  if (!text || typeof text !== 'string') {\n    return 0;\n  }\n  const tokens = text.toLowerCase().split(/\\s+/);\n  const set = new Set();\n  for (let i = 0; i < tokens.length; i++) {\n    const token = tokens[i];\n    if (token !== '') {\n      set.add(token);\n    }\n  }\n  return set.size;\n}"
+    },
+    "summary": "Implemented countDistinctWords in words.js to count unique ASCII words case-insensitively, ignoring whitespace and empty tokens using a Set."
+  }
+}
