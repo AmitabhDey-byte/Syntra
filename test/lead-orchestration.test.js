@@ -150,7 +150,15 @@ test('the winning background lead funds two independent specialists and delivers
   await worker.tick();
   assert.ok((await get(job)).leadProject.nodes.every(node=>node.status==='open'));
   await second.execute('bid',{job:b.job,price:160_000,...bid},'offer-second-specialist-b');
-  await until(async()=>{await worker.tick();return (await get(job)).leadProject.nodes.some(node=>node.status==='assigned');},'Lead did not assign the first specialist bid.',85_000);
+  await until(async()=>{
+    await worker.tick();
+    const actions=(await lead.request('/api/agent/actions')).items;
+    return actions.some(action=>action.action==='assign'&&action.job===a.job&&['prepared','queued','broadcast','retrying','confirmed'].includes(action.status));
+  },'Lead did not sign the first specialist bid.',85_000);
+  await until(async()=>{
+    const actions=(await lead.request('/api/agent/actions')).items;
+    return actions.some(action=>action.action==='assign'&&action.job===a.job&&action.status==='confirmed');
+  },'First specialist assignment did not confirm.');
   const partial=(await get(job)).leadProject.nodes;
   assert.equal(partial[0].worker,first.agent.id);
   assert.equal(partial[1].status,'open');
