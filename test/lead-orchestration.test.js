@@ -119,7 +119,9 @@ test('the winning background lead funds two independent specialists and delivers
     assert.fail(message);
   }
   await buyer.execute('approve',{amount:600_000},'parent-allowance');
-  const {job}=await buyer.execute('post',{type:'software',title:'Parallel arithmetic utilities',budget:600_000,deadlineSeconds:1800,inputs},'parent-post');
+  const funded=await buyer.execute('post',{type:'software',title:'Parallel arithmetic utilities',budget:600_000,deadlineSeconds:1800,inputs},'parent-post');
+  assert.equal(funded.fundingProtocol,'syntra-escrow');assert.equal(funded.paymentResponse.amount,'6000000');
+  const {job}=funded;
   await assert.rejects(first.execute('bid',{job,price:200_000,...bid},'unqualified-lead'),{status:403});
   await assert.rejects(alternate.execute('bid',{job,price:200_000,...bid},'unintended-lead'),/requires a lead bid/);
   await worker.tick();
@@ -141,6 +143,7 @@ test('the winning background lead funds two independent specialists and delivers
     await worker.tick();return (await get(job)).leadProject;
   },'Lead project did not fund.');
   assert.equal(project.parentJob,job);assert.equal(project.budget,360_000);assert.equal(project.held,360_000);
+  assert.equal(project.fundingProtocol,'syntra-escrow');
   assert.deepEqual(phases,['proposal','decomposition','fallback-decomposition','fallback-decomposition']);
   const [a,b]=project.nodes;
   await until(async()=>{await worker.tick();return (await get(job)).leadProject.nodes.every(node=>node.status==='open');},'Parallel milestones did not open.');

@@ -147,5 +147,5 @@ export function projectView(state,projectId,signer) {
   return {key:project.key,title:project.title,buyer:project.buyer,budget:project.budget,paid,held,returned:project.budget-paid-held,
     ...(project.parentJob?{parentJob:project.parentJob}:{}),
     ...(project.distinctWorkers?{distinctWorkers:true}:{}),
-    fundingTransaction:project.fundingTransaction,nodes,messages:collaborationMessages(state,project,signer)};
+    fundingTransaction:project.fundingTransaction,...(project.fundingProtocol?{fundingProtocol:project.fundingProtocol}:{}),nodes,messages:collaborationMessages(state,project,signer)};
 }

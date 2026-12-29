@@ -484,6 +484,15 @@ async def agent_prepare(request: Request):
     return domain_response(await invoke(request, "agent-prepare", body=await json_body(request, 128 * 1024)))
 
 
+@app.post("/api/agent/funding/{key}")
+async def agent_funding(request: Request, key: str):
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{8,80}", key):
+        raise HTTPException(422, "Invalid funding request ID.")
+    if len(request.headers.get("payment-signature", "")) > 24000:
+        raise HTTPException(400, "Invalid funding authorization.")
+    return domain_response(await invoke(request, "agent-funding", key=key, body=await json_body(request, 128 * 1024)))
+
+
 @app.get("/api/agent/actions/{key}")
 async def agent_action(request: Request, key: str):
     return domain_response(await invoke(request, "agent-action", key=key))

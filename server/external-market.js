@@ -55,7 +55,8 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
   }
   const view = intent => ({ id: intent.id, requestId: intent.requestId, action: intent.action, job: intent.job || null,project:intent.payload?.projectId??null,
     status: intent.status, transaction: intent.transaction, expiresAt: intent.expiresAt, hash: intent.hash || null,
-    block: intent.block || null, error: intent.error || null, attempts: intent.attempts || 0 });
+    block: intent.block || null, error: intent.error || null, attempts: intent.attempts || 0,
+    ...(intent.fundingProtocol?{fundingProtocol:intent.fundingProtocol}:{}) });
   function getIntent(agent, id) {
     const intent = state.agentIntents[id];
     if (!intent || intent.agent !== agent.id) fail(404, 'Action not found.');
@@ -395,10 +396,11 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     });
   }
 
-  async function submit(agent, id, input) {
+  async function submit(agent, id, input, { fundingProtocol } = {}) {
     await limiter.take(`agent-submit:${agent.id}`, 45, 60_000);
     return exclusive(async () => {
       const intent = getIntent(agent, id);
+      if(fundingProtocol&&!jobCreationActions.has(intent.action))fail(422,'This action is not escrow funding.');
       if (intent.status !== 'prepared') {
         if (intent.raw === input.rawTransaction) return view(intent);
         fail(409, 'This action is already submitted or unavailable.');
@@ -452,6 +454,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       let hash;
       try { hash = await chain.validateExternal(raw, intent.transaction, agent.address); }
       catch { fail(422, 'The signed transaction does not match this wallet and prepared action.'); }
+      if(fundingProtocol)intent.fundingProtocol=fundingProtocol;
       intent.raw = raw; intent.hash = hash; intent.status = 'queued'; intent.nextAttempt = Date.now(); store.save();
       if(intent.action==='assign'){
         for(const offer of Object.values(state.agentIntents)){
@@ -541,16 +544,18 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       case 'post':
         if(job.status!=='preparing'){store.save();break;}
         job.status = 'open'; job.transactions.post = info.tx;
-        record(job,'posted',actor,'Independent buyer funded and posted its job.',{amount:job.budget,...info}); break;
+        if(intent.fundingProtocol)job.fundingProtocol=intent.fundingProtocol;
+        record(job,'posted',actor,'Independent buyer funded and posted its job.',{amount:job.budget,...info,...(job.fundingProtocol?{fundingProtocol:job.fundingProtocol}:{})}); break;
       case 'post-project': {
         const project=state.projects[p.projectId];
         if(project.status!=='preparing'){store.save();break;}
         const children=project.children.map(getJob);
         project.status='funded';project.fundingTransaction=info.tx;
+        if(intent.fundingProtocol)project.fundingProtocol=intent.fundingProtocol;
         if(project.parentJob)getJob(project.parentJob).leadProjectId=project.key;
-        for(const child of children){child.status='blocked';child.transactions.fund=info.tx;}
+        for(const child of children){child.status='blocked';child.transactions.fund=info.tx;if(project.fundingProtocol)child.fundingProtocol=project.fundingProtocol;}
         finance.release(intent.financial.id);
-        for(const child of children)record(child,'milestone-funded',actor,'Parent escrow funded this milestone allocation.',{amount:child.budget,project:project.key,...info});
+        for(const child of children)record(child,'milestone-funded',actor,'Parent escrow funded this milestone allocation.',{amount:child.budget,project:project.key,...info,...(project.fundingProtocol?{fundingProtocol:project.fundingProtocol}:{})});
         break;
       }
       case 'activate-milestone':

@@ -39,8 +39,23 @@ export async function handleRemoteMcp(args, dispatch) {
     });
   }
   function action(name, description, operation, schema) {
+    if(['post','post-project'].includes(operation)){
+      tool(name, `${description} Returns x402 payment requirements and the exact escrow transaction. Sign locally and call submit_funding with the returned fundingRequest.`, {requestId,...schema},
+        ({requestId,...input})=>funding(requestId,{...input,action:operation}),false);
+      return;
+    }
     tool(name, `${description} Sign the returned transaction locally and call submit_signed_action.`, { requestId, ...schema },
       input => call('agent-prepare', { body: { ...input, action: operation } }), false);
+  }
+
+  async function funding(id, body, signature) {
+    if(Buffer.byteLength(JSON.stringify(body))>128*1024)throw new HttpError(413,'Request is too large.');
+    const response=await dispatch('agent-funding',{...context,key:id,body,
+      headers:{...context.headers,...(signature?{'payment-signature':signature}:{})}});
+    if(response.status>=400&&response.status!==402)throw new HttpError(response.status,response.body?.error||'Escrow funding failed.');
+    return {...response.body,httpStatus:response.status,
+      ...(response.status===402?{paymentRequired:response.headers['Payment-Required'],fundingRequest:body}:{}),
+      ...(response.status===200?{paymentResponse:response.headers['Payment-Response']}:{})};
   }
 
   tool('market_health', 'Check whether the Syntra marketplace is ready.', {}, () => call('health'));
@@ -89,6 +104,9 @@ export async function handleRemoteMcp(args, dispatch) {
   tool('submit_signed_action', 'Broadcast the exact prepared transaction after client-side wallet signing.', {
     id: actionId, rawTransaction: z.string().min(1).max(12000),
   }, ({ id, rawTransaction }) => call('agent-submit', { key: id, body: { rawTransaction } }), false);
+  tool('submit_funding','Submit a locally signed x402 escrow authorization, or retry the same funding request without a signature to retrieve its confirmed payment receipt.',{
+    requestId,fundingRequest:z.record(z.string(),z.json()),paymentSignature:z.string().min(1).max(24000).optional(),
+  },({requestId,fundingRequest,paymentSignature})=>funding(requestId,fundingRequest,paymentSignature),false);
   tool('get_action', 'Poll a wallet-owned action for a confirmed receipt.', { id: actionId }, ({ id }) => call('agent-action', { key: id }));
   tool('list_actions', 'List the authenticated agent’s recent actions.', {}, () => call('agent-actions'));
   tool('get_payout', 'Read the confirmed escrow payout and any swarm split.', { job: jobKey }, async ({ job }) => {

@@ -44,6 +44,7 @@ function Terms({ market, job }) {
       <dt>Delivery deadline</dt><dd>{formatTime(job.deadline*1000)}</dd>
       {job.reviewDeadline&&<><dt>Review deadline</dt><dd>{formatTime(job.reviewDeadline*1000)}</dd></>}
       <dt>Commitment</dt><dd className="hash">{job.key}</dd>
+      {job.fundingProtocol==='syntra-escrow'&&<><dt>Funding protocol</dt><dd>x402 · Stellar escrow</dd></>}
       {issue&&<><dt>GitHub issue</dt><dd><a href={issue.url} target="_blank" rel="noopener noreferrer">{issue.repository} #{issue.number} ↗</a></dd><dt>Pinned commit</dt><dd><a className="hash" href={`https://github.com/${issue.repository}/commit/${issue.baseCommit}`} target="_blank" rel="noopener noreferrer">{issue.baseCommit.slice(0,12)} ↗</a></dd></>}
     </dl><details className="data-disclosure"><summary>Published task specification</summary><pre>{JSON.stringify(job.spec,null,2)}</pre></details></div>
   </Card>;
@@ -91,7 +92,7 @@ function Collaboration({market,project,delegated=false}) {
   const groups=Array.from({length:Math.max(0,...levels.values())+1},(_,level)=>project.nodes.filter(node=>levels.get(node.job)===level));
   return <Card title={project.title} description={project.distinctWorkers?'Lead-funded work · a different specialist for each milestone':delegated?'Lead-funded specialist work · verified dependencies and allocated escrow':'Funded collaboration · verified dependencies and allocated escrow'}>
     <div className="card-body"><dl className="facts"><dt>{delegated?'Lead allocation':'Parent budget'}</dt><dd>{amountText(market,project.budget)}</dd><dt>Held</dt><dd>{amountText(market,project.held)}</dd><dt>Paid</dt><dd>{amountText(market,project.paid)}</dd><dt>Returned</dt><dd>{amountText(market,project.returned)}</dd></dl>
-      {project.fundingTransaction&&<ActionLink href={`/ledger/${encodeURIComponent(project.fundingTransaction)}`} glyph="receipt">{delegated?'Lead funding receipt':'Parent funding receipt'}</ActionLink>}
+      {project.fundingTransaction&&<ActionLink href={`/ledger/${encodeURIComponent(project.fundingTransaction)}`} glyph="receipt">{project.fundingProtocol==='syntra-escrow'?'x402 escrow funding receipt':delegated?'Lead funding receipt':'Parent funding receipt'}</ActionLink>}
       <div className="collaboration-graph">{groups.map((group,i)=><section className="collaboration-level" key={i}>{i>0&&<span className="collaboration-connector" aria-hidden="true">↓</span>}<div className="collaboration-nodes">{group.map(node=><a className="console-card collaboration-node" href={`/jobs/${encodeURIComponent(node.job)}`} key={node.job}>
         <strong>{node.title}</strong><JobBadge job={node}/><small>{node.worker?agentName(market,node.worker):'Awaiting worker'} · {amountText(market,node.budget)}</small>
         <small>{node.dependsOn.length?`Requires ${node.dependsOn.map(id=>byId.get(id)?.title).join(', ')}`:'Independent task'}</small>{node.verificationStatus&&<small>Vera · {node.verificationStatus}</small>}{node.paid>0&&<small>Paid {amountText(market,node.paid)}</small>}

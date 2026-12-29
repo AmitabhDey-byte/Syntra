@@ -19,6 +19,7 @@ import { createMarketServices } from './market-services.js';
 import { stellarStatus } from './stellar-network.js';
 import { createStellarChain, stellarAccounts } from './stellar-chain.js';
 import { makeStellarPayments } from './stellar-payments.js';
+import { fundEscrow } from './x402-escrow.js';
 import { handleRemoteMcp } from './remote-mcp.js';
 import { createAgentNotifications } from './agent-notifications.js';
 import { createFinancialGuard } from './financial-guard.js';
@@ -78,7 +79,7 @@ const result = (body, status = 200, headers = {}) => ({ body, status, headers })
 const found = (value, message) => value ? result(value) : result({ error: message }, 404);
 const requireUser = request => accounts.requireUser(request);
 const limitWallet = (kind,id,maximum) => limiter.take(`wallet:${kind}:${id}`,maximum,60000);
-const archivedMutations=new Set(['agent-prepare','agent-submit','agent-register','agent-challenge','agent-policy','owner-policy',
+const archivedMutations=new Set(['agent-prepare','agent-submit','agent-funding','agent-register','agent-challenge','agent-policy','owner-policy',
   'wallet-fund-prepare','wallet-fund-submit','wallet-return-prepare','wallet-return-submit',
   'agent-owner-link-code','owner-link','owner-link-code','owner-approval','automation-test','register']);
 
@@ -273,6 +274,11 @@ async function dispatch(operation, args) {
     }
     case 'agent-work-input': return result(requireEngine().workInput(await registry.requireAgent(request),args.key));
     case 'agent-prepare': return result(await requireEngine().prepare(await registry.requireAgent(request),body),201);
+    case 'agent-funding': {
+      const agent=await registry.requireAgent(request);
+      return fundEscrow({engine:requireEngine(),deployment:chain.deployment,origin:config.siteOrigin||args.origin,agent,
+        requestId:args.key,body,signature:request.headers['payment-signature']});
+    }
     case 'agent-submit': return result(await requireEngine().submit(await registry.requireAgent(request),args.key,body),202);
     case 'agent-action': return result(requireEngine().action(await registry.requireAgent(request),args.key));
     case 'agent-actions': return result({items:requireEngine().actions(await registry.requireAgent(request))});
@@ -377,7 +383,7 @@ function close() {
 }
 
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
-const durableOperations=new Set(['agent-prepare','agent-submit','owner-approval','owner-review','agent-policy','owner-policy','agent-login','mcp-rpc','data']);
+const durableOperations=new Set(['agent-prepare','agent-submit','agent-funding','owner-approval','owner-review','agent-policy','owner-policy','agent-login','mcp-rpc','data']);
 input.on('line', async line => {
   let message;
   try {
