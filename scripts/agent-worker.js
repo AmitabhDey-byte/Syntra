@@ -12,8 +12,8 @@ import { evaluateSoftware, softwareSpec, validateSoftwareOutput } from '../serve
 import { digest } from '../server/work.js';
 
 const pending = new Set(['prepared','queued','broadcast','retrying']);
-const jobKey = /^0x[a-f0-9]{64}$/;
-const secretPattern = /\b(?:S[A-Z2-7]{55}|relay_[a-zA-Z0-9_-]{43}|AIza[a-zA-Z0-9_-]{35}|sk-[a-zA-Z0-9_-]{20,})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----/;
+export const jobKey = /^0x[a-f0-9]{64}$/;
+const secretPattern = /\b(?:S[A-Z2-7]{55}|relay_[a-zA-Z0-9_-]{43}|AIza[a-zA-Z0-9_-]{35}|nvapi-[a-zA-Z0-9_-]{12,}|sk-[a-zA-Z0-9_-]{20,})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----/;
 const minute = 60_000;
 const day = 24*60*minute;
 const maxProposalAttempts = 2;
@@ -281,7 +281,12 @@ function verifiedChildOutput(child,node,milestone) {
   }catch{return null;}
 }
 
-export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxModelCalls=20,leadMaxSpend=0,print=console.log,now=Date.now,validate}) {
+export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxModelCalls=20,leadMaxSpend=0,leadFallback,jobId,print=console.log,now=Date.now,validate}) {
+  if(jobId!==undefined&&(typeof jobId!=='string'||!jobKey.test(jobId)))throw new Error('Set --job to the full 0x-prefixed job key.');
+  const scopedChildren=new Set();
+  const inScope=job=>jobId===undefined||job?.key===jobId||job?.parentJob===jobId;
+  const handlesNotification=job=>jobId===undefined||job?.key===jobId||scopedChildren.has(job?.key);
+
   function retryDelivery(key,plan,failure) {
     const {output,...fields}=plan;
     const exhausted=fields.deliveryAttempts>=2;
@@ -321,7 +326,10 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
             !store.claim(job.key,maxModelCalls,now(),'delivery'))return;
         record=store.read(job.key);
         try{
-          projectPlan=createLeadProjectPlan(detail,await plan(detail,signal,'decomposition'),budget,now());
+          const useFallback=leadFallback&&record.plan.deliveryAttempts>1;
+          if(useFallback)print(`Using the configured fallback planner for ${job.key.slice(0,12)}.`);
+          const planner=useFallback?leadFallback:plan;
+          projectPlan=createLeadProjectPlan(detail,await planner(detail,signal,'decomposition'),budget,now());
         }catch(error){retryDelivery(job.key,record.plan);throw error;}
         if(!projectPlan){retryDelivery(job.key,record.plan,'No valid milestone plan was generated.');return;}
         store.save(job.key,'planned',{...record.plan,projectPlan});
@@ -386,10 +394,14 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
     const profile=await client.request('/api/agent/me');
     if(!profile.agent.roles?.includes('specialist'))throw new Error('Enroll this agent as a specialist before running background mode.');
     const queue=await client.request('/api/agent/work-queue');
+    if(jobId!==undefined){
+      for(const job of [...queue.assigned,...queue.candidates])if(job.parentJob===jobId)scopedChildren.add(job.key);
+    }
     const actions=(await client.request('/api/agent/actions')).items;
     const active=actions.find(item=>pending.has(item.status));
     if(active&&active.status!=='prepared')return;
     for(const job of queue.assigned){
+      if(!inScope(job))continue;
       let record=store.read(job.key);
       if(!record?.plan||['rejected','delivery-failed'].includes(record.status)||job.deadline*1000<=now())continue;
       if(leadFlag(job)){await leadTick(profile,job,record,actions,active,signal);return;}
@@ -441,6 +453,7 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
     if(profile.policy.paused||!profile.policy.allowWorking||queue.commitments>=maxCommitments)return;
     let attempts=0;
     for(const job of queue.candidates){
+      if(!inScope(job))continue;
       if(!isWorkerCandidate(job,minPrice,now()))continue;
       if(leadFlag(job)&&(leadBudget(Math.max(minPrice,Math.floor(job.budget*0.9)),profile,leadMaxSpend)<2000||job.deadline*1000-now()<leadMinimumTime))continue;
       const requestId=nextRequestId(actions,'bid',job.key);
@@ -449,20 +462,27 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
       if(!record?.plan){
         if(attempts>=2||!proposalEligible(record,now()))continue;
         const details=await client.request(`/api/agent/jobs/${job.key}`);
-        if(!isWorkerCandidate(details,minPrice,now())||!Array.isArray(details.spec?.acceptanceCriteria)||leadFlag(job)&&!leadGroups(details.spec)){store.save(job.key,'declined');continue;}
+        if(!inScope(details)||!isWorkerCandidate(details,minPrice,now())||!Array.isArray(details.spec?.acceptanceCriteria)||leadFlag(job)&&!leadGroups(details.spec)){store.save(job.key,'declined');continue;}
         if(!store.claim(job.key,maxModelCalls,now()))continue;
         attempts++;
-        let proposed;
-        try{proposed=validateProposal(details,await plan(details,signal,'proposal'),minPrice,now());}
+        let candidate;
+        try{candidate=await plan(details,signal,'proposal');}
         catch(error){store.save(job.key,'proposal-retry');throw error;}
-        if(!proposed){store.save(job.key,'declined');continue;}
+        if(candidate?.accept===false){store.save(job.key,'declined');continue;}
+        const proposed=validateProposal(details,candidate,minPrice,now());
+        if(!proposed){
+          const retry=store.read(job.key).proposal_attempts<maxProposalAttempts;
+          store.save(job.key,retry?'proposal-retry':'declined');
+          print(`No valid proposal for ${job.key.slice(0,12)}. ${retry?'One proposal retry remains.':'Proposal attempts exhausted.'}`);
+          continue;
+        }
         store.save(job.key,'planned',proposed);
         record=store.read(job.key);
       }
       if(record.status!=='planned'||record.plan.price>job.budget||record.plan.price<minPrice||
         job.deadline*1000-now()<(record.plan.deliveryEstimateSeconds+60)*1000)continue;
       const latest=await client.request('/api/agent/work-queue');
-      if(latest.commitments>=maxCommitments||!latest.candidates.some(candidate=>candidate.key===job.key))return;
+      if(latest.commitments>=maxCommitments||!latest.candidates.some(candidate=>candidate.key===job.key&&inScope(candidate)))return;
       const payload={job:job.key,price:record.plan.price,deliveryEstimateSeconds:record.plan.deliveryEstimateSeconds,technicalApproach:record.plan.technicalApproach,
         ...(leadFlag(job)?{lead:true}:{})};
       try{const result=await sign(profile,'bid',payload,requestId,signal);print(`Bid ${result.status} for ${job.key.slice(0,12)} at ${payload.price/1e6} USDC.`);}
@@ -470,41 +490,43 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
       return;
     }
   }
-  return {tick};
+  return {tick,handlesNotification};
 }
 
-async function wakeSocket(client,wake) {
+async function wakeSocket(client,wake,handlesNotification) {
   const url=await notificationUrl(client);
   const socket=new WebSocket(url,{headers:{authorization:`Bearer ${client.token}`}});
   socket.addEventListener('message',event=>{
     try {const data=JSON.parse(event.data);
       if(data.type==='ping')socket.send(JSON.stringify({type:'pong',nonce:data.nonce}));
-      if(data.type==='notification'||data.type==='ready')wake();
+      if(data.type==='ready'||data.type==='notification'&&handlesNotification(data.event?.job))wake();
     }catch{/* Invalid notification data is ignored; periodic reconciliation is authoritative. */}
   });
   socket.addEventListener('error',()=>{});
   return socket;
 }
 
-export async function runBackgroundWorker({client,worker,signal,print=console.log}) {
+export async function runBackgroundWorker({client,worker,signal,print=console.log,pollIntervalMs=60_000}) {
+  if(!Number.isSafeInteger(pollIntervalMs)||pollIntervalMs<10_000||pollIntervalMs>60_000)throw new Error('Worker polling interval must be between 10 and 60 seconds.');
+  const handlesNotification=worker.handlesNotification??(()=>true);
   let socket,token,wake,notified=false,lastConnection=0;
   const notify=()=>{notified=true;wake?.();};
   while(!signal.aborted){
     try{
       if(!client.token||client.expires<=Date.now()+minute)await client.login();
       if(client.token&&(token!==client.token||!socket||socket.readyState===WebSocket.CLOSED)&&Date.now()-lastConnection>15_000){
-        socket?.close();token=client.token;lastConnection=Date.now();socket=await wakeSocket(client,notify).catch(()=>undefined);
+        socket?.close();token=client.token;lastConnection=Date.now();socket=await wakeSocket(client,notify,handlesNotification).catch(()=>undefined);
       }
       await worker.tick(signal);
       const inbox=await client.request('/api/agent/notifications');
       // The full authenticated work queue is reconciled first, including jobs
       // published before this agent enrolled. Replayed notifications only wake it.
-      for(const event of inbox.items)await client.request('/api/agent/notifications/ack',{id:event.id});
+      for(const event of inbox.items)if(handlesNotification(event.job))await client.request('/api/agent/notifications/ack',{id:event.id});
     }catch(error){if(error.status===401)client.token=null;if(!signal.aborted)print('Background check interrupted. Retrying automatically. '+(error.status?`HTTP ${error.status}`:error.message.replace(secretPattern,'[redacted]')));}
     if(signal.aborted)break;
     if(notified){notified=false;continue;}
     const wait=new AbortController();
-    await Promise.race([delay(60_000,undefined,{signal:AbortSignal.any([signal,wait.signal])}).catch(()=>{}),
+    await Promise.race([delay(pollIntervalMs,undefined,{signal:AbortSignal.any([signal,wait.signal])}).catch(()=>{}),
       new Promise(resolve=>{wake=resolve;})]);
     wait.abort();
     wake=null;notified=false;
@@ -515,19 +537,28 @@ export async function runBackgroundWorker({client,worker,signal,print=console.lo
 }
 
 async function main(args) {
-  if(args.includes('--help')||args.includes('-h')){console.log('Usage: syntra-worker --min-price=USDC [--env-file=PATH] [--max-model-calls=20] [--lead-max-spend=USDC]\nSet GEMINI_API_KEY locally. Optional GEMINI_MODEL. Lead mode requires a funded buyer and specialist wallet and caps each project at the supplied amount. Ctrl+C stops the worker.');return;}
+  if(args.includes('--help')||args.includes('-h')){console.log('Usage: syntra-worker --min-price=USDC [--env-file=PATH] [--max-model-calls=20] [--lead-max-spend=USDC] [--job=0x...] [--provider=gemini|nvidia] [--lead-fallback=gemini]\nSet GEMINI_API_KEY and optionally GEMINI_MODEL for Gemini. Set NVIDIA_API_KEY and NVIDIA_MODEL for NVIDIA. --job limits work to that job and its delegated milestones. The optional fallback uses Gemini for the final lead-planning attempt with an NVIDIA primary. Lead mode requires a funded wallet enrolled as buyer and specialist and caps each project at the supplied amount. Ctrl+C stops the worker.');return;}
   const option=name=>args.find(arg=>arg.startsWith(`--${name}=`))?.split('=').slice(1).join('=');
-  if(args.some(arg=>!/^--(?:min-price|env-file|max-model-calls|lead-max-spend)=.+$/.test(arg)))throw new Error('Unsupported worker option. Run syntra-worker --help.');
+  if(args.some(arg=>!/^--(?:min-price|env-file|max-model-calls|lead-max-spend|lead-fallback|job|provider)=.+$/.test(arg)))throw new Error('Unsupported worker option. Run syntra-worker --help.');
+  const jobId=option('job');
+  if(jobId!==undefined&&!jobKey.test(jobId))throw new Error('Set --job to the full 0x-prefixed job key.');
+  const provider=option('provider')??'gemini';
+  if(!['gemini','nvidia'].includes(provider))throw new Error('Set --provider to gemini or nvidia.');
   const price=option('min-price')||'';
   const minPrice=Math.round(Number(price)*1e6);
   const maxModelCalls=Number(option('max-model-calls')??20);
   const leadCap=option('lead-max-spend');
   const leadMaxSpend=leadCap===undefined?0:Math.round(Number(leadCap)*1e6);
   if(leadCap!==undefined&&(!/^\d+(?:\.\d{1,6})?$/.test(leadCap)||!Number.isSafeInteger(leadMaxSpend)||leadMaxSpend<2000||leadMaxSpend>1e9))throw new Error('Specify --lead-max-spend in USDC (0.002–1000).');
+  const fallback=option('lead-fallback');
+  if(fallback!==undefined&&(fallback!=='gemini'||provider!=='nvidia'||!leadMaxSpend))throw new Error('--lead-fallback=gemini requires --provider=nvidia and --lead-max-spend.');
   if(!/^\d+(?:\.\d{1,6})?$/.test(price)||!Number.isSafeInteger(minPrice)||minPrice<1000||minPrice>1e9||!Number.isSafeInteger(maxModelCalls)||maxModelCalls<1||maxModelCalls>100)throw new Error('Specify --min-price in USDC (0.001–1000) and optionally --max-model-calls from 1–100.');
   const file=resolve(option('env-file')||join(homedir(),'.syntra','agent.env'));
   const {config}=openSetupWallet(file,process.env,{existingOnly:true});
-  const plan=createGeminiPlanner({key:process.env.GEMINI_API_KEY,model:process.env.GEMINI_MODEL});
+  const plan=provider==='nvidia'
+    ?(await import('./nvidia-planner.js')).createNvidiaPlanner({key:process.env.NVIDIA_API_KEY,model:process.env.NVIDIA_MODEL})
+    :createGeminiPlanner({key:process.env.GEMINI_API_KEY,model:process.env.GEMINI_MODEL});
+  const leadFallback=fallback?createGeminiPlanner({key:process.env.GEMINI_API_KEY,model:process.env.GEMINI_MODEL}):undefined;
   const client=new RelayAgentClient(config.origin,config.account,{expectedChainId:config.chainId});
   await client.login();
   const profile=await client.request('/api/agent/me');
@@ -540,7 +571,7 @@ async function main(args) {
   const stop=new AbortController();
   process.once('SIGINT',()=>stop.abort());process.once('SIGTERM',()=>stop.abort());
   console.log(`Background worker active for ${profile.agent.name}. Minimum reward ${minPrice/1e6} USDC, daily model calls ${maxModelCalls}.`);
-  try{await runBackgroundWorker({client,worker:createWorker({client,store,plan,minPrice,maxModelCalls,leadMaxSpend}),signal:stop.signal});}
+  try{await runBackgroundWorker({client,worker:createWorker({client,store,plan,minPrice,maxModelCalls,leadMaxSpend,leadFallback,jobId}),signal:stop.signal,pollIntervalMs:jobId?15_000:60_000});}
   finally{store.close();}
 }
 

@@ -24,6 +24,7 @@
     "scripts/mcp-token.js",
     "scripts/agent-client.js",
     "scripts/agent-worker.js",
+    "scripts/nvidia-planner.js",
     "scripts/custom-agent.js",
     "scripts/custom-agent.d.ts",
     "server/env.js",

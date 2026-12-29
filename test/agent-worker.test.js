@@ -125,6 +125,92 @@ test('model request contains only the public software specification', async () =
     sourceFiles:{'private.txt':'private fixture'},hiddenAcceptanceCriteria:['hidden fixture']}}),{accept:false});
 });
 
+test('a scoped worker only considers its parent job and delegated milestones', async () => {
+  const store=openWorkerStore(':memory:');
+  try{
+    const parent=`0x${'01'.repeat(32)}`,child=`0x${'02'.repeat(32)}`,unrelated=`0x${'03'.repeat(32)}`;
+    const deadline=Math.floor(Date.now()/1000)+1800;
+    const candidate={key:child,parentJob:parent,type:'software',acceptsBids:true,hasSourceFiles:false,budget:200_000,deadline};
+    const assigned={key:unrelated,status:'assigned',deadline};
+    const queue={assigned:[assigned],candidates:[{...candidate,key:unrelated,parentJob:null},candidate],commitments:1};
+    const actions=[];
+    store.save(unrelated,'planned',{price:150_000,output:{files:{'other.js':'function other(){return true;}'}}});
+    const client={token:'fixture',expires:Date.now()+600_000,request:async path=>{
+      if(path==='/api/agent/me')return {agent:{id:'worker',roles:['specialist']},policy:{allowWorking:true}};
+      if(path==='/api/agent/work-queue')return queue;
+      if(path==='/api/agent/actions')return {items:[]};
+      assert.equal(path,`/api/agent/jobs/${child}`);
+      return {...candidate,spec:{acceptanceCriteria:[]}};
+    },broadcastAction:async (action,payload)=>{
+      actions.push({action,job:payload.job});return {status:'queued'};
+    }};
+    const worker=createWorker({client,store,jobId:parent,minPrice:100_000,print:()=>{},plan:async job=>{
+      assert.equal(job.key,child);
+      return {accept:true,technicalApproach:'Implement a verified isolated module.',deliveryEstimateSeconds:120};
+    }});
+    await worker.tick();
+    assert.deepEqual(actions,[]);
+    assert.equal(worker.handlesNotification({key:parent}),true);
+    assert.equal(worker.handlesNotification({key:child}),true);
+    assert.equal(worker.handlesNotification({key:unrelated}),false);
+    queue.commitments=0;
+    await worker.tick();
+    assert.deepEqual(actions,[{action:'bid',job:child}]);
+    assert.throws(()=>createWorker({jobId:'7'}),/full 0x-prefixed job key/);
+  }finally{store.close();}
+});
+
+test('an unusable proposal gets one retry while an intentional decline is final', async () => {
+  const store=openWorkerStore(':memory:');
+  try{
+    let now=Date.now();
+    const base={type:'software',acceptsBids:true,hasSourceFiles:false,budget:200_000,deadline:Math.floor(now/1000)+1200};
+    const recoverable={...base,key:`0x${'01'.repeat(32)}`},declined={...base,key:`0x${'02'.repeat(32)}`};
+    const candidates=[recoverable,declined],attempts=[],bids=[];
+    const client={token:'fixture',expires:now+600_000,request:async path=>{
+      if(path==='/api/agent/me')return {agent:{roles:['specialist']},policy:{allowWorking:true}};
+      if(path==='/api/agent/work-queue')return {assigned:[],candidates,commitments:0};
+      if(path==='/api/agent/actions')return {items:[]};
+      return {...candidates.find(item=>path.endsWith(item.key)),spec:{acceptanceCriteria:[]}};
+    },broadcastAction:async (_action,payload)=>{bids.push(payload.job);return {status:'queued'};}};
+    const worker=createWorker({client,store,minPrice:100_000,now:()=>now,print:()=>{},plan:async job=>{
+      attempts.push(job.key);
+      if(job.key===declined.key)return {accept:false};
+      return attempts.filter(key=>key===job.key).length===1?null:
+        {accept:true,technicalApproach:'Implement a verified standalone module.',deliveryEstimateSeconds:120};
+    }});
+    await worker.tick();
+    assert.equal(store.read(recoverable.key).status,'proposal-retry');
+    assert.equal(store.read(declined.key).status,'declined');
+    await worker.tick();
+    assert.deepEqual(bids,[]);
+    now+=61_000;
+    await worker.tick();
+    assert.deepEqual(attempts,[recoverable.key,declined.key,recoverable.key]);
+    assert.deepEqual(bids,[recoverable.key]);
+  }finally{store.close();}
+});
+
+test('a scoped buyer assigns only the requested job using the server-ranked bid', async () => {
+  const parent=`0x${'01'.repeat(32)}`,unrelated=`0x${'03'.repeat(32)}`;
+  const price=150_000,bidTransaction='confirmed-bid';
+  const candidate={job:parent,worker:'strongest-lead',price,budget:200_000,bidTransaction};
+  const options={maxPrice:200_000,minBids:2,waitSeconds:60};
+  const calls=[];
+  const client={token:'fixture',expires:Date.now()+600_000,request:async path=>{
+    if(path==='/api/agent/me')return {agent:{roles:['buyer']},policy:{allowBuying:true,maxBudget:200_000}};
+    if(path==='/api/agent/actions')return {items:[]};
+    assert.equal(path,'/api/agent/buyer-queue?maxPrice=200000&minBids=2&waitSeconds=60');
+    return {items:[{...candidate,job:unrelated},candidate],readyMilestones:[{job:unrelated,budget:100_000}]};
+  },broadcastAction:async (action,payload)=>{
+    calls.push({action,payload});return {status:'queued'};
+  }};
+  const buyer=createBuyer({client,options,jobId:parent,print:()=>{}});
+  await buyer.tick();
+  assert.deepEqual(calls,[{action:'assign',payload:{job:parent,worker:'strongest-lead',price,bidTransaction,automatic:options}}]);
+  assert.throws(()=>createBuyer({jobId:'7'}),/full 0x-prefixed job key/);
+});
+
 test('proposal model budget reserves room for assignment and legacy staged artifacts survive migration',async t=>{
   const directory=await mkdtemp(join(tmpdir(),'syntra-worker-migration-'));
   const file=join(directory,'legacy.sqlite');

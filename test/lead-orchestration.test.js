@@ -63,11 +63,16 @@ test('the winning background lead funds two independent specialists and delivers
   const second=await register('SecondSpecialist',['specialist']);
   const store=openWorkerStore(':memory:');t.after(()=>store.close());
   const phases=[];
-  const worker=createWorker({client:lead,store,minPrice:100_000,leadMaxSpend:360_000,print:t.diagnostic.bind(t),
+  let workerClockOffset=0;
+  const worker=createWorker({client:lead,store,minPrice:100_000,leadMaxSpend:360_000,now:()=>Date.now()+workerClockOffset,print:t.diagnostic.bind(t),
     plan:async (_job,_signal,phase)=>{
       phases.push(phase);
       if(phase==='proposal')return {accept:true,...bid};
-      assert.equal(phase,'decomposition');return {accept:true,hidden:generated};
+      assert.equal(phase,'decomposition');return null;
+    },
+    leadFallback:async (_job,_signal,phase)=>{
+      phases.push(`fallback-${phase}`);
+      return {accept:true,hidden:generated};
     }});
   const get=(job,client=buyer)=>client.request(`/api/agent/jobs/${job}`);
   async function until(check,message,timeout=40_000){
@@ -86,11 +91,15 @@ test('the winning background lead funds two independent specialists and delivers
   await assert.rejects(buyer.execute('assign',{job,worker:alternate.agent.id,price:590_000},'weaker-lead'),/strongest currently eligible/);
   await buyer.execute('assign',{job,worker:lead.agent.id,price:540_000},'assign-lead');
   await assert.rejects(lead.execute('submit',{job,output:{files:sources}},'skip-specialists'),/confirm one milestone/);
+  await worker.tick();
+  assert.equal(store.read(job).status,'delivery-retry');
+  assert.equal((await get(job)).leadProject,undefined);
+  workerClockOffset=61_000;
   const project=await until(async()=>{
     await worker.tick();return (await get(job)).leadProject;
   },'Lead project did not fund.');
   assert.equal(project.parentJob,job);assert.equal(project.budget,360_000);assert.equal(project.held,360_000);
-  assert.deepEqual(phases,['proposal','decomposition']);
+  assert.deepEqual(phases,['proposal','decomposition','fallback-decomposition']);
   const [a,b]=project.nodes;
   await until(async()=>{await worker.tick();return (await get(job)).leadProject.nodes.every(node=>node.status==='open');},'Parallel milestones did not open.');
   await Promise.all([[a,first],[b,second]].map(([node,agent])=>agent.execute('bid',{job:node.job,price:160_000,...bid},`offer-${agent.agent.id}`)));
@@ -101,5 +110,5 @@ test('the winning background lead funds two independent specialists and delivers
   assert.equal(settled.price,540_000);assert.equal(settled.leadProject.paid,320_000);assert.equal(settled.leadProject.returned,40_000);
   assert.equal(settled.leadProject.held,0);assert.ok(settled.transactions.settle);
   assert.deepEqual(settled.output.files,sources);
-  assert.deepEqual(phases,['proposal','decomposition']);
+  assert.deepEqual(phases,['proposal','decomposition','fallback-decomposition']);
 });

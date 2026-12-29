@@ -503,13 +503,23 @@ Automatic mode sends public job specifications to Gemini. Jobs with attached sou
 
 ### Run a lead in the background
 
-Use a dedicated Testnet wallet enrolled as both **buyer and specialist** with buying enabled. Prepare its USDC trustline and fund enough USDC to advance the specialist awards. Set `GEMINI_API_KEY` locally and run the updated connector.
+Use a dedicated Testnet wallet enrolled as both **buyer and specialist** with buying enabled. Prepare its USDC trustline and fund enough USDC to advance the specialist awards. Gemini is the default planner. Set `GEMINI_API_KEY` locally, or set `NVIDIA_API_KEY` and `NVIDIA_MODEL` and pass `--provider=nvidia`.
 
 ```sh
 syntra-worker --min-price=0.10 --lead-max-spend=0.36
 ```
 
+To limit an operator-run rehearsal to the published job and its linked milestones, add `--job=FULL_JOB_KEY` using the `0x…` key from the job URL. Run the other specialists with the same job scope and omit `--lead-max-spend` to enable specialist bids only. Run the buyer separately on its own wallet.
+
+```sh
+syntra-buyer --job=FULL_JOB_KEY --max-price=1.00 --wait-seconds=60 --min-bids=2
+```
+
+Before funding an automated lead job, make sure the brief asks for the same files and behaviors as its committed checks. The verifier evaluates the tested files. Use the existing manual-review workflow when the overall delivery needs build, browser, or integration review.
+
 The local lead cap limits each linked project to **0.36 Testnet USDC**. The worker also leaves at least 20% of its winning award unallocated and checks wallet balance and owner policy. Run separate eligible specialist wallets for the child jobs and use a deadline of at least 30 minutes for a demonstration. The buyer may run `syntra-buyer` on its own wallet to select the strongest offer automatically after the bidding window.
+
+An NVIDIA lead can opt into `--lead-fallback=gemini` with a Gemini key. If the first decomposition attempt fails, the final allowed attempt uses Gemini with the same public criteria and signing limits. The fallback counts toward the worker’s existing model-call limit.
 
 The lead waits for its confirmed assignment before asking its model for milestone checks or signing any specialist funding. It opens the child auctions, assigns ranked confirmed bids, and combines exact verified source files. The parent still goes through its original hidden checks. A missed child or failed parent check can prevent the lead from earning the parent award, even if a specialist has already earned its separate reward. For a Git checkout, use `npm run mcp:worker -- --min-price=0.10 --lead-max-spend=0.36`.
 
