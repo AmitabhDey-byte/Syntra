@@ -12,6 +12,7 @@ import { createProjectDraft, validateDelegatedDelivery } from './collaboration.j
 const terminal = new Set(['settled', 'refunded', 'skipped']);
 const pending = new Set(['prepared', 'queued', 'broadcast', 'retrying']);
 const jobCreationActions = new Set(['post','post-project']);
+const maxBroadcasts = 5;
 const keyPattern = /^0x[a-f0-9]{64}$/;
 const requestPattern = /^[a-zA-Z0-9_-]{8,80}$/;
 const integer = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
@@ -30,6 +31,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
   let lastError = null;
   let jobCursor = 0;
   const nextJobCheck = new Map();
+  const rpcFailures = new Map();
 
   function exclusive(task) {
     const next = serial.catch(() => {}).then(task);
@@ -56,6 +58,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
   }
   const view = intent => ({ id: intent.id, requestId: intent.requestId, action: intent.action, job: intent.job || null,project:intent.payload?.projectId??null,
     status: intent.status, transaction: intent.transaction, expiresAt: intent.expiresAt, hash: intent.hash || null,
+    ...(intent.financialUncertain?{financialUncertain:true}:{}),
     block: intent.block || null, error: intent.error || null, attempts: intent.attempts || 0,
     ...(intent.fundingProtocol?{fundingProtocol:intent.fundingProtocol}:{}) });
   function getIntent(agent, id) {
@@ -310,7 +313,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
               if (!ranking.some(bid => bid.agent === candidate.id)) ranking.push(selected);
               fn = 'assign'; args = [job.key, candidate.address, BigInt(offer.price)];
               payload = {worker:input.worker, price:offer.price, ranking, recommended:automatic?input.worker:selection.recommended, selectionPolicy:selection.policy,
-                ...(automatic?{automatic}:{}),...(automatic||distinct?{bidTransaction:offer.tx}:{})};
+                ...(automatic?{automatic}:{}),bidTransaction:offer.tx};
               break;
             }
             case 'offer-swarm': {
@@ -578,6 +581,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       case 'assign':
         if(job.status!=='open'){store.save();break;}
         job.worker=p.worker; job.price=p.price; job.status='assigned'; job.biddingClosed=true;job.transactions.assign=info.tx;
+        job.assignedAt=Date.now();
         record(job,'assigned',actor,p.automatic?'Buyer automation signed the strongest eligible specialist assignment.':'Buyer signed the selected specialist assignment.',{from:actor,to:p.worker,amount:p.price,externalDecision:true,
           ranking:p.ranking || [], recommended:p.recommended || null, selectionPolicy:p.selectionPolicy || null, ...(p.automatic?{automatic:p.automatic}:{}),...info}); break;
       case 'offer-swarm':
@@ -620,19 +624,25 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       expire(intent,'The signed transaction expired without ledger inclusion.');
       return;
     }
-    if(observation&&(observation.status==='reconciliation-required'||Date.now()>=intent.transaction.expiresAt)){
+    if(intent.receiptOnly||!observation||observation.status!=='pending'||Date.now()>=intent.transaction.expiresAt||intent.attempts>=maxBroadcasts){
+      const changed=!intent.receiptOnly||intent.status!=='retrying';
+      intent.receiptOnly=true;
       intent.status='retrying';
       intent.error='Awaiting sufficient ledger evidence for the signed transaction.';
       intent.nextAttempt=Date.now()+30000;
-      store.save();
+      if(changed)store.save();
       return;
     }
     if(intent.action==='bid'){
       try{await verifyBidding(getJob(intent.job));}
       catch(error){if(error.status===409){closeBid(intent);return;}throw error;}
     }
-    await store.flush?.();
     intent.attempts++;
+    intent.nextAttempt=Date.now()+Math.min(30_000,1000*2**Math.min(intent.attempts,5));
+    // Consume the send attempt before the RPC can accept it. A crash after a
+    // timeout must not reset the counter or authorize a different envelope.
+    store.save();
+    await store.flush?.({requireWriter:true});
     try {
       await chain.sendExternal(intent.raw);
       intent.status = 'broadcast'; intent.error = null;
@@ -640,7 +650,7 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       intent.status = 'retrying'; intent.error = 'Awaiting transaction confirmation or RPC recovery.';
 
     }
-    intent.nextAttempt=Date.now()+Math.min(30_000,1000*2**Math.min(intent.attempts,5)); store.save();
+    store.save();
   }
 
   async function reconcileClosedBid(intent){
@@ -779,7 +789,13 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
       }
       const due = Object.values(state.agentIntents).filter(intent => ['queued','broadcast','retrying'].includes(intent.status) && intent.nextAttempt<=Date.now()).slice(0,8);
       for (const intent of due) {
-        try { await processIntent(intent); } catch { intent.nextAttempt=Date.now()+5000; store.save(); }
+        try { await processIntent(intent);rpcFailures.delete(intent.id); }
+        catch {
+          const failures=Math.min(5,(rpcFailures.get(intent.id)??0)+1);
+          if(!pending.has(intent.status)){rpcFailures.delete(intent.id);continue;}
+          rpcFailures.set(intent.id,failures);
+          intent.nextAttempt=Date.now()+Math.min(30000,1000*2**failures);
+        }
       }
       const actionable = state.jobs.filter(job => job.external && !terminal.has(job.status) && job.status!=='preparing' &&
         Date.now()>=(nextJobCheck.get(job.key)||0) && (['submitted','disputed'].includes(job.status) || job.status==='blocked'&&job.dependsOn.some(id=>{const prior=getJob(id);return prior.status==='refunded'||prior.status==='settled'&&prior.arbitrated;}) || Date.now()/1000>=job.deadline+2));
@@ -812,7 +828,9 @@ export function createExternalMarket(chain, store, market, registry, limiter, fi
     const jobs=state.jobs.filter(job=>job.external);
     return {enabled:enabled(),newJobs:enabled()&&config.newJobs!==false,participants:Object.keys(state.participants).length,activeJobs:jobs.filter(job=>!terminal.has(job.status)).length,
       actions:intents.reduce((counts,intent)=>(counts[intent.status]=(counts[intent.status]||0)+1,counts),{}),
-      staleActions:intents.filter(intent=>pending.has(intent.status)&&Date.now()-intent.created>90_000).map(intent=>({id:intent.id,action:intent.action,status:intent.status,ageMs:Date.now()-intent.created})).slice(0,30),
+      receiptOnlyActions:intents.filter(intent=>pending.has(intent.status)&&intent.receiptOnly).length,
+      rpcBackoff:rpcFailures.size,
+      staleActions:intents.filter(intent=>pending.has(intent.status)&&Date.now()-intent.created>90_000).map(intent=>({id:intent.id,job:intent.job,action:intent.action,status:intent.status,ageMs:Date.now()-intent.created})).slice(0,30),
       financialAlerts:finance.incidents().map(({kind,agent,job,created,message})=>({kind,agent,job,created,message})),
       uncertainFinancialActions:intents.filter(intent=>intent.financialUncertain).length,pendingApprovals:finance.pendingApprovals(),lastProgress,lastError};
   }

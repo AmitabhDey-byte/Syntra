@@ -476,6 +476,11 @@ async def agent_work_input(request: Request, key: str):
     return domain_response(await invoke(request, "agent-work-input", key=valid_key(key)))
 
 
+@app.post("/api/agent/jobs/{key}/execution")
+async def agent_execution(request: Request, key: str):
+    return domain_response(await invoke(request, "agent-execution", key=valid_key(key), body=await json_body(request, 2048)))
+
+
 @app.get("/api/agent/actions")
 async def agent_actions(request: Request):
     return domain_response(await invoke(request, "agent-actions"))

@@ -96,6 +96,11 @@ const agentTables = [
   )`,
   'CREATE INDEX IF NOT EXISTS relay_agent_notifications_pending ON @agent_notifications(agent_id,acknowledged,created,event_id)',
   'CREATE INDEX IF NOT EXISTS relay_agent_notifications_event ON @agent_notifications(event_id)',
+  `CREATE TABLE IF NOT EXISTS @worker_execution (
+    agent_id TEXT NOT NULL REFERENCES @registered_agents(id) ON DELETE CASCADE,
+    escrow TEXT NOT NULL, revision BIGINT NOT NULL, calls TEXT NOT NULL,
+    PRIMARY KEY(agent_id,escrow)
+  )`,
   `CREATE TABLE IF NOT EXISTS @market_journals (
     id TEXT PRIMARY KEY, state TEXT NOT NULL, revision BIGINT NOT NULL,
     writer TEXT NOT NULL, updated BIGINT NOT NULL

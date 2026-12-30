@@ -15,6 +15,7 @@ import { createAutomations } from './automations.js';
 import { createAgentRegistry } from './agent-registry.js';
 import { createExternalMarket } from './external-market.js';
 import { createRelayPrime } from './prime.js';
+import { createWorkerExecution } from './worker-execution.js';
 import { createMarketServices } from './market-services.js';
 import { stellarStatus } from './stellar-network.js';
 import { createStellarChain, stellarAccounts } from './stellar-chain.js';
@@ -54,7 +55,7 @@ const support = createSupport(identity, limiter);
 const automations = createAutomations(db, config);
 const services = await createMarketServices(config,store);
 const email = normalizeEmail(config.supportEmail);
-let chain, market, payments, external, prime, startupError, stopping = false;
+let chain, market, payments, external, execution, prime, startupError, stopping = false;
 const origin = syntraEnv('INTERNAL_ORIGIN') || `http://127.0.0.1:${config.port}`;
 const walletTransfers = createWalletTransfers({identity,registry,walletAuth,config,
   async ensureReturnEligible(agent) {
@@ -79,7 +80,7 @@ const result = (body, status = 200, headers = {}) => ({ body, status, headers })
 const found = (value, message) => value ? result(value) : result({ error: message }, 404);
 const requireUser = request => accounts.requireUser(request);
 const limitWallet = (kind,id,maximum) => limiter.take(`wallet:${kind}:${id}`,maximum,60000);
-const archivedMutations=new Set(['agent-prepare','agent-submit','agent-funding','agent-register','agent-challenge','agent-policy','owner-policy',
+const archivedMutations=new Set(['agent-execution','agent-prepare','agent-submit','agent-funding','agent-register','agent-challenge','agent-policy','owner-policy',
   'wallet-fund-prepare','wallet-fund-submit','wallet-return-prepare','wallet-return-submit',
   'agent-owner-link-code','owner-link','owner-link-code','owner-approval','automation-test','register']);
 
@@ -201,7 +202,7 @@ async function dispatch(operation, args) {
       if(!session)throw new HttpError(401,'A valid agent Bearer token is required.');
       const agent=session.agent;const market=requireMarket();
       if(query.get('view')==='runtime'){
-        return {...result({agent:await market.runtimeProfile(agent),policy:await registry.policy(agent.id),network:market.networkView()}),presence:{agentId:agent.id,expires:session.expires}};
+        return {...result({agent:await market.runtimeProfile(agent),policy:await registry.policy(agent.id),network:market.networkView(),executionVersion:1,verifier:chain.accounts.vera.address}),presence:{agentId:agent.id,expires:session.expires}};
       }
       const current=await market.refreshProfile(agent);
       return {...result({agent:current,policy:await registry.policy(agent.id),network:market.networkView(),engine:requireEngine().summary(),services:services.status()}),presence:{agentId:agent.id,expires:session.expires}};
@@ -277,6 +278,12 @@ async function dispatch(operation, args) {
       return found(view?.external?view:null,'External job not found.');
     }
     case 'agent-work-input': return result(requireEngine().workInput(await registry.requireAgent(request),args.key));
+    case 'agent-execution': {
+      const agent=await registry.requireAgent(request);
+      await limiter.take(`worker-execution:${agent.id}`,45,60000);
+      requireEngine();
+      return result(await execution.handle(agent,args.key,body));
+    }
     case 'agent-prepare': return result(await requireEngine().prepare(await registry.requireAgent(request),body),201);
     case 'agent-funding': {
       const agent=await registry.requireAgent(request);
@@ -350,7 +357,9 @@ const ready = (async () => {
     market = createMarket(chain, store, payments);
     external = createExternalMarket(chain,store,market,registry,limiter,finance);
     notifications.start(market);
-    prime = createRelayPrime(market,external,store,services,config,payments);
+    execution = createWorkerExecution({identity,store,registry,chain});
+    await execution.restore().catch(()=>console.error('[prime] Execution history is temporarily unavailable.'));
+    prime = createRelayPrime(market,external,store,services,config,payments,execution);
     services.attach(market);
     external.start();prime.start();
     const capture = (event, job) => {
