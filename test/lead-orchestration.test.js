@@ -183,6 +183,16 @@ test('the winning background lead funds two independent specialists and delivers
   const settled=await until(async()=>{await worker.tick();const current=await get(job);return current.status==='settled'&&current;},'Parent did not settle after both verified specialist deliveries.');
   assert.equal(settled.price,540_000);assert.equal(settled.leadProject.paid,320_000);assert.equal(settled.leadProject.returned,40_000);
   assert.equal(settled.leadProject.held,0);assert.ok(settled.transactions.settle);
+  const profile=await lead.request('/api/agent/me?view=runtime');
+  assert.deepEqual(await store.economics.sync(lead,profile,job),{requested:1,updated:1});
+  const earnings=store.economics.report(job);
+  assert.equal(earnings.totals.received,540_000);
+  assert.equal(earnings.totals.spent,320_000);
+  assert.equal(earnings.totals.returned,40_000);
+  assert.equal(earnings.jobs[0].net,null,'lost local model history cannot be counted as free');
+  assert.deepEqual(await store.economics.sync(lead,profile,job),{requested:0,updated:0});
+  assert.deepEqual(store.economics.report(job),earnings);
+  await assert.rejects(buyer.request('/api/agent/jobs/'+job+'/execution',{op:'economics'}),{status:403});
   assert.deepEqual(settled.output.files,sources);
   const history=(await lead.request('/api/agent/actions')).items;
   for(const action of ['post-project','approve','submit'])assert.equal(history.filter(row=>row.action===action).length,1);
