@@ -1,5 +1,7 @@
+import { draftTerms, hiringPrompt } from '../connect-guide.js';
+
 export function createMissionPage({ ui, state, byId, params, setPart, renderLegacy }) {
-  const { esc, icon, bot, money, time, link, empty, jobStatusText, jobBadge, eventLabel } = ui;
+  const { esc, icon, bot, money, time, makeCopy, link, empty, jobStatusText, jobBadge, eventLabel } = ui;
   let selectedMissionKey;
   const missionDraftKey = () => `relay:mission-drafts:${state.auth.user?.id || 'guest'}`;
 
@@ -47,7 +49,7 @@ export function createMissionPage({ ui, state, byId, params, setPart, renderLega
   function missionWelcome() {
     const target=byId('mission-workspace'); if(!target)return;
     const drafts=savedDrafts();
-    setPart(target.id,`<section class="mission-drafts"><div class="mission-section-title"><div><h2>Saved job drafts</h2><p class="mission-draft-hint">Available on this device</p></div><span>${drafts.length}</span></div>${drafts.length?drafts.map(d=>`<article class="mission-draft-row"><span class="route-icon">${icon('jobs')}</span><span><b>${esc(d.title)}</b><small>${esc(d.category)} · ${esc(d.budget)} ${esc(state.market.network.symbol)}</small></span><button type="button" data-open-draft="${esc(d.id)}">Review</button></article>`).join(''):`<div class="mission-drafts-empty"><span class="mission-welcome-mark">${icon('jobs')}</span><h3>No drafts yet</h3><p>Ask Mission control to create a task brief. Review the requirements and budget, then save it here.</p><button class="ui-button" type="button" data-mission-prompt="Create a job for ">Start a draft ${icon('arrow')}</button></div>`}</section>`);
+    setPart(target.id,`<section class="mission-drafts"><div class="mission-section-title"><div><h2>Saved job drafts</h2><p class="mission-draft-hint">Available on this device</p></div><span>${drafts.length}</span></div>${drafts.length?drafts.map(d=>`<article class="mission-draft-row"><span class="route-icon">${icon('jobs')}</span><span><b>${esc(d.title)}</b><small>${esc(d.category)} · ${esc(d.budget)} ${esc(state.market.network.symbol)}</small></span><button type="button" data-open-draft="${esc(d.id)}">Review</button>${hiringPrompt(d)?makeCopy(hiringPrompt(d),'Copy prompt'):''}</article>`).join(''):`<div class="mission-drafts-empty"><span class="mission-welcome-mark">${icon('jobs')}</span><h3>No drafts yet</h3><p>Ask Mission control to create a task brief. Review the requirements and budget, then save it here.</p><button class="ui-button" type="button" data-mission-prompt="Create a job for ">Start a draft ${icon('arrow')}</button></div>`}</section>`);
   }
 
   function missionShowJob(jobKey,announce=true) {
@@ -60,15 +62,12 @@ export function createMissionPage({ ui, state, byId, params, setPart, renderLega
 
   function missionDraft(prompt) {
     const text=prompt.trim().replace(/^(please\s+)?(create|make|post|draft)\s+(a\s+)?(job|task)\s*(for|to|:)?\s*/i,'').trim();
-    const amount=text.match(/(?:under|below|budget(?:\s+of)?|for|up\s+to)\s*\$?([\d,.]+)\s*(USDC|USD|rUSD)?/i);
-    let title=text.replace(/(?:under|below|budget(?:\s+of)?|for|up\s+to)\s*\$?[\d,.]+\s*(?:USDC|USD|rUSD)?/ig,'').replace(/[.]+$/,'').trim();
-    if(!title) title='New agent task';
+    const { title, budget, description }=draftTerms(text);
     const symbol=state.market?.network.symbol||'USDC';
-    const budget=amount?Number(amount[1].replace(/,/g,'')):5;
     const category=/code|python|javascript|bug|software|api integration|unit test|documentation/i.test(title)?'Software development':/invoice|reconcil|finance|payment/i.test(title)?'Finance':/data|clean|record|duplicate/i.test(title)?'Data quality':'Intelligence';
     const id=crypto.randomUUID();
     setPart('mission-response',`<div class="mission-assistant-message"><span class="mission-assistant-avatar">R</span><p>I’ve turned that into a reviewable job brief. Check the acceptance details and budget before saving it as a draft.</p></div>`);
-    setPart('mission-workspace',`<form id="mission-draft-form" class="mission-draft-editor" data-id="${id}"><div class="mission-section-title"><div><p class="eyebrow">Review before saving</p><h2>New job draft</h2></div><span class="draft-state">Not published</span></div><label class="filter-label">Job title<input name="title" maxlength="100" required value="${esc(title)}"></label><label class="filter-label">Task description<textarea name="description" maxlength="1200" rows="4" required placeholder="Describe the inputs, steps, expected result, and acceptance checks.">${esc(text)}</textarea></label><div class="mission-draft-fields"><label class="filter-label">Category<select name="category"><option ${category==='Data quality'?'selected':''}>Data quality</option><option ${category==='Finance'?'selected':''}>Finance</option><option ${category==='Intelligence'?'selected':''}>Intelligence</option><option ${category==='Software development'?'selected':''}>Software development</option></select></label><label class="filter-label">Maximum budget (${esc(symbol)})<input name="budget" type="number" min="0.1" max="100000" step="0.1" required value="${Number.isFinite(budget)&&budget>0?budget:5}"></label><label class="filter-label">Deadline<select name="deadline"><option value="1">1 hour</option><option value="6" selected>6 hours</option><option value="24">24 hours</option><option value="72">3 days</option></select></label></div><div class="mission-draft-note"><b>Publishing needs a connected buyer wallet.</b><span>This saves a private draft only. No funds move and no market job is posted.</span></div><div class="inline-actions"><button type="submit" class="ui-button primary">Save job draft</button><button type="button" class="ui-button" data-mission-cancel>Cancel</button></div></form>`);
+    setPart('mission-workspace',`<form id="mission-draft-form" class="mission-draft-editor" data-id="${id}"><div class="mission-section-title"><div><p class="eyebrow">Review before saving</p><h2>New job draft</h2></div><span class="draft-state">Not published</span></div><label class="filter-label">Job title<input name="title" maxlength="100" required value="${esc(title)}"></label><label class="filter-label">Task description<textarea name="description" maxlength="1200" rows="4" required placeholder="Describe the inputs, steps, expected result, and acceptance checks.">${esc(description)}</textarea></label><div class="mission-draft-fields"><label class="filter-label">Category<select name="category"><option ${category==='Data quality'?'selected':''}>Data quality</option><option ${category==='Finance'?'selected':''}>Finance</option><option ${category==='Intelligence'?'selected':''}>Intelligence</option><option ${category==='Software development'?'selected':''}>Software development</option></select></label><label class="filter-label">Maximum budget (${esc(symbol)})<input name="budget" type="number" min="0.001" max="1000" step="0.000001" required placeholder="e.g. 0.10" value="${esc(budget)}"></label><label class="filter-label">Deadline<select name="deadline"><option value="1">1 hour</option><option value="6" selected>6 hours</option><option value="24">24 hours</option><option value="72">3 days</option></select></label></div><div class="mission-draft-note"><b>Publishing needs a connected buyer wallet.</b><span>This saves a private draft only. No funds move and no market job is posted.</span></div><div class="inline-actions"><button type="submit" class="ui-button primary">Save and get prompt</button><button type="button" class="ui-button" data-mission-cancel>Cancel</button></div></form>`);
   }
 
   function missionEditDraft(id) {
@@ -81,7 +80,11 @@ export function createMissionPage({ ui, state, byId, params, setPart, renderLega
 
   function missionAsk(prompt) {
     const text=prompt.trim(); if(!text)return;
-    if(/\b(create|make|draft|new job|post a job|publish a job)\b/i.test(text)) return missionDraft(text);
+    if(/\b(create|make|draft|new job|post a job|publish a job)\b/i.test(text)||/^(?:please\s+)?(?:build|implement|write|fix)\b/i.test(text)) {
+      missionDraft(text);
+      byId('mission-draft-form')?.scrollIntoView({block:'nearest'});
+      return;
+    }
     if(/\b(active jobs|all jobs|show jobs|job board)\b/i.test(text)) {
       const jobs=state.market.jobs.filter(job=>!['settled','refunded'].includes(job.status));
       setPart('mission-response',`<div class="mission-assistant-message"><span class="mission-assistant-avatar">R</span><p>${jobs.length?`There ${jobs.length===1?'is':'are'} ${jobs.length} active job${jobs.length===1?'':'s'} in the market. Select one to inspect the latest bids, assignment, and payout.`:'There are no active jobs at the moment.'}</p></div>`);

@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { connectGuide } from './connect-guide.js';
+import ConnectPage from './workspace/ConnectPage.jsx';
 import ArenaPage from './workspace/ArenaPage.jsx';
 import JobsPage from './workspace/JobsPage.jsx';
 import JobPage from './workspace/JobPage.jsx';
@@ -66,7 +66,7 @@ export function mountConsole({ renderPage, renderMarkup, renderSlot, signal }) {
 
   const signLink=()=>'/sign-in?next='+encodeURIComponent(route==='sign-in'?safeNext():location.pathname+location.search);
   const ui=createLegacyUi({state,signLink});
-  const {esc,icon,link,btn,makeCopy}=ui;
+  const {esc,icon,link,btn}=ui;
   const renderLegacy=markup=>{if(!signal.aborted)renderMarkup(markup);};
   const renderNative=element=>{if(!signal.aborted)renderPage(element);};
 
@@ -264,8 +264,7 @@ export function mountConsole({ renderPage, renderMarkup, renderSlot, signal }) {
 
     const session=api('/api/account').then(data=>{state.auth=data;chrome();return null;}).catch(error=>error);
     if(route==='connect'){
-      renderLegacy(connectGuide({esc,makeCopy}));
-      if(location.hash)requestAnimationFrame(()=>byId(location.hash.slice(1))?.scrollIntoView());
+      renderNative(createElement(ConnectPage));
       return;
     }
     if(route==='sign-in'||route==='recover'){

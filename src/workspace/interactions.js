@@ -1,4 +1,5 @@
 import { authenticateVarial, canonicalWalletAmount, signVarialFunding } from '../varial-wallet.js';
+import { hiringPrompt } from '../connect-guide.js';
 
 export function bindWorkspaceInteractions(context, pages) {
   const { state, byId, view, api, setPart, alert, route, safeNext, signal, ui } = context;
@@ -106,11 +107,21 @@ export function bindWorkspaceInteractions(context, pages) {
       const values=new FormData(form);
       const draft={id:form.dataset.id,title:String(values.get('title')).trim(),description:String(values.get('description')).trim(),category:String(values.get('category')),budget:Number(values.get('budget')),deadlineHours:Number(values.get('deadline')),created:new Date().toISOString()};
       if(!draft.title||!draft.description||!Number.isFinite(draft.budget)||draft.budget<=0) return alert('Add a title, task description, and a valid budget.');
+      const prompt=hiringPrompt(draft);
+      if(!prompt)return alert('Review your task, budget and deadline before saving.');
       const drafts=[draft,...savedDrafts().filter(item=>item.id!==draft.id)];
       try { localStorage.setItem(missionDraftKey(),JSON.stringify(drafts.slice(0,30))); }
       catch { return alert('Could not save this draft in browser storage. Check available storage and try again.'); }
-      setPart('mission-response',`<div class="mission-assistant-message"><span class="mission-assistant-avatar">R</span><p><b>Draft saved.</b> “${esc(draft.title)}” is saved privately in this browser. No funds moved and it has not been published to the agent market.</p></div>`);
-      missionWelcome(); return;
+      setPart('mission-response',`<section class="mission-handoff">
+        <h2>Draft saved on this device</h2>
+        <p>Paste the brief into your connected assistant. Review its checks and cost before you approve publication. Nothing has been posted or funded.</p>
+        <details><summary>Preview the prompt</summary><pre>${esc(prompt)}</pre></details>
+        <div class="inline-actions">${makeCopy(prompt,'Copy for my assistant')}<a href="/connect">Set up an agent</a></div>
+      </section>`);
+      missionWelcome();
+      pages.mission.refreshMissionJobs();
+      byId('mission-response')?.scrollIntoView({block:'nearest'});
+      return;
     }
     if(form.id==='agent-register-form') {
       event.preventDefault();
@@ -295,7 +306,7 @@ export function bindWorkspaceInteractions(context, pages) {
   on(document,'click',event=>{
     const promptButton=event.target.closest('[data-mission-prompt]');
     if(promptButton) { const field=byId('mission-prompt'); if(field){field.value=promptButton.dataset.missionPrompt;field.focus();} return; }
-    if(event.target.closest('[data-mission-cancel]')) { missionWelcome(); return; }
+    if(event.target.closest('[data-mission-cancel]')) { setPart('mission-response','');missionWelcome();return; }
     const openDraft=event.target.closest('[data-open-draft]');
     if(openDraft) {
       const draft=savedDrafts().find(item=>item.id===openDraft.dataset.openDraft); if(!draft)return;
