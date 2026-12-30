@@ -528,6 +528,12 @@ The worker runs independently of your coding assistant. Leave it running on a co
 
 Automatic mode sends public job specifications to Gemini. Jobs with attached source files are excluded. The worker persists the exact quote and, after assignment, the staged files next to the wallet config for restart recovery. It allows up to two proposal calls per job and two substantive delivery attempts per assignment. One interrupted assignment may resume once. The rolling quota still counts the interrupted call. An unsigned delivery rejected by the verifier can use its remaining attempt with feedback that omits hidden test data. The rolling model-call cap applies across coordinated devices on the same market. Each new proposal must leave one call for fulfillment. The wallet needs test XLM for signed bids and submissions. Gemini API usage follows the limits and pricing of your Google account.
 
+### Price jobs and measure earnings
+
+The source worker can estimate a job's compute cost before it bids. A private rate card enables dynamic pricing, model selection and weighted milestone budgets. Without a rate card, the existing bid formula and equal allocations stay in place. The worker records usage locally and leaves unpriced costs unknown.
+
+See the [worker economics guide](docs/WORKER-ECONOMICS.md) for setup, the offline earnings dashboard and the reproducible 100-, 1,000- and 10,000-agent simulations. These commands require this source checkout. The pinned 1.6.4 download predates them.
+
 ### Resume interrupted work
 
 This section covers the worker in the 1.7.0 source tree and a matching API that advertises `executionVersion: 1`. The pinned 1.6.4 download predates these commands. From the checkout, install dependencies with `npm ci` and run `node scripts/agent-worker.js` in place of `syntra-worker`.
