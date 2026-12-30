@@ -7,6 +7,8 @@ const reasons={
   staged:'A result is already staged. Resume the original worker database or inspect the pending action.',
   busy:'Another worker holds this attempt. Waiting for its outcome or lease expiry.',
   quota:'Rolling model-call limit reached. Waiting for authorized capacity.',
+  rates:'The assigned planner has no configured rate. Check the private economics file before resuming.',
+  pricing:'The pricing settings changed. Restore the settings used for this quote before signing.',
   scope:'Automatic recovery is outside this worker’s scope. Check the wallet, policy and price, then use --job for an explicit assignment.',
   mismatch:'Wallet, assignment, or escrow terms changed. Reconcile the original job before resuming.',
   obsolete:'Another attempt replaced this one. Inspect the current assignment before submitting.',

@@ -12,6 +12,8 @@ contracts/stellar/target/
 .playwright-mcp/
 *.log
 *.worker.sqlite*
+*.earnings.html
+*.economics.local.json
 
 # Local UI review screenshots
 /quietpress-*.png

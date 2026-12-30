@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { chmodSync, existsSync, realpathSync } from 'node:fs';
+import { chmodSync, existsSync, realpathSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Address, Keypair, Networks, TransactionBuilder, nativeToScVal, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { RelayAgentClient, notificationUrl } from './agent-client.js';
 import { createExecutionCoordinator, matchesFundedPlan } from './worker-recovery.js';
+import { allocateMilestones, quoteJob, rateCard, routeModel } from './worker-economics.js';
+import { earningsTable, openEconomics } from './worker-ledger.js';
 import { openSetupWallet } from './mcp-setup.js';
 import { evaluateSoftware, leadSoftwareMaxFiles, softwareSpec, validateSoftwareOutput } from '../server/software-tasks.js';
 import { digest } from '../server/work.js';
@@ -68,7 +70,7 @@ export function openWorkerStore(file) {
     db.prepare('DELETE FROM worker_events WHERE rowid <= (SELECT MAX(rowid) FROM worker_events)-1000').run();
   };
   return {
-    read, log,
+    read, log, economics:openEconomics(db),
     usage:(at=Date.now())=>db.prepare('SELECT count(*) AS n FROM model_calls WHERE called>?').get(at-day).n,
     events:()=>db.prepare('SELECT * FROM worker_events ORDER BY rowid DESC LIMIT 50').all(),
     pending:()=>db.prepare('SELECT * FROM worker_receipts').all().map(row=>({key:row.key,body:JSON.parse(row.body)})),
@@ -139,7 +141,7 @@ export function openWorkerStore(file) {
 
 export function createGeminiPlanner({key,model='gemini-flash-latest',fetcher=fetch}) {
   if(!key||!/^[a-zA-Z0-9._-]+$/.test(model))throw new Error('Set GEMINI_API_KEY and a valid GEMINI_MODEL.');
-  return async function plan(job,signal,phase='proposal') {
+  async function plan(job,signal,phase='proposal',reportUsage) {
     if(!['proposal','delivery','decomposition'].includes(phase))throw new Error('Unsupported worker phase.');
     const delivery=phase==='delivery';
     const decomposition=phase==='decomposition';
@@ -164,12 +166,16 @@ export function createGeminiPlanner({key,model='gemini-flash-latest',fetcher=fet
     });
     if(!response.ok)throw Object.assign(new Error(`Model request failed (${response.status}).`),{status:response.status});
     const data=await response.json();
+    const usage=data.usageMetadata;
+    reportUsage?.({input:usage?.promptTokenCount,output:usage?.candidatesTokenCount,
+      thoughts:usage?.thoughtsTokenCount,cached:usage?.cachedContentTokenCount,total:usage?.totalTokenCount});
     const candidate=data.candidates?.[0];
     if(candidate?.finishReason!=='STOP')return null;
     const text=candidate.content?.parts?.filter(part=>!part.thought).map(part=>part.text??'').join('');
     if(!text||secretPattern.test(text))return null;
     try {return JSON.parse(text);}catch{return null;}
   };
+  return Object.assign(plan,{modelId:'gemini:'+model});
 }
 
 export function isWorkerCandidate(job,minPrice,now=Date.now()) {
@@ -290,18 +296,19 @@ function selectHiddenChecks(visible,candidates) {
   return hidden;
 }
 
-export function createLeadProjectPlan(job,candidate,budget,now=Date.now()) {
+export function createLeadProjectPlan(job,candidate,budget,now=Date.now(),weighted=false) {
   const groups=leadGroups(job.spec);
   if(!groups||candidate?.accept!==true||!Array.isArray(candidate.hidden)||candidate.hidden.length>64||secretPattern.test(JSON.stringify(candidate))||
     !Number.isSafeInteger(budget)||budget<groups.size*1000||budget>=job.price)return null;
   const deadlineSeconds=Math.floor((job.deadline*1000-now-leadReserveTime)/1000);
   if(deadlineSeconds<300)return null;
   const paths=[...groups.keys()];
+  const allocations=allocateMilestones(budget,paths.map(path=>weighted?groups.get(path).length:1));
   if(candidate.hidden.some(c=>c?.kind!=='function'||!groups.get(c.path)?.some(publicCheck=>publicCheck.function===c.function)||c.project))return null;
   const milestones=paths.map((path,index)=>{
     const visible=groups.get(path);
     const hidden=selectHiddenChecks(visible,candidate.hidden.filter(c=>c.path===path));
-    const allocation=Math.floor(budget/paths.length)+(index<budget%paths.length?1:0);
+    const allocation=allocations[index];
     const language=path.endsWith('.py')?'python':/\.m?ts$/.test(path)?'typescript':'javascript';
     const inputs={taskKind:'development',language,description:`Implement only ${path} as a standalone module. The other files described below are assigned separately. Deliver only ${path} and meet its visible checks. Overall project context: ${job.spec.description}`.slice(0,2000),
       acceptanceMode:'automated',requiredSkills:job.spec.requiredSkills??[],acceptanceCriteria:visible,hiddenAcceptanceCriteria:hidden};
@@ -433,8 +440,41 @@ export function canStartDelegatedMilestone(job) {
     new Set(independent.map(node=>node.worker)).size===independent.length;
 }
 
-export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxModelCalls=20,leadMaxSpend=0,leadFallback,deliveryFallback,jobId,print=console.log,now=Date.now,validate}) {
+export function createWorker({client,store,plan,minPrice,maxCommitments,maxModelCalls=20,leadMaxSpend=0,leadFallback,deliveryFallback,jobId,economics,print=console.log,now=Date.now,validate}) {
   if(jobId!==undefined&&(typeof jobId!=='string'||!jobKey.test(jobId)))throw new Error('Set --job to the full 0x-prefixed job key.');
+  const card=economics?rateCard(economics):null;
+  maxCommitments=maxCommitments??card?.capacity??1;
+  if(card)card.capacity=Math.min(maxCommitments,card.capacity);
+  const ledger=store.economics;
+  const market=profile=>profile.network?.escrow??'unbound';
+  function route(profile,job,phase,retry=false){
+    const fallback=phase==='decomposition'?leadFallback:phase==='delivery'?deliveryFallback:null;
+    const planners=[plan,fallback];
+    const history=card?ledger.history(market(profile),job,phase,planners):[];
+    return routeModel({job,phase,card,planners,history,retry});
+  }
+  function decline(profile,key,quote){
+    const prior=ledger.decision(market(profile),key);
+    if(prior?.price)return;
+    if(prior?.reason!==quote.reason)
+      print('Skipping '+key.slice(0,12)+' ('+quote.reason+').');
+    if(prior?.reason!==quote.reason||quote.forecast)ledger.record(market(profile),key,quote);
+  }
+  async function generate(profile,job,phase,planner,signal,check){
+    const meter=ledger.start(market(profile),job,phase,planner,card,now());
+    let returned;
+    try{
+      const candidate=await planner(job,signal,phase,meter.report);
+      returned=now();
+      const result=await check(candidate,meter.cost());
+      const usable=phase==='delivery'?result?.output:result;
+      meter.end(candidate?.accept===false?'declined':usable?'passed':'invalid',returned);
+      return result;
+    }catch(error){
+      meter.end('error',returned??now());
+      throw error;
+    }
+  }
   const scopedChildren=new Set();
   let idle=false,assignmentCursor=0;
   const execution=createExecutionCoordinator({client,store,now,print,maxModelCalls,minPrice,leadMaxSpend,jobId});
@@ -465,6 +505,15 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
   // A distinct-worker project can award at most one sibling to this wallet,
   // so additional bids within its existing project commitment are safe.
   const mayBid=(queue,job)=>queue.commitments<maxCommitments||Boolean(job.projectId&&queue.distinctBidProjects?.includes(job.projectId));
+  const reconsider=new Map();
+  function forecast(profile,queue,job){
+    const groups=leadFlag(job)?leadGroups(job.spec):null;
+    const phase=groups?'decomposition':'delivery';
+    return {job,queue,card,minPrice,now:now(),remainingCalls:maxModelCalls-store.usage(now()),
+      modules:groups?.size??0,specialistCap:groups?leadBudget(job.budget,profile,leadMaxSpend):0,
+      priorCost:ledger.priorCost(market(profile),job.key),proposal:route(profile,job,'proposal'),
+      execution:route(profile,job,phase),retry:route(profile,job,phase,true)};
+  }
 
   async function retryDelivery(key,plan,failure,attempt) {
     const {output,...fields}=plan;
@@ -529,19 +578,28 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
     let projectPlan=record.plan.projectPlan;
     if(!project){
       if(projectPlan?.projectId||detail.leadProjectId)return attention(job.key,'project');
-      const budget=leadBudget(detail.price,profile,leadMaxSpend);
+      const decision=ledger.decision(market(profile),job.key);
+      const limit=decision?.specialists;
+      const budget=Math.min(leadBudget(detail.price,profile,leadMaxSpend),limit??leadMaxSpend);
+      const prior=ledger.priorCost(market(profile),job.key);
+      const allowed=cost=>!card||prior===null||cost===null?budget:
+        Math.min(budget,detail.price-prior-cost-card.minimumProfit);
+      if(allowed(0)<(leadGroups(detail.spec)?.size??2)*1000)return attention(job.key,'scope');
       if(!projectPlan){
         if(active)return;
         if(detail.deadline*1000-now()<leadMinimumTime)return attention(job.key,'deadline');
         if(!canFundMilestones(leadGroups(detail.spec),budget,profile.policy))return attention(job.key,'scope');
+        const selected=route(profile,detail,'decomposition',record.plan.deliveryAttempts>=1);
+        if(!selected)return attention(job.key,'rates');
         const attempt=await execution.begin(profile,job.key,'decomposition');
         if(!attempt)return;
         record=attempt.record;
         try{
-          const useFallback=leadFallback&&record.plan.deliveryAttempts>1;
-          if(useFallback)print(`Using the configured fallback planner for ${job.key.slice(0,12)}.`);
-          const planner=useFallback?leadFallback:plan;
-          projectPlan=createLeadProjectPlan(detail,await planner(detail,signal,'decomposition'),budget,now());
+          const planner=record.plan.deliveryAttempts>1?route(profile,detail,'decomposition',true)?.planner:selected.planner;
+          if(!planner)throw new Error('Missing configured planner rate.');
+          if(planner!==plan)print(`Using the configured fallback planner for ${job.key.slice(0,12)}.`);
+          projectPlan=await generate(profile,detail,'decomposition',planner,signal,(candidate,cost)=>
+            createLeadProjectPlan(detail,candidate,allowed(cost),now(),Boolean(card)));
         }catch(error){
           if(!await preserveInterruptedDelivery(job.key,record.plan,signal,attempt)&&!await retryLeadTransport(job.key,record.plan,error,attempt))
             await retryDelivery(job.key,record.plan,undefined,attempt);
@@ -550,7 +608,7 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
         if(!projectPlan)return retryDelivery(job.key,record.plan,'No valid milestone plan was generated.',attempt);
         await attempt.complete('planned',{...record.plan,projectPlan},'staged',projectPlan);
       }
-      if(projectPlan.budget>budget)return attention(job.key,'scope');
+      if(projectPlan.budget>allowed(0))return attention(job.key,'scope');
       if(detail.deadline*1000-now()<leadReserveTime+120_000)return attention(job.key,'deadline');
       const allowance=actions.find(item=>item.requestId?.startsWith(actionId('allow',job.key))&&item.status==='confirmed');
       return allowance?
@@ -651,6 +709,7 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
           job.hasSourceFiles||job.worker&&job.worker!==profile.agent.id||job.price!==undefined&&record.plan.price!==job.price){
         attention(job.key,'mismatch');continue;
       }
+      ledger.track(market(profile),job.key,!ledger.decision(market(profile),job.key)?.price);
       if(leadFlag(job)){await leadTick(profile,job,record,actions,active,signal);return;}
       const requestId=nextRequestId(actions,'submit',job.key);
       if(!requestId){attention(job.key,'signing');continue;}
@@ -666,17 +725,21 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
         if(!canStartDelegatedMilestone(details))continue;
         const input=await client.request(`/api/agent/jobs/${job.key}/work-input`);
         if(!input.spec||Object.keys(input.spec.sourceFiles||{}).length)continue;
+        const deliveryJob={...details,spec:input.spec};
+        const selected=route(profile,deliveryJob,'delivery',record.plan.deliveryAttempts>=1);
+        if(!selected){attention(job.key,'rates');continue;}
         const attempt=await execution.begin(profile,job.key,'delivery');
         if(!attempt)continue;
         record=attempt.record;
-        const deliveryJob={...details,spec:input.spec,proposal:record.plan};
+        deliveryJob.proposal=record.plan;
         print(`Generating awarded job ${job.key.slice(0,12)}.`);
         let result;
         try {
-          const useFallback=deliveryFallback&&record.plan.deliveryAttempts>1;
-          if(useFallback)print(`Using the configured delivery fallback for ${job.key.slice(0,12)}.`);
-          const candidate=await (useFallback?deliveryFallback:plan)(deliveryJob,signal,'delivery');
-          result=validate?{output:await validate(deliveryJob,candidate)}:await validateDelivery(deliveryJob,candidate);
+          const planner=record.plan.deliveryAttempts>1?route(profile,deliveryJob,'delivery',true)?.planner:selected.planner;
+          if(!planner)throw new Error('Missing configured planner rate.');
+          if(planner!==plan)print(`Using the configured delivery fallback for ${job.key.slice(0,12)}.`);
+          result=await generate(profile,deliveryJob,'delivery',planner,signal,async candidate=>
+            validate?{output:await validate(deliveryJob,candidate)}:validateDelivery(deliveryJob,candidate));
         } catch(error){
           if(!await preserveInterruptedDelivery(job.key,record.plan,signal,attempt))await retryDelivery(job.key,record.plan,undefined,attempt);
           throw error;
@@ -695,6 +758,7 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
         // This error is returned by prepare, before an intent or signature is created.
         const failed=error.actionPhase==='prepare'&&error.status===422&&error.message.match(/^422: Deliverable failed criteria: (c\d+(?:, c\d+)*|committed hidden checks)\.$/);
         if(failed&&!active&&!actions.some(action=>action.requestId===requestId)){
+          ledger.failedVerification(market(profile),job.key);
           const failure=failed[1]==='committed hidden checks'?'Committed hidden checks failed. Recheck edge cases against the public requirements.':`Public acceptance checks did not pass (${failed[1]}).`;
           await retryDelivery(job.key,record.plan,failure);
         }else if(error.status===422){
@@ -707,38 +771,81 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
     let attempts=0;
     for(const job of queue.candidates){
       if(!inScope(job))continue;
-      if(!mayBid(queue,job))continue;
-      if(!isWorkerCandidate(job,minPrice,now()))continue;
-      if(leadFlag(job)&&(leadBudget(Math.max(minPrice,Math.floor(job.budget*0.9)),profile,leadMaxSpend)<2000||job.deadline*1000-now()<leadMinimumTime))continue;
+      if(card&&reconsider.get(job.key)>now())continue;
+      if(!mayBid(queue,job)){
+        if(card&&jobKey.test(job.key))decline(profile,job.key,{reason:'capacity'});
+        continue;
+      }
+      if(!isWorkerCandidate(job,minPrice,now())){
+        if(card&&jobKey.test(job.key))decline(profile,job.key,{reason:job.budget<minPrice?'minimum-price':'ineligible'});
+        continue;
+      }
+      const leadCeiling=leadFlag(job)?leadBudget(card?job.budget:Math.max(minPrice,Math.floor(job.budget*0.9)),profile,leadMaxSpend):0;
+      if(leadFlag(job)&&(leadCeiling<2000||job.deadline*1000-now()<leadMinimumTime)){
+        if(card)decline(profile,job.key,{reason:leadCeiling<2000?'delegation-cap':'deadline'});
+        continue;
+      }
       const requestId=nextRequestId(actions,'bid',job.key);
       if(!requestId||active&&active.requestId!==requestId)continue;
       let record=store.read(job.key);
       if(!record?.plan){
         if(attempts>=2||execution.deferred(job.key)||!proposalEligible(record,now()))continue;
         const details=await client.request(`/api/agent/jobs/${job.key}`);
-        if(!inScope(details)||!isWorkerCandidate(details,minPrice,now())||!Array.isArray(details.spec?.acceptanceCriteria)){
+        if(details.key!==job.key||details.budget!==job.budget||leadFlag(details)!==leadFlag(job)||
+          !inScope(details)||!isWorkerCandidate(details,minPrice,now())||!Array.isArray(details.spec?.acceptanceCriteria)){
           store.save(job.key,'declined');continue;
         }
-        if(leadFlag(job)&&!canFundMilestones(leadGroups(details.spec),leadBudget(Math.max(minPrice,Math.floor(job.budget*0.9)),profile,leadMaxSpend),profile.policy))continue;
+        if(leadFlag(job)&&!canFundMilestones(leadGroups(details.spec),leadCeiling,profile.policy)){
+          if(card)decline(profile,job.key,{reason:'delegation-scope'});
+          continue;
+        }
+        const estimate=card?forecast(profile,queue,details):null;
+        if(estimate){
+          const quote=quoteJob(estimate);
+          if(quote.reason){
+            decline(profile,job.key,quote);
+            reconsider.set(job.key,now()+5*minute);
+            if(reconsider.size>500)reconsider.delete(reconsider.keys().next().value);
+            continue;
+          }
+        }
         attempts++;
         const attempt=await execution.begin(profile,job.key,'proposal');
         if(!attempt)continue;
-        let candidate;
-        try{candidate=await plan(details,signal,'proposal');}
+        let proposed;
+        try{
+          proposed=await generate(profile,details,'proposal',plan,signal,candidate=>
+            candidate?.accept===false?false:validateProposal(details,candidate,minPrice,now()));
+        }
         catch(error){
           const exhausted=store.read(job.key).proposal_attempts>=maxProposalAttempts;
           await attempt.complete(exhausted?'declined':'proposal-retry',null,'retry');
-          if(exhausted)attention(job.key,'provider');
+          if(exhausted){decline(profile,job.key,{reason:'provider'});attention(job.key,'provider');}
           throw error;
         }
-        if(candidate?.accept===false){await attempt.complete('declined',null,'declined');continue;}
-        const proposed=validateProposal(details,candidate,minPrice,now());
+        if(proposed===false){
+          decline(profile,job.key,{reason:'model-declined'});
+          await attempt.complete('declined',null,'declined');continue;
+        }
         if(!proposed){
           const retry=store.read(job.key).proposal_attempts<maxProposalAttempts;
+          if(!retry)decline(profile,job.key,{reason:'invalid-proposal'});
           await attempt.complete(retry?'proposal-retry':'declined',null,'retry');
           print(`No valid proposal for ${job.key.slice(0,12)}. ${retry?'One proposal retry remains.':'Proposal attempts exhausted.'}`);
           continue;
         }
+        if(estimate){
+          const paid=ledger.priorCost(market(profile),job.key);
+          const quote=quoteJob({...estimate,now:now(),deliverySeconds:proposed.deliveryEstimateSeconds,
+            priorCost:paid??estimate.priorCost,proposal:{cost:paid===null?estimate.proposal.cost:0,duration:0}});
+          if(quote.reason){
+            decline(profile,job.key,{...quote,finalized:true});
+            await attempt.complete('declined',null,'declined');continue;
+          }
+          proposed.price=quote.price;
+          proposed.deliveryEstimateSeconds=quote.forecast.seconds-60;
+          ledger.record(market(profile),job.key,{...quote,policy:digest(card)});
+        }else ledger.record(market(profile),job.key,{price:proposed.price});
         await attempt.complete('planned',proposed,'staged',proposed);
         record=store.read(job.key);
       }
@@ -746,10 +853,27 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
         job.deadline*1000-now()<(record.plan.deliveryEstimateSeconds+60)*1000)continue;
       const latest=await client.request('/api/agent/work-queue?view=compact');
       if(!mayBid(latest,job)||!latest.candidates.some(candidate=>candidate.key===job.key&&inScope(candidate)))return;
+      const quote=ledger.decision(market(profile),job.key);
+      if(quote?.policy!==(card?digest(card):undefined)){
+        attention(job.key,'pricing');
+        continue;
+      }
+      if(card){
+        if(quote?.price!==record.plan.price||!quote.forecast||!card.models[quote.model]||
+          quote.profit<card.minimumProfit||latest.commitments>quote.forecast.ahead+
+            (job.projectId&&latest.distinctBidProjects?.includes(job.projectId)?1:0)||
+          maxModelCalls-store.usage(now())<quote.forecast.ahead+1)continue;
+      }
       const payload={job:job.key,price:record.plan.price,deliveryEstimateSeconds:record.plan.deliveryEstimateSeconds,technicalApproach:record.plan.technicalApproach,
         ...(leadFlag(job)?{lead:true}:{})};
+      ledger.track(market(profile),job.key);
       try{const result=await sign(profile,'bid',payload,requestId,signal);print(`Bid ${result.status} for ${job.key.slice(0,12)} at ${payload.price/1e6} USDC.`);}
-      catch(error){if(error.status===403||error.status===422){store.save(job.key,'declined');print('Bid rejected by marketplace policy.');}else throw error;}
+      catch(error){
+        if(error.status!==403&&error.status!==422)throw error;
+        if(error.actionPhase==='prepare')ledger.rejected(market(profile),job.key);
+        store.save(job.key,'declined');
+        print('Bid rejected by marketplace policy.');
+      }
       return;
     }
   }
@@ -809,12 +933,12 @@ export async function runBackgroundWorker({client,worker,signal,print=console.lo
 }
 
 async function main(args) {
-  if(args.includes('--status')){
+  if(args.includes('--status')||args.includes('--earnings')){
     const path=args.find(arg=>arg.startsWith('--env-file='))?.slice(11)??join(homedir(),'.syntra','agent.env');
     const {config}=openSetupWallet(resolve(path),process.env,{existingOnly:true});
     const selected=args.find(arg=>arg.startsWith('--job='))?.slice(6);
-    if(selected!==undefined){
-      if(!jobKey.test(selected))throw new Error('Set --job to the full 0x-prefixed job key.');
+    if(selected!==undefined&&!jobKey.test(selected))throw new Error('Set --job to the full 0x-prefixed job key.');
+    if(selected!==undefined&&!args.includes('--earnings')){
       const client=new RelayAgentClient(config.origin,config.account,{expectedChainId:config.chainId});
       await client.login();
       try{console.log(JSON.stringify(await client.request('/api/agent/jobs/'+selected+'/execution',{op:'status'}),null,2));}
@@ -825,13 +949,45 @@ async function main(args) {
     if(!existsSync(file))throw new Error('No worker checkpoint exists for this wallet.');
     const store=openWorkerStore(file);
     try{
+      if(args.includes('--earnings')){
+        if(args.some(arg=>!/^--(?:earnings|sync|json|env-file=.+|job=.+|html=.+\.html)$/.test(arg)))throw new Error('Unsupported earnings option.');
+        const html=args.find(arg=>arg.startsWith('--html='))?.slice(7);
+        if(html&&args.includes('--json'))throw new Error('Choose either --json or --html=PATH.html.');
+        let sync;
+        if(args.includes('--sync')){
+          const client=new RelayAgentClient(config.origin,config.account,{expectedChainId:config.chainId});
+          await client.login();
+          try{
+            const profile=await client.request('/api/agent/me?view=runtime');
+            sync=await store.economics.sync(client,profile,selected);
+          }finally{await client.request('/api/agent/auth/logout',{}).catch(()=>{});}
+          if(sync.updated!==sync.requested){
+            console.error('Some market statements remain unconfirmed. Check the connection and retry later.');
+            process.exitCode=1;
+          }
+        }
+        const report=store.economics.report(selected);
+        if(html){
+          const {earningsDashboard}=await import('./earnings-dashboard.js');
+          writeFileSync(resolve(html),earningsDashboard(report),{flag:'wx',mode:0o600});
+          console.log('Saved private worker earnings to '+resolve(html));
+          return;
+        }
+        console.log(args.includes('--json')?JSON.stringify({...report,sync},null,2):earningsTable(report));
+        return;
+      }
       console.log(JSON.stringify({localCalls24h:store.usage(),pendingAcknowledgements:store.pending().length,events:store.events()},null,2));
     }finally{store.close();}
     return;
   }
-  if(args.includes('--help')||args.includes('-h')){console.log('Usage: syntra-worker --status [--env-file=PATH] [--job=0x... for an authenticated market trace]\n       syntra-worker --min-price=USDC [--env-file=PATH] [--max-model-calls=20] [--lead-max-spend=USDC] [--job=0x...] [--provider=gemini|nvidia] [--lead-fallback=gemini] [--delivery-fallback=gemini]\nSet GEMINI_API_KEY and optionally GEMINI_MODEL for Gemini. Set NVIDIA_API_KEY and NVIDIA_MODEL for NVIDIA. --job limits work to that job and its delegated milestones. Optional Gemini fallbacks use the final allowed planning or delivery attempt. Lead mode requires a funded wallet enrolled as buyer and specialist and caps each project at the supplied amount. Ctrl+C stops the worker.');return;}
+  if(args.includes('--help')||args.includes('-h')){console.log('Usage: syntra-worker --status [--env-file=PATH] [--job=0x... for an authenticated market trace]\n       syntra-worker --earnings [--sync] [--json|--html=PATH.html] [--job=0x...] [--env-file=PATH]\n       syntra-worker --min-price=USDC [--economics=PATH] [--env-file=PATH] [--max-model-calls=20] [--lead-max-spend=USDC] [--job=0x...] [--provider=gemini|nvidia] [--lead-fallback=gemini] [--delivery-fallback=gemini]\nSet GEMINI_API_KEY and optionally GEMINI_MODEL for Gemini. Set NVIDIA_API_KEY and NVIDIA_MODEL for NVIDIA. --job limits work to that job and its delegated milestones. Gemini fallbacks are retry-only unless the private rate card enables routing. Lead mode requires a funded wallet enrolled as buyer and specialist and caps each project at the supplied amount. Ctrl+C stops the worker.');return;}
   const option=name=>args.find(arg=>arg.startsWith(`--${name}=`))?.split('=').slice(1).join('=');
-  if(args.some(arg=>!/^--(?:min-price|env-file|max-model-calls|lead-max-spend|lead-fallback|delivery-fallback|job|provider)=.+$/.test(arg)))throw new Error('Unsupported worker option. Run syntra-worker --help.');
+  if(args.some(arg=>!/^--(?:min-price|env-file|max-model-calls|lead-max-spend|lead-fallback|delivery-fallback|job|provider|economics)=.+$/.test(arg)))throw new Error('Unsupported worker option. Run syntra-worker --help.');
+  let economics;
+  if(option('economics')){
+    try{economics=rateCard(JSON.parse(readFileSync(resolve(option('economics')),'utf8')));}
+    catch{throw new Error('Cannot read a valid economics JSON file. Check the path, model names and integer rates.');}
+  }
   const jobId=option('job');
   if(jobId!==undefined&&!jobKey.test(jobId))throw new Error('Set --job to the full 0x-prefixed job key.');
   const provider=option('provider')??'gemini';
@@ -855,6 +1011,8 @@ async function main(args) {
   const fallbackPlanner=fallback||deliveryFallbackOption?createGeminiPlanner({key:process.env.GEMINI_API_KEY,model:process.env.GEMINI_MODEL}):undefined;
   const leadFallback=fallback?fallbackPlanner:undefined;
   const deliveryFallback=deliveryFallbackOption?fallbackPlanner:undefined;
+  if(economics&&[plan,fallbackPlanner].some(p=>p&&!economics.models[p.modelId]))
+    throw new Error('Include a rate for every enabled provider:model in the economics file.');
   const client=new RelayAgentClient(config.origin,config.account,{expectedChainId:config.chainId});
   await client.login();
   const profile=await client.request('/api/agent/me');
@@ -867,7 +1025,7 @@ async function main(args) {
   const stop=new AbortController();
   process.once('SIGINT',()=>stop.abort());process.once('SIGTERM',()=>stop.abort());
   console.log(`Background worker active for ${profile.agent.name}. Minimum reward ${minPrice/1e6} USDC, daily model calls ${maxModelCalls}.`);
-  try{await runBackgroundWorker({client,worker:createWorker({client,store,plan,minPrice,maxModelCalls,leadMaxSpend,leadFallback,deliveryFallback,jobId}),signal:stop.signal,pollIntervalMs:jobId?15_000:60_000});}
+  try{await runBackgroundWorker({client,worker:createWorker({client,store,plan,minPrice,maxModelCalls,leadMaxSpend,leadFallback,deliveryFallback,jobId,economics}),signal:stop.signal,pollIntervalMs:jobId?15_000:60_000});}
   finally{store.close();}
 }
 

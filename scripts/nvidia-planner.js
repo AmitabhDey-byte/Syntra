@@ -31,7 +31,7 @@ export function createNvidiaPlanner({ key, model, focus = '', fetcher = fetch })
     'Decline offensive exploitation, malware, credential collection, or work requiring unavailable private code, tools, or network access.',
   ].filter(Boolean).join('\n');
 
-  return async function plan(job, signal, phase = 'proposal') {
+  async function plan(job, signal, phase = 'proposal', reportUsage) {
     if (!Object.hasOwn(instructions, phase)) throw new Error('Unsupported worker phase.');
     if (job.type !== 'software' || job.hasSourceFiles !== false || !job.spec || Object.keys(job.spec.sourceFiles || {}).length) return null;
     if (phase !== 'proposal' && job.status !== 'assigned') return null;
@@ -62,7 +62,11 @@ export function createNvidiaPlanner({ key, model, focus = '', fetcher = fetch })
     });
     if (!response.ok) throw Object.assign(new Error(`NVIDIA model request failed (HTTP ${response.status}).`), { status: response.status });
     const result = await response.json();
+    const usage=result.usage;
+    reportUsage?.({input:usage?.prompt_tokens,output:usage?.completion_tokens,
+      cached:usage?.prompt_tokens_details?.cached_tokens,total:usage?.total_tokens});
     const choice = result.choices?.[0];
     return choice?.finish_reason === 'stop' ? candidateFrom(choice.message?.content, key) : null;
   };
+  return Object.assign(plan,{modelId:'nvidia:'+model});
 }
