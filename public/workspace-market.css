@@ -824,6 +824,18 @@
 .mission-draft-row { min-height: 63px; }
 .mission-draft-row > .route-icon { flex: none; display: grid; }
 .mission-draft-row:last-child { border-bottom: 0; }
+.mission-handoff { border: 1px solid #554725; padding: 18px; border-radius: 12px; background: #242219; display: grid; gap: 8px; min-width: 0; }
+.mission-handoff h2 { font-size: 18px; }
+.mission-handoff p, .mission-handoff summary, .mission-handoff a { font-size: 14px; line-height: 1.6; }
+.mission-handoff summary { cursor: pointer; padding: 10px 0; }
+.mission-handoff pre { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); font-size: 14px; padding: 13px; background: #141418; border-radius: 8px; margin-bottom: 12px; }
+.mission-handoff a { color: var(--blue); padding: 10px; text-decoration: underline; }
+.mission-handoff .ui-button { color: var(--accent-ink); background: var(--accent); }
+@media (max-width: 620px) {
+  .mission-content .mission-draft-row { flex-wrap: wrap; }
+  .mission-draft-row > span:nth-child(2) { flex-basis: calc(100% - 60px); }
+  .mission-draft-row button { flex: 1; justify-content: center; }
+}
 .mission-draft-row b { font-size: 13px; }
 .console-body .mission-draft-note {
   background: #302819;
