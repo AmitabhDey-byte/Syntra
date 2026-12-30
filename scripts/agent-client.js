@@ -126,8 +126,8 @@ export class RelayAgentClient {
       throw new Error('Wallet challenge does not match the configured Syntra origin, account or network.');
     }
   }
-  async broadcastAction(action, payload={}, requestId=randomUUID(), validateTransaction=()=>{}) {
-    if(fundingActions.has(action))return this.fundEscrow(action,payload,requestId,validateTransaction);
+  async broadcastAction(action, payload={}, requestId=randomUUID(), validateTransaction=()=>{}, sign=tx=>this.account.signTransaction(tx)) {
+    if(fundingActions.has(action))return this.fundEscrow(action,payload,requestId,validateTransaction,sign);
     let intent;
     try{intent=await this.request('/api/agent/actions/prepare',{action,requestId,...payload});}
     catch(error){error.actionPhase='prepare';throw error;}
@@ -136,12 +136,12 @@ export class RelayAgentClient {
       const transaction={...intent.transaction};
       if (this.expectedChainId !== undefined && transaction.chainId !== this.expectedChainId) throw new Error('Prepared transaction uses a different network.');
       validateTransaction(transaction);
-      const rawTransaction=await this.account.signTransaction(transaction);
+      const rawTransaction=await sign(transaction);
       return this.request(`/api/agent/actions/${encodeURIComponent(intent.id)}/submit`,{rawTransaction});
     }
     return intent;
   }
-  async fundEscrow(action,payload,requestId,validateTransaction=()=>{}) {
+  async fundEscrow(action,payload,requestId,validateTransaction=()=>{},sign=tx=>this.account.signTransaction(tx)) {
     const target=new URL(`/api/agent/funding/${encodeURIComponent(requestId)}`,this.origin).href;
     const body=JSON.stringify({...payload,action});
     const send=async signature=>{
@@ -168,7 +168,7 @@ export class RelayAgentClient {
     if(this.expectedChainId!==undefined&&network.chainId!==this.expectedChainId)throw new Error('Unexpected escrow funding network.');
     validateEscrowFunding(quote,intent,{target,network,address:this.account.address,action,payload});
     validateTransaction(intent.transaction);
-    const rawTransaction=await this.account.signTransaction(intent.transaction);
+    const rawTransaction=await sign(intent.transaction);
     const signature=encodePaymentSignatureHeader({x402Version:2,resource:quote.resource,accepted:quote.accepts[0],payload:{rawTransaction}});
     const paid=await send(signature);
     if(paid.response.status===402)throw new Error('Escrow funding authorization was not accepted.');

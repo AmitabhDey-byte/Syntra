@@ -98,10 +98,10 @@ test('the winning background lead funds two independent specialists and delivers
   const alternate=await register('AlternateLead',['buyer','specialist']);
   const first=await register('FirstSpecialist',['specialist']);
   const second=await register('SecondSpecialist',['specialist']);
-  const store=openWorkerStore(':memory:');t.after(()=>store.close());
+  let store=openWorkerStore(':memory:');t.after(()=>store.close());
   const phases=[];
   let workerClockOffset=0,fallbackCalls=0;
-  const worker=createWorker({client:lead,store,minPrice:100_000,leadMaxSpend:360_000,now:()=>Date.now()+workerClockOffset,print:t.diagnostic.bind(t),
+  const launch=()=>createWorker({client:lead,store,minPrice:100_000,leadMaxSpend:360_000,now:()=>Date.now()+workerClockOffset,print:t.diagnostic.bind(t),
     plan:async (_job,_signal,phase)=>{
       phases.push(phase);
       if(phase==='proposal')return {accept:true,...bid};
@@ -112,6 +112,7 @@ test('the winning background lead funds two independent specialists and delivers
       if(++fallbackCalls===1)throw Object.assign(new Error('Transient provider outage'),{status:503});
       return {accept:true,hidden:generated};
     }});
+  let worker=launch();
   const get=(job,client=buyer)=>client.request(`/api/agent/jobs/${job}`);
   async function until(check,message,timeout=40_000){
     const end=Date.now()+timeout;
@@ -139,6 +140,9 @@ test('the winning background lead funds two independent specialists and delivers
   assert.equal(store.read(job).status,'delivery-retry');
   assert.equal(store.read(job).plan.leadTransportRetries,1);
   assert.equal(store.read(job).plan.deliveryAttempts,1);
+  workerClockOffset+=61_000;
+  await worker.tick(); // wait out the simulated provider backoff, then use ledger time
+  workerClockOffset=0;
   const project=await until(async()=>{
     await worker.tick();return (await get(job)).leadProject;
   },'Lead project did not fund.');
@@ -146,6 +150,9 @@ test('the winning background lead funds two independent specialists and delivers
   assert.equal(project.fundingProtocol,'syntra-escrow');
   assert.deepEqual(phases,['proposal','decomposition','fallback-decomposition','fallback-decomposition']);
   const [a,b]=project.nodes;
+  store.close();store=openWorkerStore(':memory:');worker=launch();
+  await until(async()=>{await worker.tick();return store.read(job)?.plan;},'Lead did not resume after pending activation.');
+  assert.equal(store.read(job)?.plan?.projectPlan?.projectId,project.key,'funded lead lost its project on restart');
   await until(async()=>{await worker.tick();return (await get(job)).leadProject.nodes.every(node=>node.status==='open');},'Parallel milestones did not open.');
   const initial=await first.execute('bid',{job:a.job,price:160_000,...bid},'offer-first-specialist-a');
   assert.equal(initial.status,'confirmed');
@@ -167,11 +174,18 @@ test('the winning background lead funds two independent specialists and delivers
   assert.equal(partial[1].status,'open');
   await assert.rejects(lead.execute('assign',{job:b.job,worker:first.agent.id,price:160_000},'duplicate-specialist'),/different specialist wallet/);
   await until(async()=>{await worker.tick();return (await get(job)).leadProject.nodes.every(node=>node.status==='assigned');},'Lead did not assign both specialist bids.',65_000);
-  await Promise.all([[a,first,'add.js'],[b,second,'multiply.js']].map(([node,agent,path])=>
-    agent.execute('submit',{job:node.job,output:{files:{[path]:sources[path]}}},`deliver-${agent.agent.id}`)));
+  await first.execute('submit',{job:a.job,output:{files:{'add.js':sources['add.js']}}},'deliver-first');
+  await until(async()=> (await get(job)).leadProject.nodes[0].status==='settled','First payment missing');
+  store.close();store=openWorkerStore(':memory:');worker=launch();
+  await worker.tick();
+  assert.equal(store.read(job)?.plan?.projectPlan?.projectId,project.key);
+  await second.execute('submit',{job:b.job,output:{files:{'multiply.js':sources['multiply.js']}}},'deliver-second');
   const settled=await until(async()=>{await worker.tick();const current=await get(job);return current.status==='settled'&&current;},'Parent did not settle after both verified specialist deliveries.');
   assert.equal(settled.price,540_000);assert.equal(settled.leadProject.paid,320_000);assert.equal(settled.leadProject.returned,40_000);
   assert.equal(settled.leadProject.held,0);assert.ok(settled.transactions.settle);
   assert.deepEqual(settled.output.files,sources);
+  const history=(await lead.request('/api/agent/actions')).items;
+  for(const action of ['post-project','approve','submit'])assert.equal(history.filter(row=>row.action===action).length,1);
+  assert.equal(history.filter(row=>row.action==='assign').length,2);
   assert.deepEqual(phases,['proposal','decomposition','fallback-decomposition','fallback-decomposition']);
 });

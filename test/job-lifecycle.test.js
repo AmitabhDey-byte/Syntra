@@ -201,6 +201,25 @@ test('a Stellar submission timeout and advanced wallet sequence retain the exact
   assert.equal(f.job.bids.length,1);
 });
 
+test('persistent transport loss stops broadcasts without dropping the reservation or missing a late receipt',async t=>{
+  const f=fixture();t.after(()=>f.engine.stop());
+  const prepared=await f.engine.prepare(f.worker,f.input);
+  const intent=f.store.state.agentIntents[prepared.id];
+  const hash=digest('signed');
+  Object.assign(intent,{status:'queued',raw:'same-envelope',hash});
+  let calls=0;
+  f.chain.sendExternal=async raw=>{assert.equal(raw,'same-envelope');calls++;throw new Error('offline');};
+  for(let n=0;n<9;n++){intent.nextAttempt=0;await f.engine.pump();}
+  assert.equal(calls,5);
+  assert.equal(intent.status,'retrying');
+  assert.equal(f.engine.summary().receiptOnlyActions,1);
+  await assert.rejects(f.engine.prepare(f.worker,{...f.input,requestId:'second-envelope'}),{status:409});
+  f.setReceipt({status:'success',transactionHash:hash,blockNumber:55});
+  intent.nextAttempt=0;await f.engine.pump();await f.engine.pump();
+  assert.equal(calls,5);assert.equal(f.job.bids.length,1);
+  assert.equal(f.engine.summary().receiptOnlyActions,0);
+});
+
 test('Stellar intent recovery waits through incomplete history and stops retries after proven envelope expiry',async t=>{
   const f=fixture();
   t.after(()=>f.engine.stop());
