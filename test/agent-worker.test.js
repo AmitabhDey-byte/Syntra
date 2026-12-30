@@ -323,7 +323,8 @@ test('background specialist wakes on a matching job and recovers its bid and del
 
   store=openWorkerStore(storePath);
   const output={files:{'sum.js':'function sum(a, b) { return a + b; }'},summary:'Add two numbers.'};
-  const makeWorker=()=>createWorker({client:specialist,store,minPrice:100_000,print:()=>{},plan:async(job,signal,phase)=>{
+  let offset=0;
+  const makeWorker=()=>createWorker({client:specialist,store,minPrice:100_000,now:()=>Date.now()+offset,print:()=>{},plan:async(job,signal,phase)=>{
     phases.push(phase);
     if(phase==='proposal'){
       assert.equal(job.status,'open');
@@ -381,8 +382,34 @@ test('background specialist wakes on a matching job and recovers its bid and del
   await until(()=>buyer.request(job),value=>value.status==='assigned');
   await autoBuyer.tick();
   assert.equal((await buyer.request('/api/agent/actions')).items.filter(item=>item.action==='assign').length,1);
+  // Lose the device between bid and assignment. The wallet is still available.
+  store.close();
+  store=openWorkerStore(join(directory,'replacement.sqlite'));
+  const execution=job+'/execution';
+  await assert.rejects(unmatched.request(execution,{op:'recover'}),{status:403});
+  await assert.rejects(buyer.request(execution,{op:'recover'}),{status:403});
+  assert.equal((await fetch(app.origin+execution,{method:'POST',headers:{'content-type':'application/json'},body:'{"op":"recover"}'})).status,401);
+  const originalSign=specialist.account.signTransaction;
+  const originalRequest=specialist.request.bind(specialist);
+  let signed=0,interrupted=true;
+  specialist.account.signTransaction=async tx=>{signed++;return originalSign(tx);};
+  specialist.request=async(path,...args)=>{
+    if(interrupted&&path.endsWith('/submit')){
+      interrupted=false;
+      throw Object.assign(new Error('Simulated interruption after signing'),{status:503});
+    }
+    return originalRequest(path,...args);
+  };
+  await assert.rejects(makeWorker().tick(),/interruption after signing/);
+  assert.equal(signed,1);
+  assert.equal(store.read(posted.job)?.plan?.price,900_000,'missing worker checkpoint was silently skipped');
+  assert.deepEqual(phases,['proposal','delivery']);
+  store.close();
+  store=openWorkerStore(join(directory,'replacement.sqlite'));
+  offset=16_000;
   const restarted=makeWorker();
   await restarted.tick();
+  assert.equal(signed,1,'resumed the original signature');
   const submitted=await until(()=>buyer.request(job),value=>value.status==='submitted');
   assert.equal(submitted.bids.length,1);
   assert.deepEqual(submitted.output,output);

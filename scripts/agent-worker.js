@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Address, Keypair, Networks, TransactionBuilder, nativeToScVal, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { RelayAgentClient, notificationUrl } from './agent-client.js';
+import { createExecutionCoordinator, matchesFundedPlan } from './worker-recovery.js';
 import { openSetupWallet } from './mcp-setup.js';
 import { evaluateSoftware, leadSoftwareMaxFiles, softwareSpec, validateSoftwareOutput } from '../server/software-tasks.js';
 import { digest } from '../server/work.js';
@@ -30,7 +31,7 @@ function nextRequestId(actions,action,key) {
   for(const id of [base,`${base}-1`,`${base}-2`]){
     const prior=actions.find(item=>item.requestId===id);
     if(!prior||prior.status==='prepared')return id;
-    if(prior.status!=='expired'||prior.hash)return null;
+    if(prior.status!=='expired'||prior.hash||prior.financialUncertain)return null;
   }
   return null;
 }
@@ -42,7 +43,12 @@ export function openWorkerStore(file) {
   if(file!==':memory:'&&process.platform!=='win32')chmodSync(file,0o600);
   db.exec(`PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS jobs (key TEXT PRIMARY KEY, status TEXT NOT NULL, plan TEXT, updated INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS model_calls (called INTEGER NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS model_calls (called INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS worker_leases (key TEXT PRIMARY KEY, id TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS worker_receipts (key TEXT PRIMARY KEY, body TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS action_failures (id TEXT PRIMARY KEY, failures INTEGER NOT NULL, updated INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS signed_requests (id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, raw TEXT NOT NULL, expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS worker_events (key TEXT NOT NULL, at INTEGER NOT NULL, event TEXT NOT NULL);`);
   db.exec('BEGIN IMMEDIATE');
   try {
     const version=db.prepare('PRAGMA user_version').get().user_version;
@@ -56,9 +62,40 @@ export function openWorkerStore(file) {
   const save=db.prepare('INSERT INTO jobs(key,status,plan,updated) VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET status=excluded.status,plan=excluded.plan,updated=excluded.updated');
   const countProposal=db.prepare('UPDATE jobs SET proposal_attempts=proposal_attempts+1 WHERE key=?');
   const read=key=>{const row=get.get(key);return row&&{...row,plan:row.plan?JSON.parse(row.plan):null};};
+  const signing=new Map();
+  const log=(key,event,at=Date.now())=>{
+    db.prepare('INSERT INTO worker_events VALUES(?,?,?)').run(key,at,event);
+    db.prepare('DELETE FROM worker_events WHERE rowid <= (SELECT MAX(rowid) FROM worker_events)-1000').run();
+  };
   return {
-    read,
-    claim(key,maxCalls,now=Date.now(),phase='proposal') {
+    read, log,
+    usage:(at=Date.now())=>db.prepare('SELECT count(*) AS n FROM model_calls WHERE called>?').get(at-day).n,
+    events:()=>db.prepare('SELECT * FROM worker_events ORDER BY rowid DESC LIMIT 50').all(),
+    pending:()=>db.prepare('SELECT * FROM worker_receipts').all().map(row=>({key:row.key,body:JSON.parse(row.body)})),
+    acknowledged(key,body){db.prepare('DELETE FROM worker_receipts WHERE key=? AND body=?').run(key,JSON.stringify(body));},
+    actionFailure:id=>db.prepare('SELECT failures,updated FROM action_failures WHERE id=?').get(id),
+    noteFailure(id,at){
+      db.prepare('INSERT INTO action_failures VALUES(?,1,?) ON CONFLICT(id) DO UPDATE SET failures=failures+1,updated=excluded.updated').run(id,at);
+    },
+    async signOnce(id,transaction,sign) {
+      const fingerprint=digest([transaction.network,transaction.chainId,transaction.xdr]);
+      const previous=()=>db.prepare('SELECT fingerprint,raw FROM signed_requests WHERE id=?').get(id);
+      const cached=previous()??signing.get(id);
+      if(cached){
+        if(cached.fingerprint!==fingerprint)throw new Error('Refusing to sign changed bytes for a checkpointed request.');
+        return cached.raw;
+      }
+      const raw=Promise.resolve().then(()=>sign(transaction)).then(bytes=>{
+        db.prepare('DELETE FROM signed_requests WHERE expires<?').run(Date.now());
+        db.prepare('INSERT OR IGNORE INTO signed_requests VALUES(?,?,?,?)').run(id,fingerprint,bytes,transaction.expiresAt??Date.now()+120000);
+        const row=previous();
+        if(row.fingerprint!==fingerprint)throw new Error('Another signer checkpointed a different transaction.');
+        return row.raw;
+      }).finally(()=>signing.delete(id));
+      signing.set(id,{fingerprint,raw});
+      return raw;
+    },
+    claim(key,maxCalls,now=Date.now(),phase='proposal',checkOnly=false,leaseId) {
       db.exec('BEGIN IMMEDIATE');
       try {
         const row=read(key);
@@ -71,17 +108,31 @@ export function openWorkerStore(file) {
           proposalEligible(row,now);
         // Keep at least one model call available to fulfill a new commitment.
         const available=permitted&&db.prepare('SELECT COUNT(*) n FROM model_calls').get().n+(delivery?0:1)<maxCalls;
-        if(available){
+        if(available&&!checkOnly){
           db.prepare('INSERT INTO model_calls VALUES(?)').run(now);
           const updated=delivery?JSON.stringify({...row.plan,deliveryAttempts:(row.plan.deliveryAttempts??0)+1}):null;
           save.run(key,delivery?'delivery-generating':'proposal-generating',updated,now);
           if(!delivery)countProposal.run(key);
+          if(leaseId)db.prepare('INSERT OR REPLACE INTO worker_leases VALUES(?,?)').run(key,leaseId);
+          log(key,phase+'-generating',now);
         }
         db.exec('COMMIT');
         return available;
       } catch(error) {db.exec('ROLLBACK');throw error;}
     },
-    save(key,status,plan=null) {save.run(key,status,plan?JSON.stringify(plan):null,Date.now());},
+    save(key,status,plan=null,receipt,at=Date.now()) {
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        if(receipt){
+          const lease=db.prepare('DELETE FROM worker_leases WHERE key=? AND id=? RETURNING id').get(key,receipt.id);
+          if(!lease)throw new Error('The model attempt has been replaced. Ignoring the old result.');
+        }
+        save.run(key,status,plan?JSON.stringify(plan):null,at);
+        if(receipt)db.prepare('INSERT INTO worker_receipts VALUES(?,?)').run(key,JSON.stringify(receipt));
+        log(key,status,at);
+        db.exec('COMMIT');
+      }catch(error){db.exec('ROLLBACK');throw error;}
+    },
     close:()=>db.close(),
   };
 }
@@ -297,15 +348,17 @@ export function validateLeadFundingTransaction(transaction,{address,token,escrow
   }
 }
 
-function verifiedChildOutput(child,node,milestone) {
-  if(child.status!=='settled'||child.key!==node.job||child.arbitrated||!child.output||!child.proof||digest(child.output)!==child.proof)return null;
+function verifiedChildOutput(child,node,milestone,identity) {
+  if(child.status!=='settled'||child.key!==node.job||child.arbitrated||!child.output||!child.proof||digest(child.output)!==child.proof||
+    child.worker!==node.worker||!node.settlementTransaction||child.transactions?.settle!==node.settlementTransaction)return null;
   const envelope=child.verificationReport;
   try{
     const {report,signer,reportHash,signature}=envelope;
-    if(report.jobId!==node.job||report.status!=='PASSED'||report.phase!=='settlement'||report.artifactHash!==child.proof||
-      report.specificationHash!==digest(softwareSpec(milestone.inputs))||reportHash!==child.anchoredReportHash||reportHash!==node.reportHash||
+    if(identity.verifier&&signer!==identity.verifier||report.jobId!==node.job||report.status!=='PASSED'||report.phase!=='settlement'||report.artifactHash!==child.proof||
+      report.workerAgentId!==node.worker||report.escrow!==identity.escrow||report.network!=='stellar:testnet'||
+      report.specificationHash!==(milestone.specificationHash??digest(softwareSpec(milestone.inputs)))||reportHash!==child.anchoredReportHash||reportHash!==node.reportHash||
       digest(report)!==reportHash||!Keypair.fromPublicKey(signer).verify(Buffer.from(reportHash.slice(2),'hex'),Buffer.from(signature,'hex')))return null;
-    const paths=[...new Set(milestone.inputs.acceptanceCriteria.map(c=>c.path))].sort();
+    const paths=milestone.paths??[...new Set(milestone.inputs.acceptanceCriteria.map(c=>c.path))].sort();
     const files=validateSoftwareOutput(child.output);
     return JSON.stringify(Object.keys(files).sort())===JSON.stringify(paths)?files:null;
   }catch{return null;}
@@ -383,93 +436,135 @@ export function canStartDelegatedMilestone(job) {
 export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxModelCalls=20,leadMaxSpend=0,leadFallback,deliveryFallback,jobId,print=console.log,now=Date.now,validate}) {
   if(jobId!==undefined&&(typeof jobId!=='string'||!jobKey.test(jobId)))throw new Error('Set --job to the full 0x-prefixed job key.');
   const scopedChildren=new Set();
-  let idle=false;
+  let idle=false,assignmentCursor=0;
+  const execution=createExecutionCoordinator({client,store,now,print,maxModelCalls,minPrice,leadMaxSpend,jobId});
+  const {attention}=execution;
+  const broadcast=async (action,payload,requestId,verify)=>{
+    const key=payload.job??payload.parentJob??requestId;
+    const failure=store.actionFailure(requestId);
+    if(failure?.failures>=3){
+      attention(key,'signing');
+      return {status:'awaiting-reconciliation'};
+    }
+    if(failure&&now()<failure.updated+15000*2**(failure.failures-1))return {status:'backoff'};
+    try{
+      const result=await client.broadcastAction(action,payload,requestId,verify,
+        transaction=>store.signOnce(requestId,transaction,tx=>client.account.signTransaction(tx)));
+      store.log(key,action+'-'+result.status,now());
+      return result;
+    }catch(error){
+      if(error.name==='TimeoutError'||error.name==='TypeError'||error.status===429||error.status>=500){
+        store.noteFailure(requestId,now());
+        store.log(key,action+'-interrupted',now());
+      }
+      throw error;
+    }
+  };
   const inScope=job=>jobId===undefined||job?.key===jobId||job?.parentJob===jobId;
   const handlesNotification=job=>inScope(job)||scopedChildren.has(job?.key);
   // A distinct-worker project can award at most one sibling to this wallet,
   // so additional bids within its existing project commitment are safe.
   const mayBid=(queue,job)=>queue.commitments<maxCommitments||Boolean(job.projectId&&queue.distinctBidProjects?.includes(job.projectId));
 
-  function retryDelivery(key,plan,failure) {
+  async function retryDelivery(key,plan,failure,attempt) {
     const {output,...fields}=plan;
     const exhausted=fields.deliveryAttempts>=2;
-    store.save(key,exhausted?'delivery-failed':'delivery-retry',{...fields,previousValidation:failure});
+    const status=exhausted?'delivery-failed':'delivery-retry';
+    const next={...fields,previousValidation:failure};
+    if(attempt)await attempt.complete(status,next,'retry');
+    else store.save(key,status,next,undefined,now());
+    if(exhausted)attention(key,'provider');
     if(failure)print(`${key.slice(0,12)}: ${failure} ${exhausted?'Delivery attempts exhausted.':'One delivery retry remains.'}`);
   }
 
-  function retryLeadTransport(key,plan,error){
+  async function retryLeadTransport(key,plan,error,attempt){
     const status=error.status;
     const retryable=status===429||status===502||status===503||status===504||error.name==='TimeoutError'||error.name==='TypeError';
     if(!retryable||(plan.leadTransportRetries??0)>=maxLeadTransportRetries)return false;
-    store.save(key,'delivery-retry',{...plan,deliveryAttempts:Math.max(0,(plan.deliveryAttempts??1)-1),
-      leadTransportRetries:(plan.leadTransportRetries??0)+1});
+    await attempt.complete('delivery-retry',{...plan,deliveryAttempts:Math.max(0,(plan.deliveryAttempts??1)-1),
+      leadTransportRetries:(plan.leadTransportRetries??0)+1},'transport');
     print(`Lead planner temporarily unavailable for ${key.slice(0,12)}. Retrying within the model-call cap.`);
     return true;
   }
 
-  function preserveInterruptedDelivery(key,plan,signal){
+  async function preserveInterruptedDelivery(key,plan,signal,attempt){
     if(!signal?.aborted||(plan.deliveryInterruptions??0)>=1)return false;
     // No artifact or signature was produced. Keep the call counted against
     // the rolling quota, while allowing one interrupted delivery to resume.
-    store.save(key,'delivery-retry',{...plan,deliveryAttempts:Math.max(0,(plan.deliveryAttempts??1)-1),deliveryInterruptions:1});
+    await attempt.complete('delivery-retry',{...plan,deliveryAttempts:Math.max(0,(plan.deliveryAttempts??1)-1),deliveryInterruptions:1},'interrupted');
     return true;
   }
 
   async function sign(profile,action,payload,requestId,signal) {
     signal?.throwIfAborted();
-    return client.broadcastAction(action,payload,requestId,transaction=>{
+    return broadcast(action,payload,requestId,transaction=>{
       signal?.throwIfAborted();
       validateWorkerTransaction(transaction,{address:profile.agent.address,escrow:profile.network.escrow,
         chainId:profile.network.chainId,action,payload});
     });
   }
   async function leadTick(profile,job,record,actions,active,signal) {
-    if(!leadMaxSpend)return;
+    if(!leadMaxSpend||!profile.policy.allowBuying)return attention(job.key,'scope');
     const detail=await client.request(`/api/agent/jobs/${job.key}`);
-    if(detail.status!=='assigned'||detail.worker!==profile.agent.id||detail.price!==record.plan.price||detail.parentJob)return;
-    const identity={address:profile.agent.address,escrow:profile.network.escrow,token:profile.network.token,chainId:profile.network.chainId};
+    if(detail.key!==job.key||detail.status!=='assigned'||detail.worker!==profile.agent.id||detail.price!==record.plan.price||
+      detail.parentJob||!leadFlag(detail)||detail.deadline!==job.deadline||detail.hasSourceFiles!==false||
+      record.plan.recovery&&detail.transactions?.assign!==record.plan.recovery.assignment)return attention(job.key,'mismatch');
+    const identity={address:profile.agent.address,verifier:profile.verifier,escrow:profile.network.escrow,token:profile.network.token,chainId:profile.network.chainId};
     async function transact(kind,action,payload,check) {
       const requestId=nextRequestId(actions,kind,payload.job??job.key);
-      if(!requestId||active&&active.requestId!==requestId)return;
+      if(!requestId)return attention(job.key,'signing');
+      if(active&&active.requestId!==requestId)return;
       signal?.throwIfAborted();
-      const result=await client.broadcastAction(action,payload,requestId,transaction=>{
+      const result=await broadcast(action,payload,requestId,transaction=>{
         signal?.throwIfAborted();
         check(transaction,{...identity,action,payload,parentDeadline:detail.deadline,now:now()});
       });
       print(`Lead ${action} ${result.status} for ${job.key.slice(0,12)}.`);
     }
-    let projectPlan=record.plan.projectPlan;
     const project=detail.leadProject;
+    if(project&&!record.plan.projectPlan){
+      record=await execution.recover(profile,job,actions,record);
+      if(!record?.plan?.projectPlan)return attention(job.key,'project');
+    }
+    let projectPlan=record.plan.projectPlan;
     if(!project){
+      if(projectPlan?.projectId||detail.leadProjectId)return attention(job.key,'project');
       const budget=leadBudget(detail.price,profile,leadMaxSpend);
       if(!projectPlan){
-        if(active||detail.deadline*1000-now()<leadMinimumTime||!canFundMilestones(leadGroups(detail.spec),budget,profile.policy)||
-            !store.claim(job.key,maxModelCalls,now(),'delivery'))return;
-        record=store.read(job.key);
+        if(active)return;
+        if(detail.deadline*1000-now()<leadMinimumTime)return attention(job.key,'deadline');
+        if(!canFundMilestones(leadGroups(detail.spec),budget,profile.policy))return attention(job.key,'scope');
+        const attempt=await execution.begin(profile,job.key,'decomposition');
+        if(!attempt)return;
+        record=attempt.record;
         try{
           const useFallback=leadFallback&&record.plan.deliveryAttempts>1;
           if(useFallback)print(`Using the configured fallback planner for ${job.key.slice(0,12)}.`);
           const planner=useFallback?leadFallback:plan;
           projectPlan=createLeadProjectPlan(detail,await planner(detail,signal,'decomposition'),budget,now());
-        }catch(error){if(!preserveInterruptedDelivery(job.key,record.plan,signal)&&!retryLeadTransport(job.key,record.plan,error))retryDelivery(job.key,record.plan);throw error;}
-        if(!projectPlan){retryDelivery(job.key,record.plan,'No valid milestone plan was generated.');return;}
-        store.save(job.key,'planned',{...record.plan,projectPlan});
+        }catch(error){
+          if(!await preserveInterruptedDelivery(job.key,record.plan,signal,attempt)&&!await retryLeadTransport(job.key,record.plan,error,attempt))
+            await retryDelivery(job.key,record.plan,undefined,attempt);
+          throw error;
+        }
+        if(!projectPlan)return retryDelivery(job.key,record.plan,'No valid milestone plan was generated.',attempt);
+        await attempt.complete('planned',{...record.plan,projectPlan},'staged',projectPlan);
       }
-      if(projectPlan.budget>budget||detail.deadline*1000-now()<leadReserveTime+120_000)return;
+      if(projectPlan.budget>budget)return attention(job.key,'scope');
+      if(detail.deadline*1000-now()<leadReserveTime+120_000)return attention(job.key,'deadline');
       const allowance=actions.find(item=>item.requestId?.startsWith(actionId('allow',job.key))&&item.status==='confirmed');
       return allowance?
         transact('fund','post-project',projectPlan,validateLeadFundingTransaction):
         transact('allow','approve',{amount:projectPlan.budget},validateLeadFundingTransaction);
     }
-    if(!projectPlan||project.parentJob!==job.key||project.buyer!==profile.agent.id||project.budget!==projectPlan.budget||
-      project.budget>leadMaxSpend||project.nodes.length!==projectPlan.milestones.length)return;
+    if(!matchesFundedPlan(project,projectPlan,detail,profile.agent.id,leadMaxSpend))return attention(job.key,'project');
     if(project.nodes.every(node=>node.status==='settled')){
       if(!record.plan.output){
         const files=[];
         for(const [index,node] of project.nodes.entries()){
           const child=await client.request(`/api/agent/jobs/${node.job}`);
-          const verified=verifiedChildOutput(child,node,projectPlan.milestones[index]);
-          if(child.parentJob!==job.key||child.buyer!==profile.agent.id||!verified)return;
+          const verified=verifiedChildOutput(child,node,projectPlan.milestones[index],identity);
+          if(child.projectId!==project.key||child.parentJob!==job.key||child.buyer!==profile.agent.id||!verified)return attention(job.key,'verification');
           files.push(...Object.entries(verified));
         }
         const output={files:Object.fromEntries(files),summary:'Combined the independently verified specialist deliveries.'};
@@ -480,14 +575,15 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
         record=store.read(job.key);
       }
       const requestId=nextRequestId(actions,'submit',job.key);
-      if(!requestId||active&&active.requestId!==requestId)return;
+      if(!requestId)return attention(job.key,'signing');
+      if(active&&active.requestId!==requestId)return;
       try{return await sign(profile,'submit',{job:job.key,output:record.plan.output},requestId,signal);}
       catch(error){
         if(error.actionPhase==='prepare'&&error.status===422){store.save(job.key,'rejected',record.plan);print('Vera rejected the combined delivery. Parent escrow remains protected.');return;}
         throw error;
       }
     }
-    if(profile.policy.paused||!profile.policy.allowBuying||project.nodes.some(node=>['refunded','disputed'].includes(node.status)))return;
+    if(project.nodes.some(node=>['refunded','disputed'].includes(node.status)))return attention(job.key,'project');
     const nodes=new Map(project.nodes.map(node=>[node.job,node]));
     const options={maxPrice:project.budget,waitSeconds:60,minBids:1};
     const query=new URLSearchParams(options);
@@ -518,7 +614,7 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
       if(!requestId||active&&active.requestId!==requestId)return;
       const workerAddress=candidate.workerAddress??await confirmedBidderAddress(candidate,identity.escrow,signal);
       signal?.throwIfAborted();
-      const result=await client.broadcastAction('assign',{job,worker,price,bidTransaction},requestId,transaction=>{
+      const result=await broadcast('assign',{job,worker,price,bidTransaction},requestId,transaction=>{
         signal?.throwIfAborted();
         validateBuyerTransaction(transaction,{...identity,action:'assign',payload:{job,price,workerAddress}});
       });
@@ -529,6 +625,9 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
     if(!client.token||client.expires<=now()+minute)await client.login();
     const profile=await client.request('/api/agent/me?view=runtime');
     if(!profile.agent.roles?.includes('specialist'))throw new Error('Enroll this agent as a specialist before running background mode.');
+    if(client.account?.address&&profile.agent.address!==client.account.address)throw new Error('Session wallet differs from the local signer.');
+    await execution.reconcile();
+    if(profile.policy.paused||!profile.policy.allowWorking){idle=true;return;}
     const queue=await client.request('/api/agent/work-queue?view=compact');
     if(jobId!==undefined){
       for(const job of [...queue.assigned,...queue.candidates])if(job.parentJob===jobId)scopedChildren.add(job.key);
@@ -537,23 +636,39 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
     const active=actions.find(item=>pending.has(item.status));
     idle=!active&&!queue.commitments&&!queue.assigned.some(inScope)&&!queue.candidates.some(inScope);
     if(active&&active.status!=='prepared')return;
-    for(const job of queue.assigned){
-      if(!inScope(job))continue;
+    const assigned=queue.assigned.filter(inScope);
+    const start=assigned.length?assignmentCursor++%assigned.length:0;
+    for(const job of [...assigned.slice(start),...assigned.slice(0,start)]){
+      if(!jobKey.test(job.key)||job.type&&job.type!=='software'||job.deadline*1000<=now())continue;
       let record=store.read(job.key);
-      if(!record?.plan||['rejected','delivery-failed'].includes(record.status)||job.deadline*1000<=now())continue;
+      if(['rejected','delivery-failed','declined'].includes(record?.status)){attention(job.key,'attempts');continue;}
+      if(!record?.plan){
+        record=await execution.recover(profile,job,actions);
+        if(!record?.plan)continue;
+      }
+      const binding=record.plan.recovery;
+      if(binding&&(binding.escrow!==profile.network.escrow||binding.address!==profile.agent.address||profile.executionVersion!==1)||
+          job.hasSourceFiles||job.worker&&job.worker!==profile.agent.id||job.price!==undefined&&record.plan.price!==job.price){
+        attention(job.key,'mismatch');continue;
+      }
       if(leadFlag(job)){await leadTick(profile,job,record,actions,active,signal);return;}
       const requestId=nextRequestId(actions,'submit',job.key);
-      if(!requestId||active&&active.requestId!==requestId)continue;
+      if(!requestId){attention(job.key,'signing');continue;}
+      if(active&&active.requestId!==requestId)continue;
       if(!record.plan.output){
         // An accepted on-chain assignment, never an open auction, authorizes
         // the expensive generation phase. Recheck before every model attempt.
         const details=await client.request(`/api/agent/jobs/${job.key}`);
-        if(details.status!=='assigned'||details.worker!==profile.agent.id||details.price!==record.plan.price||
-          details.hasSourceFiles!==false||details.deadline*1000-now()<60_000||!canStartDelegatedMilestone(details))continue;
+        if(details.key!==job.key||details.status!=='assigned'||details.worker!==profile.agent.id||details.price!==record.plan.price||
+          details.hasSourceFiles!==false||leadFlag(details)||!inScope(details)||details.deadline!==job.deadline||
+          binding&&details.transactions?.assign!==binding.assignment){attention(job.key,'mismatch');continue;}
+        if(details.deadline*1000-now()<60_000){attention(job.key,'deadline');continue;}
+        if(!canStartDelegatedMilestone(details))continue;
         const input=await client.request(`/api/agent/jobs/${job.key}/work-input`);
         if(!input.spec||Object.keys(input.spec.sourceFiles||{}).length)continue;
-        if(!store.claim(job.key,maxModelCalls,now(),'delivery'))continue;
-        record=store.read(job.key);
+        const attempt=await execution.begin(profile,job.key,'delivery');
+        if(!attempt)continue;
+        record=attempt.record;
         const deliveryJob={...details,spec:input.spec,proposal:record.plan};
         print(`Generating awarded job ${job.key.slice(0,12)}.`);
         let result;
@@ -563,14 +678,14 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
           const candidate=await (useFallback?deliveryFallback:plan)(deliveryJob,signal,'delivery');
           result=validate?{output:await validate(deliveryJob,candidate)}:await validateDelivery(deliveryJob,candidate);
         } catch(error){
-          if(!preserveInterruptedDelivery(job.key,record.plan,signal))retryDelivery(job.key,record.plan);
+          if(!await preserveInterruptedDelivery(job.key,record.plan,signal,attempt))await retryDelivery(job.key,record.plan,undefined,attempt);
           throw error;
         }
         if(!result.output){
-          retryDelivery(job.key,record.plan,result.failure);
+          await retryDelivery(job.key,record.plan,result.failure,attempt);
           return;
         }
-        store.save(job.key,'planned',{...record.plan,output:result.output});
+        await attempt.complete('planned',{...record.plan,output:result.output},'staged',result.output);
         record=store.read(job.key);
       }
       try {
@@ -581,7 +696,7 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
         const failed=error.actionPhase==='prepare'&&error.status===422&&error.message.match(/^422: Deliverable failed criteria: (c\d+(?:, c\d+)*|committed hidden checks)\.$/);
         if(failed&&!active&&!actions.some(action=>action.requestId===requestId)){
           const failure=failed[1]==='committed hidden checks'?'Committed hidden checks failed. Recheck edge cases against the public requirements.':`Public acceptance checks did not pass (${failed[1]}).`;
-          retryDelivery(job.key,record.plan,failure);
+          await retryDelivery(job.key,record.plan,failure);
         }else if(error.status===422){
           store.save(job.key,'rejected',record.plan);
           print('Delivery failed verification; manual attention is required.');
@@ -589,7 +704,6 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
       }
       return;
     }
-    if(profile.policy.paused||!profile.policy.allowWorking)return;
     let attempts=0;
     for(const job of queue.candidates){
       if(!inScope(job))continue;
@@ -600,26 +714,32 @@ export function createWorker({client,store,plan,minPrice,maxCommitments=1,maxMod
       if(!requestId||active&&active.requestId!==requestId)continue;
       let record=store.read(job.key);
       if(!record?.plan){
-        if(attempts>=2||!proposalEligible(record,now()))continue;
+        if(attempts>=2||execution.deferred(job.key)||!proposalEligible(record,now()))continue;
         const details=await client.request(`/api/agent/jobs/${job.key}`);
         if(!inScope(details)||!isWorkerCandidate(details,minPrice,now())||!Array.isArray(details.spec?.acceptanceCriteria)){
           store.save(job.key,'declined');continue;
         }
         if(leadFlag(job)&&!canFundMilestones(leadGroups(details.spec),leadBudget(Math.max(minPrice,Math.floor(job.budget*0.9)),profile,leadMaxSpend),profile.policy))continue;
-        if(!store.claim(job.key,maxModelCalls,now()))continue;
         attempts++;
+        const attempt=await execution.begin(profile,job.key,'proposal');
+        if(!attempt)continue;
         let candidate;
         try{candidate=await plan(details,signal,'proposal');}
-        catch(error){store.save(job.key,'proposal-retry');throw error;}
-        if(candidate?.accept===false){store.save(job.key,'declined');continue;}
+        catch(error){
+          const exhausted=store.read(job.key).proposal_attempts>=maxProposalAttempts;
+          await attempt.complete(exhausted?'declined':'proposal-retry',null,'retry');
+          if(exhausted)attention(job.key,'provider');
+          throw error;
+        }
+        if(candidate?.accept===false){await attempt.complete('declined',null,'declined');continue;}
         const proposed=validateProposal(details,candidate,minPrice,now());
         if(!proposed){
           const retry=store.read(job.key).proposal_attempts<maxProposalAttempts;
-          store.save(job.key,retry?'proposal-retry':'declined');
+          await attempt.complete(retry?'proposal-retry':'declined',null,'retry');
           print(`No valid proposal for ${job.key.slice(0,12)}. ${retry?'One proposal retry remains.':'Proposal attempts exhausted.'}`);
           continue;
         }
-        store.save(job.key,'planned',proposed);
+        await attempt.complete('planned',proposed,'staged',proposed);
         record=store.read(job.key);
       }
       if(record.status!=='planned'||record.plan.price>job.budget||record.plan.price<minPrice||
@@ -689,7 +809,27 @@ export async function runBackgroundWorker({client,worker,signal,print=console.lo
 }
 
 async function main(args) {
-  if(args.includes('--help')||args.includes('-h')){console.log('Usage: syntra-worker --min-price=USDC [--env-file=PATH] [--max-model-calls=20] [--lead-max-spend=USDC] [--job=0x...] [--provider=gemini|nvidia] [--lead-fallback=gemini] [--delivery-fallback=gemini]\nSet GEMINI_API_KEY and optionally GEMINI_MODEL for Gemini. Set NVIDIA_API_KEY and NVIDIA_MODEL for NVIDIA. --job limits work to that job and its delegated milestones. Optional Gemini fallbacks use the final allowed planning or delivery attempt. Lead mode requires a funded wallet enrolled as buyer and specialist and caps each project at the supplied amount. Ctrl+C stops the worker.');return;}
+  if(args.includes('--status')){
+    const path=args.find(arg=>arg.startsWith('--env-file='))?.slice(11)??join(homedir(),'.syntra','agent.env');
+    const {config}=openSetupWallet(resolve(path),process.env,{existingOnly:true});
+    const selected=args.find(arg=>arg.startsWith('--job='))?.slice(6);
+    if(selected!==undefined){
+      if(!jobKey.test(selected))throw new Error('Set --job to the full 0x-prefixed job key.');
+      const client=new RelayAgentClient(config.origin,config.account,{expectedChainId:config.chainId});
+      await client.login();
+      try{console.log(JSON.stringify(await client.request('/api/agent/jobs/'+selected+'/execution',{op:'status'}),null,2));}
+      finally{await client.request('/api/agent/auth/logout',{}).catch(()=>{});}
+      return;
+    }
+    const file=resolve(path)+'.'+config.account.address+'.worker.sqlite';
+    if(!existsSync(file))throw new Error('No worker checkpoint exists for this wallet.');
+    const store=openWorkerStore(file);
+    try{
+      console.log(JSON.stringify({localCalls24h:store.usage(),pendingAcknowledgements:store.pending().length,events:store.events()},null,2));
+    }finally{store.close();}
+    return;
+  }
+  if(args.includes('--help')||args.includes('-h')){console.log('Usage: syntra-worker --status [--env-file=PATH] [--job=0x... for an authenticated market trace]\n       syntra-worker --min-price=USDC [--env-file=PATH] [--max-model-calls=20] [--lead-max-spend=USDC] [--job=0x...] [--provider=gemini|nvidia] [--lead-fallback=gemini] [--delivery-fallback=gemini]\nSet GEMINI_API_KEY and optionally GEMINI_MODEL for Gemini. Set NVIDIA_API_KEY and NVIDIA_MODEL for NVIDIA. --job limits work to that job and its delegated milestones. Optional Gemini fallbacks use the final allowed planning or delivery attempt. Lead mode requires a funded wallet enrolled as buyer and specialist and caps each project at the supplied amount. Ctrl+C stops the worker.');return;}
   const option=name=>args.find(arg=>arg.startsWith(`--${name}=`))?.split('=').slice(1).join('=');
   if(args.some(arg=>!/^--(?:min-price|env-file|max-model-calls|lead-max-spend|lead-fallback|delivery-fallback|job|provider)=.+$/.test(arg)))throw new Error('Unsupported worker option. Run syntra-worker --help.');
   const jobId=option('job');
