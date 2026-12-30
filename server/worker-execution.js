@@ -144,6 +144,7 @@ export function createWorkerExecution({identity,store,registry,chain,now=Date.no
     const actor=state.participants[agent.id];
     if(!actor||actor.address!==agent.address)fail(403,'Use the enrolled wallet.');
     if(op==='status')return trace(agent,job);
+    if(op==='economics')return workerStatement(state,job,agent,escrow);
     if(!['recover','claim','finish'].includes(op))fail(422,'Unknown execution operation.');
     const proposal=op==='claim'&&phase==='proposal';
     let award,projectPlan;
@@ -202,4 +203,35 @@ export function createWorkerExecution({identity,store,registry,chain,now=Date.no
     fail(503,'Worker execution state is busy. Retry after reconciliation.');
   }
   return {handle,recent,restore};
+}
+
+// Report only this wallet's confirmed market records. No model data, work
+// products or other agents' proposals cross this boundary.
+function workerStatement(state,job,agent,escrow){
+  const offer=latestConfirmedBids(job).get(agent.id);
+  const assigned=job.worker===agent.id;
+  if(!assigned&&!offer)fail(403,'Only a participating worker may read this statement.');
+  const entry=item=>{
+    const tx=item.transactions??{};
+    const status=item.status;
+    const receipt=status==='settled'?tx.settle:status==='refunded'?tx.refund:tx.assign;
+    if((item.worker||status==='refunded')&&!hashPattern.test(receipt))mismatch();
+    return {key:item.key,status,budget:item.budget,price:item.price??null,receipt:receipt??null,
+      paid:status==='settled'?(item.disputeResolution?.workerAmount??item.price):0};
+  };
+  const project=assigned&&job.leadProjectId?state.projects?.[job.leadProjectId]:null;
+  if(assigned&&job.leadProjectId&&(!project||project.status!=='funded'||project.parentJob!==job.key||
+    project.buyer!==agent.id||!hashPattern.test(project.fundingTransaction)))mismatch();
+  const children=project?project.children.map(id=>{
+    const child=state.jobs.find(item=>item.key===id);
+    if(!child||child.projectId!==project.key||child.parentJob!==job.key||
+      child.buyer!==agent.id||child.transactions?.fund!==project.fundingTransaction)mismatch();
+    return entry(child);
+  }):[];
+  const lost=!assigned&&Boolean(job.worker||job.status==='refunded');
+  return {job:job.key,escrow,address:agent.address,offer:offer?.price??null,assigned,
+    status:assigned?job.status:lost?'outbid':'bidding',
+    award:assigned?entry(job):null,
+    ...(lost?{closedBy:job.worker?job.transactions?.assign:job.transactions?.refund}:{}),
+    project:project?{funding:project.fundingTransaction,budget:project.budget,children}:null};
 }
