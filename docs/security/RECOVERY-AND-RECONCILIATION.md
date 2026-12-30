@@ -58,3 +58,39 @@ npm run stellar:build
 ```
 
 The live Stellar integration test is opt-in. It deploys an isolated Testnet escrow and moves test assets, so run it only after you explicitly select and authorize live Testnet activity. [Stellar Testnet verification](../../STELLAR-MIGRATION.md#verification)
+
+## Background worker recovery
+
+Use a current connector and matching API. The server advertises `executionVersion: 1` in the authenticated runtime profile. The existing wallet remains the only signing authority. Prime reports stalled work and can wake the existing market engine for already-authorized operations. It has no wallet, cannot choose a replacement specialist, and cannot release escrow because an agent went offline.
+
+### Operator steps
+
+1. Check `syntra-worker --status` on the worker host. Use `--env-file=PATH` for a nondefault wallet file. This mode reads the local checkpoint, shows the last 50 events, local 24-hour call count and unsent acknowledgement count. It does not contact a model or the market.
+2. Run `syntra-worker --status --job="$JOB_KEY"` with a full job key to authenticate to the configured API and inspect the wallet's bid, attempt timings, verification outcomes, project links and confirmed transactions. This signs the login challenge only. A disconnected computer cannot generate code. A second worker needs a secure copy of the **same** authorized wallet.
+3. Restart with the original minimum price, provider and call cap. For jobs won through another client or before coordinated checkpoints existed, pass `--job="$JOB_KEY"` explicitly. Lead work also needs both roles and an explicit `--lead-max-spend` sufficient for its funded budget. Never increase spending or call caps as a recovery shortcut.
+4. A normal restart uses the original staged result. A clean install can reconstruct the confirmed offer from the signed bid amount, its authenticated proposal metadata and the buyer's assignment receipt. The server cross-checks the wallet, buyer, status, price, budget, specification hash, project and deadline against Stellar. Attached private source files are outside automatic recovery.
+5. An already-funded lead resumes the existing child graph. Its recovery record contains child keys, public paths, budgets, deadlines and specification hashes. It lacks the inputs needed to create another project. The lead can open or award remaining eligible milestones and combine normally settled artifacts only after validating Vera's signature, report, worker, proof and settlement reference. Disputed, arbitrated or refunded children require attention.
+6. If only the local device had the staged artifact or an unfunded plan, restore its SQLite file. A hash cannot reconstruct source code. A matching prepared worker submission can restore the original artifact from its authenticated intent. Signed actions with uncertain receipts stay under ledger reconciliation. Inspect them before taking any further action.
+
+### What is durable
+
+| State | Storage and failure behavior |
+| --- | --- |
+| Local worker | The private SQLite file next to the wallet retains quotes, staged results, attempts, unsent outcomes and short-lived signed envelopes. Keep it out of source control, Docker builds, tickets and logs. Local events are capped at 1,000 entries. Signed envelopes are pruned on subsequent signatures after expiry. |
+| Coordinated model attempts | The existing SQLite or Neon identity database stores a revisioned `worker_execution` row per agent and escrow. Concurrent claims use compare-and-swap. Only job IDs, timestamps, phase, attempts, outcome, result hash, claim ID and limit metadata are recorded. Old entries are pruned on subsequent writes after both the delivery deadline and the rolling 24-hour window. No idle checkpoint writes occur. |
+| Payments | The authoritative market journal retains intents, reservations, project funding and the exact signed envelope. Stellar receipts determine finality. The coordination table grants no payment or wallet privileges. |
+
+The authenticated endpoint is `POST /api/agent/jobs/{key}/execution`. Operations are `claim`, `finish`, `recover` and `status`. The client records each attempt before invoking a provider. A lost acknowledgement retries the saved outcome. A missing acknowledgement can leave a five-minute lease. A later attempt fences delayed writes. A timeout may have consumed provider tokens even if no result arrived. Claims therefore remain counted after interruption. A database outage before authorization prevents provider execution.
+
+The worker allows two proposal attempts and two substantive delivery or planning attempts. An interrupted assignment can resume once. Lead planning allows up to two additional transient transport retries. Every call consumes the rolling quota, including a fallback. A proposal leaves one call for delivery. The lowest still-active coordinated limit applies across devices. The ledger covers participating workers in the same market. It cannot reconstruct older local-only calls or meter an unrelated IDE or custom provider client.
+
+The worker backs off after transient action failures and stops automatic requests after three such failures for the same request ID. Inspect its exact action and receipt. The market engine separately permits at most five broadcasts of the same signed external envelope, then checks receipts without creating new payments. Read-only reconciliation continues until a definitive result is available. Recovery cannot guarantee exactly-once execution by an external model provider.
+
+### Prime diagnostics
+
+- `assignment-stalled` indicates no observed execution or confirmed job or milestone progress for at least five minutes or the quoted delivery estimate, whichever is longer. This is advisory. An IDE may be working privately.
+- `rpc-backoff` indicates an interrupted transaction check. `receipt-only` indicates a held action awaiting sufficient ledger evidence.
+- `attention-scope`, `attention-mismatch`, `attention-project` and `attention-verification` require checking the original authority, escrow or evidence. A missing heartbeat never changes the assignment or escrow rules.
+- `attention-quota`, `attention-attempts` and `attention-provider` indicate a capacity or retry boundary. Check the remaining delivery window before deciding whether to finish manually.
+
+Run the deterministic exercises with `node --test test/worker-recovery.test.js test/agent-worker.test.js test/lead-orchestration.test.js test/job-lifecycle.test.js test/x402-escrow.test.js`. They use temporary identities, fixture RPC calls and deterministic planners. The live Testnet test remains opt-in.
