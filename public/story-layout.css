@@ -100,3 +100,4 @@
   .foot:has(.public-ready-card) .cols{display:none}
 }
 @media(prefers-reduced-motion:reduce){.loader img{animation:none}.nav .logo img{transition:none}}
+.hero__side .judge-entry{display:block;width:max-content;max-width:100%;padding:12px 0;font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:4px}

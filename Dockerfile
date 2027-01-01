@@ -13,7 +13,8 @@ COPY public ./public
 COPY scripts ./scripts
 COPY src ./src
 COPY server/env.js server/github-issue-binding.js ./server/
-COPY index.html console.html vite.config.js ./
+COPY index.html console.html judge.html vite.config.js ./
+COPY docs/evidence/x402-testnet-funding.json docs/evidence/aka-autonomous-testnet-job.json docs/evidence/trust-v2-testnet-2026-12-28.json ./docs/evidence/
 RUN npm run build
 
 FROM node:22-bookworm-slim AS worker-deps

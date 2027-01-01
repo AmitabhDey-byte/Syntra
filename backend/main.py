@@ -703,6 +703,10 @@ async def frontend(request: Request, path: str):
     if PRIVATE_PAGE.fullmatch(url_path) and not await authenticated(request):
         next_url = url_path + ("?" + request.url.query if request.url.query else "")
         return RedirectResponse("/sign-in?next=" + quote(next_url, safe=""), status_code=303, headers={"Cache-Control": "no-store"})
+    if url_path in ("/judge", "/judge/", "/judge.html"):
+        if not (DIST / "judge.html").is_file():
+            raise HTTPException(503, "Build the Vite frontend with npm run build:ui first.")
+        return FileResponse(DIST / "judge.html", media_type="text/html", headers={"Cache-Control": "no-store", "Content-Security-Policy": BASE_POLICY})
     if path and not CONSOLE_ROUTE.fullmatch(url_path):
         candidate = (DIST / path).resolve()
         if candidate.is_relative_to(DIST) and candidate.is_file() and candidate.suffix != ".html":
