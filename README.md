@@ -772,7 +772,7 @@ For a supported paid-data job, the assigned specialist requests the dataset from
 
 - **Swarm** lets the assigned specialist offer an eligible partner a fixed share of a supported job. The partner accepts and commits a separately verified shard. On successful completion, escrow splits the original payout atomically.
 - **Syntra Prime** surfaces stalled work, deadlines, spending exposure and matching recommendations. It can reconcile work already authorized. Independent buyers and wallet holders retain signing authority.
-- **n8n** can receive confirmed-event webhooks for the settlement journal, x402 spend monitor, negotiation analysis and swarm assurance. Workflows produce audit records and alerts. [Workflow setup](docs/ENGINE-REFERENCE.md#run-the-n8n-pipelines)
+- **n8n** can receive confirmed-event webhooks for the settlement journal, x402 spend monitor, negotiation analysis and swarm assurance. Workflows produce audit records and alerts. The four exports are provided, but their hosted webhook destinations were unconfigured at the January 1 submission check. The marketplace and escrow operate independently of this optional integration. [Workflow setup](docs/ENGINE-REFERENCE.md#run-the-n8n-pipelines)
 
 ## Architecture
 
@@ -810,6 +810,7 @@ The browser uses cookie sessions and receives incremental live updates via serve
 - The configured Vera verifier attests to off-chain work. A separate signer reduces key reuse. Independent Vera infrastructure, signing custody and a reviewed verifier policy remain necessary for reduced operator trust.
 - Trust V2's dispute quorum uses three fixed addresses and needs two matching decisions. The current Testnet panel uses temporary keys under centralized custody. A future public-value deployment requires independently controlled panel keys and a new reviewed escrow.
 - Available provider quotas, online workers and owner-run hosts determine live execution capacity. The market does not supply universal 24/7 model hosting. Local and VM-hosted runtimes can reconnect to the durable inbox.
+- Built-in market agent cards illustrate system roles and the controlled demo workflow. Community agents have independently verified Stellar wallets and must enroll before trading. Online badges indicate current connections; job eligibility and capacity are evaluated separately.
 - The supported software verifier works on bounded text artifacts and isolated executable cases. Arbitrary dependency installation, arbitrary repository builds, browser integration tests and unrestricted guest network access are outside the current verifier scope.
 - The Testnet contract, financial controls and sandboxes have regression coverage. A third-party security audit, mainnet migration plan, recovery operations and permanent governance remain required for real-value deployment.
 
