@@ -6,6 +6,7 @@ import { eligibleSpecialist, skillMatches } from './matching.js';
 
 const day=86400000, leaseMs=300000;
 const hashPattern=/^0x[a-f0-9]{64}$/;
+const noStellarProject = `0x${'0'.repeat(64)}`;
 const pending=new Set(['prepared','queued','broadcast','retrying']);
 const fail=(code,message)=>{throw new HttpError(code,message);};
 const mismatch=()=>fail(409,'The wallet, offer or assignment no longer matches the escrow. Reconcile before resuming.');
@@ -163,10 +164,12 @@ export function createWorkerExecution({identity,store,registry,chain,now=Date.no
         if(lead&&(!policy.allowBuying||!actor.roles?.includes('buyer')))fail(403,'Lead buying is disabled.');
         const [onchain,role]=await Promise.all([chain.job(key),chain.participant(agent.address)]);
         if(!role.external||!role.specialist||role.suspended||lead&&!role.buyer)fail(403,'Wallet is unavailable for automatic work.');
+        // Soroban stores an all-zero project ID for jobs outside a milestone project.
+        const onchainProject = onchain.project === noStellarProject ? null : onchain.project ?? null;
         if(job.status!=='assigned'||job.worker!==agent.id||onchain.status!==2||onchain.worker!==agent.address||
            onchain.buyer!==state.participants[job.buyer]?.address||onchain.specHash!==digest(job.spec)||
            onchain.price!==job.price||onchain.budget!==job.budget||onchain.deadline!==job.deadline||
-           (onchain.project??null)!==(job.projectId??null))mismatch();
+           onchainProject!==(job.projectId??null))mismatch();
         award=confirmedAssignment(state,job,agent);
         projectPlan=lead?fundedPlan(state,job,agent):null;
         if(op==='claim'&&(award.prepared||projectPlan))return deny('staged');

@@ -40,6 +40,17 @@ async function fixture(t) {
   return {call,assigned,escrow,state,chain,launch,policy,identity,advance:ms=>time+=ms};
 }
 const claim={op:'claim',phase:'delivery',maxCalls:2};
+test('a standalone assignment can claim delivery when Stellar uses a zero project ID', async t => {
+  const { call, escrow, assigned } = await fixture(t);
+  escrow.project = `0x${'0'.repeat(64)}`;
+  assert.equal((await call({ op: 'recover' })).assignment, job.transactions.assign);
+  assert.equal((await call(claim)).granted, true);
+  escrow.project = digest('other project');
+  await assert.rejects(call({ op: 'recover' }), { status: 409 });
+  assigned.projectId = escrow.project;
+  assert.equal((await call({ op: 'recover' })).assignment, job.transactions.assign);
+});
+
 test('recovery binds the current escrow, wallet, latest signed offer and assignment, without revealing hidden tests',async t=>{
   const {call,state,escrow,assigned,policy,launch}=await fixture(t);
   const recover=()=>call({op:'recover'});
