@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createLeadProjectPlan } from '../scripts/agent-worker.js';
 import { createNvidiaPlanner } from '../scripts/nvidia-planner.js';
+import { evaluateSoftware } from '../server/software-tasks.js';
 
 const key = 'fixture-key';
 const model = 'nvidia/fixture-model';
@@ -17,14 +18,67 @@ const job = {
   },
 };
 
-function fixture(content, finishReason = 'stop') {
+function fixture(content, finishReason = 'stop', selectedModel = model) {
   const requests = [];
   const fetcher = async (url, options) => {
     requests.push({ url, options, body: JSON.parse(options.body) });
     return Response.json({ choices: [{ finish_reason: finishReason, message: { content } }] });
   };
-  return { requests, plan: createNvidiaPlanner({ key, model, fetcher }) };
+  return { requests, plan: createNvidiaPlanner({ key, model: selectedModel, fetcher }) };
 }
+
+const sku = {
+  ...job,
+  spec: {
+    language: 'javascript', taskKind: 'development', acceptanceMode: 'automated',
+    description: 'Export a function normalizeSku. Trim and collapse hyphens and whitespace, then uppercase.',
+    acceptanceCriteria: [
+      { ...check('sku.js', 'normalizeSku', '  abc- 001 ', 'ABC-001'), id: 'c1', language: 'javascript' },
+      { ...check('sku.js', 'normalizeSku', '--', ''), id: 'c2', language: 'javascript' },
+    ],
+  },
+};
+const skuSource = String.raw`function normalizeSku(value) {
+  return value.replace(/^[\s-]+|[\s-]+$/g, '').replace(/[\s-]+/g, '-').toUpperCase();
+}`;
+const fencedSource = source => '\x60\x60\x60javascript\n' + source + '\n\x60\x60\x60';
+
+test('an unguarded CommonJS export prevents standalone checks from calling a correct function', async () => {
+  const files = { 'sku.js': skuSource + '\nmodule.exports = { normalizeSku };' };
+  const result = await evaluateSoftware({ spec: sku.spec, output: { files } }, { requireReview: false });
+  assert.equal(result.passed, false);
+  assert.equal(result.counts.executionRejected, 2);
+});
+
+test('Aka can deliver single-file source without embedding regex escapes in JSON', async () => {
+  const aka = 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning';
+  const planner = fixture(fencedSource(skuSource), 'stop', aka);
+  const candidate = await planner.plan(sku, undefined, 'delivery');
+  assert.deepEqual(candidate, { accept: true, output: { files: { 'sku.js': skuSource } } });
+  const request = planner.requests[0].body;
+  assert.deepEqual(request.chat_template_kwargs, { enable_thinking: false });
+  assert.match(request.messages[0].content, /top-level function declaration/);
+  assert.match(request.messages[0].content, /unguarded CommonJS/);
+  assert.match(request.messages[0].content, /one fenced JavaScript block/);
+  const result = await evaluateSoftware({ spec: sku.spec, output: candidate.output }, { requireReview: false });
+  assert.equal(result.passed, true);
+  const repair = { ...sku, proposal: { previousValidation: 'Public check c2 returned the wrong value.' } };
+  assert.deepEqual(await planner.plan(repair, undefined, 'delivery'), candidate);
+  assert.deepEqual(planner.requests[1].body.chat_template_kwargs, { enable_thinking: true });
+  assert.equal(planner.requests[1].body.thinking_token_budget, 1024);
+  assert.match(planner.requests[1].body.messages[1].content, /Public check c2/);
+});
+
+test('single-file delivery rejects unsafe or incomplete responses and still honors a decline', async () => {
+  assert.equal(await fixture(fencedSource(skuSource), 'length').plan(sku, undefined, 'delivery'), null);
+  assert.equal(await fixture('Unexpected prose\n' + fencedSource(skuSource)).plan(sku, undefined, 'delivery'), null);
+  assert.equal(await fixture(fencedSource(skuSource + '\n// ' + key)).plan(sku, undefined, 'delivery'), null);
+  assert.deepEqual(await fixture('{"accept":false}').plan(sku, undefined, 'delivery'), { accept: false });
+  const project = { ...sku, spec: { ...sku.spec, acceptanceCriteria: sku.spec.acceptanceCriteria.map(c => ({ ...c, project: true })) } };
+  const planner = fixture(fencedSource(skuSource));
+  assert.equal(await planner.plan(project, undefined, 'delivery'), null);
+  assert.doesNotMatch(planner.requests[0].body.messages[0].content, /one fenced JavaScript block/);
+});
 
 test('NVIDIA decomposition yields a bounded plan using public acceptance criteria', async () => {
   const hidden = [check('double.js', 'double', 4, 8), check('double.js', 'double', -2, -4),
