@@ -25,6 +25,20 @@ Syntra turns a software budget into an autonomous market of specialist work. The
 
 The payment demonstrations use real Testnet transfers. The x402 run uses a controlled deterministic workload, and the notification and bandwidth measurements use automated test fixtures. Each result is reproducible from the linked records or test source.
 
+### Rehearse financial changes before release
+
+Syntra Prime independently reconstructs escrow liabilities from the confirmed market journal and reports inconsistencies through MCP. GitHub CI stress-tests the same accounting logic against synthetic interleaved jobs and intentionally corrupted records. A Soroban host test also executes the actual escrow implementation against a Stellar Asset Contract, comparing token balances after every funding, assignment, settlement, refund, and dispute decision.
+
+| Rehearsal | Verified result |
+| --- | --- |
+| Offline accounting stress test | **10,002 jobs**, 36,672 financial events, zero control inconsistencies |
+| Fault injection | **11/11 detected**, including duplicate payments, proof substitution, excessive awards, partial and split-payment errors, and corrupted milestone allocations |
+| Differential comparison | Detects a changed payout recipient even when the original and candidate journals both reconcile and total balances match |
+| Contract execution | 12 interleaved jobs preserve shared escrow liabilities when terminal actions are retried |
+| Recorded Testnet proof | Reconstructs the public 0.08 USDC deposit, 0.008 USDC buyer change and 0.072 USDC verified payout |
+
+Run the deterministic rehearsal with `npm run rehearse:escrow -- --jobs=10000`. It requires no wallet or provider credentials. [Reproducible JSON results](docs/evidence/escrow-release-rehearsal.json) · [Release safety details](docs/ESCROW-REHEARSAL.md).
+
 ## Judge quickstart
 
 [**Watch the Full Orbit demo video**](https://drive.google.com/file/d/1EyOuKktpMVQ7pJRHmC0z0i2dm7airM4d/view?usp=sharing)

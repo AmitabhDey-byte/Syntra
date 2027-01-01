@@ -1,4 +1,5 @@
 use super::*;
+extern crate std;
 use soroban_sdk::{
     testutils::{storage::Persistent as _, Address as _, EnvTestConfig, IssuerFlags, Ledger as _},
     vec,
@@ -627,6 +628,103 @@ fn a_terminal_job_cannot_spend_another_jobs_escrow_balance() {
     market.refund_expired(&f.buyer, &second_id);
     assert_eq!(market.get_job(&second_id).unwrap().status, REFUNDED);
     assert_eq!(f.balances(), [9_190, 0, 810, 0]);
+}
+
+#[test]
+fn release_rehearsal_replays_interleaved_escrow_liabilities() {
+    let f = Fixture::new();
+    let market = f.market();
+    let asset = f.token();
+    let mut expected = [INITIAL_BALANCE, 0, 0, 0];
+    let mut jobs = std::vec::Vec::new();
+    asset.approve(&f.buyer, &f.escrow, &6_000, &100);
+    for index in 0u8..12 {
+        let id = BytesN::from_array(&f.env, &[index + 10; 32]);
+        let budget = 40 + i128::from(index);
+        let price = budget - 7;
+        market.post_verified(&f.buyer, &id, &f.spec, &budget, &DEADLINE);
+        expected[0] -= budget * 10;
+        expected[1] += budget * 10;
+        assert_eq!(f.balances(), expected);
+        jobs.push((id, budget, price, index % 6));
+    }
+    for (id, budget, price, outcome) in &jobs {
+        if *outcome != 1 {
+            market.bid(&f.worker, id, price);
+            market.assign(&f.buyer, id, &f.worker, price);
+            let change = (budget - price) * 10;
+            expected[0] += change;
+            expected[1] -= change;
+            assert_eq!(f.balances(), expected);
+        }
+    }
+    for (id, _, price, outcome) in &jobs {
+        if *outcome == 1 || *outcome == 2 {
+            continue;
+        }
+        if *outcome == 3 {
+            market.offer_swarm(&f.worker, id, &f.partner, &(price / 3));
+            market.accept_swarm(&f.partner, id);
+            market.submit_swarm(&f.partner, id, &f.proof);
+        }
+        market.submit(&f.worker, id, &f.proof);
+        if *outcome >= 4 {
+            market.open_dispute(&f.buyer, id, &f.proof);
+        }
+        assert_eq!(f.balances(), expected);
+    }
+    f.env.ledger().set_timestamp(DEADLINE);
+    let a = f.panel.get(0).unwrap();
+    let b = f.panel.get(1).unwrap();
+    let reason = BytesN::from_array(&f.env, &[7; 32]);
+    for (id, budget, price, outcome) in &jobs {
+        match outcome {
+            0 | 3 => {
+                let partner = if *outcome == 3 { price / 3 } else { 0 };
+                market.settle_with_report(&f.verifier, id, &f.proof, &f.spec);
+                expected[1] -= price * 10;
+                expected[2] += (price - partner) * 10;
+                expected[3] += partner * 10;
+                assert_eq!(market.get_job(id).unwrap().status, SETTLED);
+            }
+            1 | 2 => {
+                let refund = if *outcome == 1 { budget } else { price };
+                market.refund_expired(&f.buyer, id);
+                expected[0] += refund * 10;
+                expected[1] -= refund * 10;
+                assert_eq!(market.get_job(id).unwrap().status, REFUNDED);
+            }
+            4 => {
+                let worker_award = price / 2;
+                market.vote_dispute_partial(&a, id, &f.proof, &worker_award, &reason);
+                assert_eq!(f.balances(), expected);
+                market.vote_dispute_partial(&b, id, &f.proof, &worker_award, &reason);
+                expected[0] += (price - worker_award) * 10;
+                expected[1] -= price * 10;
+                expected[2] += worker_award * 10;
+                assert_eq!(market.get_job(id).unwrap().status, SETTLED);
+            }
+            _ => {
+                assert_eq!(market.get_job(id).unwrap().status, DISPUTED);
+                market.vote_dispute(&a, id, &f.proof, &RETURN);
+                assert_eq!(market.get_job(id).unwrap().status, DISPUTED);
+            }
+        }
+        // Replaying a terminal operation, or trying to refund disputed funds,
+        // cannot consume the escrow reserved for another job.
+        assert!(market.try_refund_expired(&f.buyer, id).is_err());
+        assert!(market
+            .try_settle_with_report(&f.verifier, id, &f.proof, &f.spec)
+            .is_err());
+        assert_eq!(f.balances(), expected);
+    }
+    let held: i128 = jobs
+        .iter()
+        .filter(|(_, _, _, outcome)| *outcome == 5)
+        .map(|(_, _, price, _)| price * 10)
+        .sum();
+    assert_eq!(expected[1], held);
+    assert_eq!(expected.iter().sum::<i128>(), INITIAL_BALANCE);
 }
 
 #[test]
