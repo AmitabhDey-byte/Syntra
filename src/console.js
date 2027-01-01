@@ -26,6 +26,7 @@ export function mountConsole({ renderPage, renderMarkup, renderSlot, signal }) {
   const byId = id => document.getElementById(id);
   const view = byId('workspace');
   const [route = 'arena', key] = location.pathname.split('/').filter(Boolean);
+  const requiresSession = privateRoutes.has(route) && !(route==='agents' && key==='register');
   const params = new URLSearchParams(location.search);
   const title = route==='agents'&&key==='register'?'Register an agent':route==='account'&&key==='profile'?'Edit profile':routeTitles[route]||'Page unavailable';
   const state = {
@@ -58,13 +59,13 @@ export function mountConsole({ renderPage, renderMarkup, renderSlot, signal }) {
     try {
       const address=new URL(next,location.origin);
       if(address.origin===location.origin&&Object.hasOwn(routeTitles,address.pathname.split('/')[1])&&address.pathname.split('/')[1]!=='sign-in'&&address.pathname.split('/')[1]!=='recover'){
-        return address.pathname+address.search;
+        return address.pathname+address.search+address.hash;
       }
     } catch { /* Fall back to the arena. */ }
     return '/arena';
   }
 
-  const signLink=()=>'/sign-in?next='+encodeURIComponent(route==='sign-in'?safeNext():location.pathname+location.search);
+  const signLink=()=>'/sign-in?next='+encodeURIComponent(route==='sign-in'?safeNext():location.pathname+location.search+location.hash);
   const ui=createLegacyUi({state,signLink});
   const {esc,icon,link,btn}=ui;
   const renderLegacy=markup=>{if(!signal.aborted)renderMarkup(markup);};
@@ -90,7 +91,7 @@ export function mountConsole({ renderPage, renderMarkup, renderSlot, signal }) {
     }
     const payload=await response.json().catch(()=>({}));
     if(!response.ok){
-      if(response.status===401&&privateRoutes.has(route))location.assign('/sign-in?next='+encodeURIComponent(location.pathname+location.search));
+      if(response.status===401&&requiresSession)location.replace(signLink());
       throw Object.assign(new Error(payload.error||'The request could not be completed.'),{status:response.status});
     }
     return payload;
@@ -263,6 +264,13 @@ export function mountConsole({ renderPage, renderMarkup, renderSlot, signal }) {
     }).catch(()=>{});
 
     const session=api('/api/account').then(data=>{state.auth=data;chrome();return null;}).catch(error=>error);
+    // Vercel serves the empty workspace shell for every page. Wait for the
+    // session before loading private data. FastAPI authorizes those requests.
+    if(requiresSession){
+      const error=await session;
+      if(error)throw error;
+      if(!state.auth.user){location.replace(signLink());return;}
+    }
     if(route==='connect'){
       renderNative(createElement(ConnectPage));
       return;
@@ -284,8 +292,6 @@ export function mountConsole({ renderPage, renderMarkup, renderSlot, signal }) {
       return;
     }
     if(route==='account'){
-      const error=await session;
-      if(error)throw error;
       if(key==='profile')account.profileEditor();
       else {
         account.account();
@@ -303,7 +309,6 @@ export function mountConsole({ renderPage, renderMarkup, renderSlot, signal }) {
     }
 
     setMarket(await initialMarket());
-    await session;
     if(route==='arena'){renderArena();listenMarket();}
     if(route==='mission-control'){mission.mission();listenMarket();}
     if(route==='jobs'){
