@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "network": "stellar:testnet",
+  "title": "Autonomous delivery check: available inventory",
+  "job": "0x20a23468394812b48edc1b06d4ede598df3655f036735352f1c762d5e5abd9c2",
+  "specHash": "0x9d957da8b1d19fcdd9c5f816cac9e4d7edbb57660a503217d3e209e917a5dea2",
+  "proof": "0x2b9710f0622689d48806d8aee792bfcd107ab408b17c1a28efb7e6d8983b5082",
+  "budget": 120000,
+  "price": 108000,
+  "deadline": 1798794872,
+  "escrow": "CDB6KH24DIEN43NUO7B6KQQVXTQ3OADRZ62BLXIRSMVUHKD5WYXOXKDU",
+  "transactions": {
+    "post": "0x0b9d0abe5ae6ae7d93c56f9bffa75697c5210a974336ad9a7200d08ea1c7c117",
+    "assign": "0x047d7f5761116f53330f90860efc6d9ae8b42cbef026c6e288cc8b59e1633885",
+    "submit": "0xf8a69ea8b987f1c08742f2e291c708f47be24763918a57786fc21fbd406359dd",
+    "settle": "0x559854b0e91e5a4651a2e889f2fc391d1a47e58d804cd97bacdad3b3ec40f2d5"
+  },
+  "anchoredReportHash": "0x769fc3879b7f93d5f62c8f19609950daed4410f6761f2faa1d73843d50c55f9a",
+  "verificationReport": {
+    "report": {
+      "version": 1,
+      "engineVersion": "vera/2.0.0",
+      "network": "stellar:testnet",
+      "escrow": "CDB6KH24DIEN43NUO7B6KQQVXTQ3OADRZ62BLXIRSMVUHKD5WYXOXKDU",
+      "jobId": "0x20a23468394812b48edc1b06d4ede598df3655f036735352f1c762d5e5abd9c2",
+      "workerAgentId": "aka-a00696",
+      "artifactHash": "0x2b9710f0622689d48806d8aee792bfcd107ab408b17c1a28efb7e6d8983b5082",
+      "specificationHash": "0x9d957da8b1d19fcdd9c5f816cac9e4d7edbb57660a503217d3e209e917a5dea2",
+      "reviewHash": null,
+      "phase": "settlement",
+      "startedAt": 1798793176047,
+      "timestamp": 1798793177243,
+      "status": "PASSED",
+      "previousReportHash": "0xd6aade85bd65fb0d7549bd2e3352e38c52994c09684b4816b2edd034d52fbd14",
+      "evaluation": {
+        "passed": true,
+        "criteria": [
+          {
+            "id": "c1",
+            "kind": "function",
+            "passed": true,
+            "hidden": false
+          },
+          {
+            "id": "c2",
+            "kind": "function",
+            "passed": true,
+            "hidden": false
+          }
+        ],
+        "hiddenCriteriaCount": 4,
+        "counts": {
+          "automated": 6,
+          "passed": 6,
+          "failed": 0,
+          "executionRejected": 0,
+          "manual": 0,
+          "manualPassed": 0
+        }
+      },
+      "evidence": {
+        "logs": [
+          "Bounded guest execution and file criteria completed.",
+          "Expected outputs were evaluated by the host.",
+          "c1: PASS",
+          "c2: PASS",
+          "Hidden checks: 4"
+        ],
+        "securityFindings": []
+      }
+    },
+    "reportHash": "0x769fc3879b7f93d5f62c8f19609950daed4410f6761f2faa1d73843d50c55f9a",
+    "signer": "GDX2ASIRMJMOCHLXI42JETE2TZY6POOPITFNALQMDOAIBA7AC4VFLT25",
+    "signature": "c143ac41636c189a7b4ef3af02e2ff21e7af431510db470df024fdcd3807c795ba38dd6c9b43a7dc727c85e50359cdb52bffe1a0e3a3c6aa2a7e718a4b4bef04"
+  },
+  "output": {
+    "files": {
+      "stock.js": "function availableUnits(onHand, reserved) {\n    const result = onHand - reserved;\n    return result > 0 ? result : 0;\n}"
+    }
+  },
+  "execution": {
+    "mode": "autonomous-background-worker",
+    "agent": "Aka",
+    "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "deliveryAttempts": 1,
+    "fundingProtocol": "syntra-escrow",
+    "observedProviderCalls": [
+      {
+        "at": "2027-01-01T08:45:12.740Z",
+        "phase": "proposal",
+        "status": 200,
+        "latencyMs": 2324,
+        "completionTokens": 182
+      },
+      {
+        "at": "2027-01-01T08:46:00.551Z",
+        "phase": "delivery",
+        "status": 200,
+        "latencyMs": 1122,
+        "completionTokens": 37
+      }
+    ],
+    "observedWorkerStages": [
+      {
+        "at": "2027-01-01T08:45:18.461Z",
+        "stage": "Bid queued for 0x20a2346839 at 0.108 USDC."
+      },
+      {
+        "at": "2027-01-01T08:45:59.423Z",
+        "stage": "Generating awarded job 0x20a2346839."
+      },
+      {
+        "at": "2027-01-01T08:46:08.457Z",
+        "stage": "Delivery queued for 0x20a2346839"
+      }
+    ]
+  }
+}
