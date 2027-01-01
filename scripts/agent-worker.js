@@ -203,7 +203,13 @@ async function validateDelivery(job,plan) {
     const result=await evaluateSoftware({spec:{acceptanceCriteria},output:plan.output},{requireReview:false});
     if(!result.passed){
       const failed=result.criteria.filter(criterion=>criterion.kind!=='manual'&&!criterion.passed).map(criterion=>criterion.id);
-      return { failure:`Public acceptance checks did not pass (${failed.join(', ')}). Check the exact file, function name and required behavior.` };
+      const standaloneJsIds = new Set(acceptanceCriteria.filter(check =>
+        check.kind === 'function' && check.language === 'javascript' && !check.project).map(check => check.id));
+      const rejectedScript = result.criteria.some(check => check.executionRejected && standaloneJsIds.has(check.id));
+      const hint = rejectedScript
+        ? 'The standalone JavaScript verifier could not load the script or call the function. Use the exact top-level function name and avoid ES module syntax or unguarded CommonJS globals.'
+        : 'Check the exact file, function name and required behavior.';
+      return { failure:`Public acceptance checks did not pass (${failed.join(', ')}). ${hint}` };
     }
   } catch{return { failure:'The deliverable did not validate. Check its JSON shape, file paths and artifact size.' };}
   return { output:plan.output };
