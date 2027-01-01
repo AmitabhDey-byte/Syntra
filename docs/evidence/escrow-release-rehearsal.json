@@ -1,0 +1,151 @@
+{
+  "passed": true,
+  "mode": "offline journal replay",
+  "synthetic": {
+    "standaloneJobs": 10000,
+    "status": "passed",
+    "eventCount": 36672,
+    "jobCount": 10002,
+    "projectCount": 1,
+    "incidentCount": 0,
+    "incidents": [],
+    "amounts": {
+      "funded": "106274852",
+      "buyerChange": "810301",
+      "workerPaid": "43881719",
+      "buyerRefunded": "44045006",
+      "held": "17537826",
+      "checkpointHeld": "17537826"
+    },
+    "controlsMatch": true
+  },
+  "recordedTestnetManifest": {
+    "job": "0x5ad8b77e2c7202a491ce3d15ce9a88bc434d90e6449bef45979771070b8e8c3a",
+    "payoutTransaction": "0x195bbf21ca7be36f867776db90add3a5bbf2108f96ce0551ca353fc40dda072d",
+    "status": "passed",
+    "eventCount": 4,
+    "jobCount": 1,
+    "projectCount": 0,
+    "incidentCount": 0,
+    "incidents": [],
+    "amounts": {
+      "funded": "80000",
+      "buyerChange": "8000",
+      "workerPaid": "72000",
+      "buyerRefunded": "0",
+      "held": "0",
+      "checkpointHeld": "0"
+    },
+    "matches": true
+  },
+  "faults": {
+    "missingDeposit": {
+      "detected": true,
+      "incidentCount": 4,
+      "categories": [
+        "escrow-replay-transition",
+        "escrow-replay-job-mismatch"
+      ]
+    },
+    "excessiveAward": {
+      "detected": true,
+      "incidentCount": 5,
+      "categories": [
+        "escrow-replay-transition",
+        "escrow-replay-job-mismatch",
+        "escrow-replay-balance"
+      ]
+    },
+    "duplicatePayout": {
+      "detected": true,
+      "incidentCount": 1,
+      "categories": [
+        "escrow-replay-duplicate-receipt"
+      ]
+    },
+    "overRefund": {
+      "detected": true,
+      "incidentCount": 3,
+      "categories": [
+        "escrow-replay-transition",
+        "escrow-replay-job-mismatch",
+        "escrow-replay-balance"
+      ]
+    },
+    "proofSubstitution": {
+      "detected": true,
+      "incidentCount": 3,
+      "categories": [
+        "escrow-replay-transition",
+        "escrow-replay-job-mismatch",
+        "escrow-replay-balance"
+      ]
+    },
+    "wrongSplitRecipient": {
+      "detected": true,
+      "incidentCount": 3,
+      "categories": [
+        "escrow-replay-transition",
+        "escrow-replay-job-mismatch",
+        "escrow-replay-balance"
+      ]
+    },
+    "splitShortfall": {
+      "detected": true,
+      "incidentCount": 3,
+      "categories": [
+        "escrow-replay-transition",
+        "escrow-replay-job-mismatch",
+        "escrow-replay-balance"
+      ]
+    },
+    "partialAwardShortfall": {
+      "detected": true,
+      "incidentCount": 3,
+      "categories": [
+        "escrow-replay-transition",
+        "escrow-replay-job-mismatch",
+        "escrow-replay-balance"
+      ]
+    },
+    "changedMilestoneAllocation": {
+      "detected": true,
+      "incidentCount": 7,
+      "categories": [
+        "escrow-replay-transition",
+        "escrow-replay-job-mismatch",
+        "escrow-replay-project-mismatch",
+        "escrow-replay-balance"
+      ]
+    },
+    "checkpointDrift": {
+      "detected": true,
+      "incidentCount": 2,
+      "categories": [
+        "escrow-replay-job-mismatch",
+        "escrow-replay-balance"
+      ]
+    },
+    "prematureRefund": {
+      "detected": true,
+      "incidentCount": 3,
+      "categories": [
+        "escrow-replay-transition",
+        "escrow-replay-job-mismatch",
+        "escrow-replay-balance"
+      ]
+    }
+  },
+  "differential": {
+    "identicalControlPassed": true,
+    "coherentRecipientChangeDetected": true,
+    "changes": [
+      {
+        "job": "0xfae8ac6287d22680f2239a571db8538b6068d421a4cdfb3ee3c72ef3afd72644",
+        "fields": [
+          "worker"
+        ]
+      }
+    ]
+  }
+}
