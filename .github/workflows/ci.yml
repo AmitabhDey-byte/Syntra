@@ -27,6 +27,8 @@ jobs:
       - run: npm run build:ui
       - run: npm test
       - run: npm run check:workflows
+      - name: Rehearse escrow journal and inject financial regressions
+        run: npm run rehearse:escrow -- --jobs=10000
 
   python:
     name: Python agent notification tests

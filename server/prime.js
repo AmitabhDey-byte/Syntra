@@ -1,11 +1,13 @@
 import { acceptsBids } from './job-lifecycle.js';
 import { reviewExpired } from './review-policy.js';
+import { replayEscrowJournal } from './escrow-replay.js';
 
 /** Syntra Prime is a supervisor. It observes the market and resumes authorized
  * engine work, but has no wallet or authority to select winners or release funds. */
 export function createRelayPrime(market, engine, store, services, config, payments, execution) {
   let timer, running, reconciliation;
   let evidenceCheck, lastEvidenceCheck = 0, evidenceIncidents = [];
+  let financialReplay;
   // Monitoring reports are regenerated after a restart. Persisting a new
   // timestamp would rewrite the entire authoritative Neon market journal.
   let latestReport;
@@ -17,6 +19,15 @@ export function createRelayPrime(market, engine, store, services, config, paymen
     const ranker=market.rankings();
     const incidents=[];
     const recommendations=[];
+    if (store.state.protocol === 1 && financialReplay?.revision !== store.state.seq) {
+      try {
+        financialReplay = { ...replayEscrowJournal(store.state), revision: store.state.seq, checkedAt: new Date(now).toISOString() };
+      } catch {
+        financialReplay = { status: 'unavailable', revision: store.state.seq, checkedAt: new Date(now).toISOString(), incidentCount: 1,
+          incidents: [{ level: 'warning', kind: 'escrow-replay-unavailable', message: 'The confirmed financial journal could not be replayed.' }] };
+      }
+    }
+    incidents.push(...(financialReplay?.incidents ?? []));
     if(!evidenceCheck&&now-lastEvidenceCheck>=60000){
       lastEvidenceCheck=now;
       evidenceCheck=market.inspectFinancialEvidence().then(issues=>{evidenceIncidents=issues;})
@@ -86,6 +97,7 @@ export function createRelayPrime(market, engine, store, services, config, paymen
     const report={id:'relay-prime',name:'Syntra Prime',role:'Orchestrator / supervisor',revision:store.state.seq,checkedAt:new Date(now).toISOString(),
       status:incidents.length?'attention':'healthy',engine:{...health,payments:paymentBudget},market:{active:active.length,settled:snapshot.stats.settled,swarms:snapshot.stats.swarms,network:snapshot.network.name},
       incidents:incidents.slice(0,50),recommendations:recommendations.slice(0,50),workers:workers.slice(0,50),
+      ...(financialReplay ? { financialReplay } : {}),
       recovery:recovery?'Authorized action reconciliation requested.':'Monitoring normally.',
       permissions:['observe','recommend','reconcile-authorized-actions']};
     latestReport=report;
