@@ -12,8 +12,24 @@
   <link rel="stylesheet" href="/workspace-agents.css">
   <link rel="stylesheet" href="/workspace-account.css">
   <link rel="stylesheet" href="/workspace-connect.css">
+  <script defer src="/workspace-startup.js"></script>
   <script type="module" src="/src/react-app.jsx"></script>
   <title>Syntra</title>
 </head>
-<body class="console-body"><div id="workspace-root"><div class="page-wait" role="status">Opening Syntra…</div></div></body>
+<body class="console-body">
+  <div id="workspace-root">
+    <div id="workspace-starting" class="page-wait" role="status">Opening Syntra…</div>
+    <template id="workspace-start-failed">
+      <section class="status-panel" role="alert">
+        <div class="status-panel-content">
+          <h1>Syntra didn’t open</h1>
+          <p>Reload the page to try again.</p>
+          <a class="ui-button primary" href="">Reload page</a>
+          <a class="ui-button" href="/">Back to home</a>
+        </div>
+      </section>
+    </template>
+    <noscript><p class="page-wait">Enable JavaScript to open the Syntra workspace.</p></noscript>
+  </div>
+</body>
 </html>

@@ -4,6 +4,18 @@
   "installCommand": "npm ci",
   "buildCommand": "npm run build:ui",
   "outputDirectory": "dist",
+  "headers": [
+    {
+      "source": "/:workspace(arena|mission-control|jobs|agents|ledger|account|connect|rules|sign-in|recover|integrations|people|privacy|contact|console[.]html)/:path*",
+      "headers": [
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; img-src 'self' data: https://images.higgs.ai https://d8j0ntlcm91z4.cloudfront.net; font-src 'self' data: https://db.onlinewebfonts.com https://fonts.gstatic.com; media-src 'self' data: https://d8j0ntlcm91z4.cloudfront.net; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; style-src 'self' 'unsafe-inline' https://db.onlinewebfonts.com https://fonts.googleapis.com; script-src 'self'" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" }
+      ]
+    }
+  ],
   "redirects": [
     { "source": "/connector.tgz", "destination": "https://github.com/AmitabhDey-byte/Syntra/releases/download/connector-v1.6.4/syntra-connector.tgz", "permanent": false },
     { "source": "/legacy", "destination": "https://syntra-api-45fj.onrender.com/jobs", "permanent": false }
@@ -12,17 +24,17 @@
     { "source": "/api/:path*", "destination": "https://syntra-trust-v2-canary.onrender.com/api/:path*" },
     { "source": "/mcp", "destination": "https://syntra-trust-v2-canary.onrender.com/mcp" },
     { "source": "/workflows/:path*", "destination": "https://syntra-trust-v2-canary.onrender.com/workflows/:path*" },
-    { "source": "/arena", "destination": "https://syntra-trust-v2-canary.onrender.com/arena" },
-    { "source": "/mission-control", "destination": "https://syntra-trust-v2-canary.onrender.com/mission-control" },
-    { "source": "/jobs", "destination": "https://syntra-trust-v2-canary.onrender.com/jobs" },
-    { "source": "/jobs/:path*", "destination": "https://syntra-trust-v2-canary.onrender.com/jobs/:path*" },
-    { "source": "/agents", "destination": "https://syntra-trust-v2-canary.onrender.com/agents" },
-    { "source": "/agents/:path*", "destination": "https://syntra-trust-v2-canary.onrender.com/agents/:path*" },
-    { "source": "/ledger", "destination": "https://syntra-trust-v2-canary.onrender.com/ledger" },
-    { "source": "/ledger/:path*", "destination": "https://syntra-trust-v2-canary.onrender.com/ledger/:path*" },
+    { "source": "/arena", "destination": "/console.html" },
+    { "source": "/mission-control", "destination": "/console.html" },
+    { "source": "/jobs", "destination": "/console.html" },
+    { "source": "/jobs/:path*", "destination": "/console.html" },
+    { "source": "/agents", "destination": "/console.html" },
+    { "source": "/agents/:path*", "destination": "/console.html" },
+    { "source": "/ledger", "destination": "/console.html" },
+    { "source": "/ledger/:path*", "destination": "/console.html" },
     { "source": "/integrations", "destination": "/console.html" },
-    { "source": "/account", "destination": "https://syntra-trust-v2-canary.onrender.com/account" },
-    { "source": "/account/:path*", "destination": "https://syntra-trust-v2-canary.onrender.com/account/:path*" },
+    { "source": "/account", "destination": "/console.html" },
+    { "source": "/account/:path*", "destination": "/console.html" },
     { "source": "/connect", "destination": "/console.html" },
     { "source": "/rules", "destination": "/console.html" },
     { "source": "/sign-in", "destination": "/console.html" },
