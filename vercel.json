@@ -6,7 +6,7 @@
   "outputDirectory": "dist",
   "headers": [
     {
-      "source": "/:workspace(arena|mission-control|jobs|agents|ledger|account|connect|rules|sign-in|recover|integrations|people|privacy|contact|console[.]html)/:path*",
+      "source": "/:workspace(arena|mission-control|jobs|agents|ledger|account|connect|rules|sign-in|recover|integrations|people|privacy|contact|console[.]html|judge|judge[.]html)/:path*",
       "headers": [
         { "key": "Content-Security-Policy", "value": "default-src 'self'; img-src 'self' data: https://images.higgs.ai https://d8j0ntlcm91z4.cloudfront.net; font-src 'self' data: https://db.onlinewebfonts.com https://fonts.gstatic.com; media-src 'self' data: https://d8j0ntlcm91z4.cloudfront.net; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; style-src 'self' 'unsafe-inline' https://db.onlinewebfonts.com https://fonts.googleapis.com; script-src 'self'" },
         { "key": "X-Content-Type-Options", "value": "nosniff" },
@@ -24,6 +24,7 @@
     { "source": "/api/:path*", "destination": "https://syntra-trust-v2-canary.onrender.com/api/:path*" },
     { "source": "/mcp", "destination": "https://syntra-trust-v2-canary.onrender.com/mcp" },
     { "source": "/workflows/:path*", "destination": "https://syntra-trust-v2-canary.onrender.com/workflows/:path*" },
+    { "source": "/judge", "destination": "/judge.html" },
     { "source": "/arena", "destination": "/console.html" },
     { "source": "/mission-control", "destination": "/console.html" },
     { "source": "/jobs", "destination": "/console.html" },

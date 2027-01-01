@@ -30,7 +30,7 @@ function workspaceRoutes() {
           }
         }
         try {
-          const template = await readFile(resolve('console.html'), 'utf8');
+          const template = await readFile(resolve(/^\/judge\/?$/.test(path) ? 'judge.html' : 'console.html'), 'utf8');
           const html = await server.transformIndexHtml(request.url, template);
           response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
           response.end(html);
@@ -57,7 +57,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     rolldownOptions: {
-      input: { landing: resolve('index.html'), workspace: resolve('console.html') },
+      input: { landing: resolve('index.html'), workspace: resolve('console.html'), judge: resolve('judge.html') },
     },
   },
 });
